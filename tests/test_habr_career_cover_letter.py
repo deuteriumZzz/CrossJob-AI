@@ -65,7 +65,9 @@ def _apply(driver, letter=LETTER):
         "src.job_sources.habr_career.client.time.sleep"
     ):
         client = HabrCareerClient("profile")
-        return client, client.apply("https://career.habr.com/vacancies/1", letter)
+        return client, client.apply(
+            "https://career.habr.com/vacancies/1", letter
+        )
 
 
 def test_letter_goes_into_post_apply_form():

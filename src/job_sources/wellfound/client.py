@@ -80,7 +80,9 @@ class WellfoundClient:
             # 1.11: после пагинации бот открывал ~170 вакансий подряд и
             # ловил 429 — ждём, сколько просит сайт (не дольше минуты).
             retry_after = response.headers.get("retry-after", "")
-            time.sleep(min(int(retry_after) if retry_after.isdigit() else 20, 60))
+            time.sleep(
+                min(int(retry_after) if retry_after.isdigit() else 20, 60)
+            )
             response = self._client.get(f"/jobs/{job_id}-{slug}")
         response.raise_for_status()
         raise_if_blocked(response)
@@ -189,9 +191,13 @@ def _answer_radio_groups(driver, answer_fn) -> None:
     for group in driver.execute_script(_RADIO_GROUPS_JS):
         if any(el.is_selected() for el in group["elements"]):
             continue
-        reply = _answer_with_options(
-            group["question"], group["options"], answer_fn
-        ).strip().lower()
+        reply = (
+            _answer_with_options(
+                group["question"], group["options"], answer_fn
+            )
+            .strip()
+            .lower()
+        )
         for el, option in zip(group["elements"], group["options"]):
             if reply and reply == option.strip().lower():
                 driver.execute_script("arguments[0].click();", el)
@@ -224,7 +230,10 @@ def _wait_confirmed(driver) -> bool:
     deadline = time.monotonic() + CONFIRM_WAIT_SECONDS
     while time.monotonic() < deadline:
         time.sleep(1)
-        if _find_button_by_visible_text(driver, ("submit application",)) is None:
+        if (
+            _find_button_by_visible_text(driver, ("submit application",))
+            is None
+        ):
             return True
         if _CONFIRM_RE.search(driver.find_element(By.TAG_NAME, "body").text):
             return True

@@ -112,9 +112,12 @@ def _wait_confirmed(driver) -> bool:
         body = driver.find_element(By.TAG_NAME, "body").text.lower()
         if "something went wrong" in body or "try again" in body:
             return False
-        if _find_button_by_visible_text(
-            driver, _READY_TEXT_MARKERS + _SUBMIT_TEXT_MARKERS
-        ) is None:
+        if (
+            _find_button_by_visible_text(
+                driver, _READY_TEXT_MARKERS + _SUBMIT_TEXT_MARKERS
+            )
+            is None
+        ):
             return True
     return False
 

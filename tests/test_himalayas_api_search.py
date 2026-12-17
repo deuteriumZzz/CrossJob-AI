@@ -21,13 +21,13 @@ def test_pages_api_without_browser(monkeypatch):
     monkeypatch.setattr(
         himalayas_source, "search_jobs_api", lambda q, p: pages.get(p, [])
     )
-    monkeypatch.setattr(
-        himalayas_source, "search_jobs", lambda *a: 1 / 0
-    )
+    monkeypatch.setattr(himalayas_source, "search_jobs", lambda *a: 1 / 0)
     prefs = {"himalayas": {"positions": ["Python Developer"]}}
     jobs = himalayas_source.HimalayasSource(None).search(prefs)
     assert [j.external_id for j in jobs] == [
-        "acme/python-1", "acme/python-2", "acme/python-3"
+        "acme/python-1",
+        "acme/python-2",
+        "acme/python-3",
     ]
 
 

@@ -116,7 +116,8 @@ def passes_blacklists(job: Job, preferences: dict) -> bool:
             job.location, job.description, job.source
         )
         allowed = [
-            c.lower() for c in preferences.get("remote_allowed_countries") or []
+            c.lower()
+            for c in preferences.get("remote_allowed_countries") or []
         ]
         if restriction and not any(c in restriction.lower() for c in allowed):
             logger.info(

@@ -656,7 +656,9 @@ class _ChatModelWithFallbacks(RunnableWithFallbacks):
 
         def run() -> None:
             try:
-                box["value"] = context.run(super_invoke, input, config, **kwargs)
+                box["value"] = context.run(
+                    super_invoke, input, config, **kwargs
+                )
             except BaseException as error:
                 box["error"] = error
 

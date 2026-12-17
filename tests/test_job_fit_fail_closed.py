@@ -23,7 +23,9 @@ def _score_with(chain_invoke):
         "src.job_sources.job_fit.get_chat_llm"
     ), patch.object(job_fit, "_SCORE_PROMPT", prompt), patch.object(
         job_fit, "SCORE_RETRY_PAUSES", (0.0, 0.0)
-    ), patch.object(job_fit, "_ai_down_until", 0.0):
+    ), patch.object(
+        job_fit, "_ai_down_until", 0.0
+    ):
         return score_job_fit(Path("r.pdf"), Job(role="Dev"), "k"), chain
 
 
@@ -38,7 +40,9 @@ def test_ai_down_skips_next_vacancies_without_calling_ai():
         "src.job_sources.job_fit.get_chat_llm"
     ), patch.object(job_fit, "_SCORE_PROMPT", prompt), patch.object(
         job_fit, "SCORE_RETRY_PAUSES", (0.0, 0.0)
-    ), patch.object(job_fit, "_ai_down_until", 0.0):
+    ), patch.object(
+        job_fit, "_ai_down_until", 0.0
+    ):
         score_job_fit(Path("r.pdf"), Job(role="Dev"), "k")
         assert chain.invoke.call_count == 3
         fit = score_job_fit(Path("r.pdf"), Job(role="Dev 2"), "k")

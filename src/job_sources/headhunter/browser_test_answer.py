@@ -259,7 +259,9 @@ def _pick_option(reply: str, options: list[str]) -> int | None:
     if answer in normalized:
         return normalized.index(answer)
     hits = [
-        (answer.find(o), i) for i, o in enumerate(normalized) if o and o in answer
+        (answer.find(o), i)
+        for i, o in enumerate(normalized)
+        if o and o in answer
     ]
     return min(hits)[1] if hits else None
 

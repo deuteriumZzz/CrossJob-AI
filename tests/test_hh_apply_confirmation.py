@@ -8,11 +8,13 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from main import _is_hh_manual_captcha
-from src.job_sources.block_detection import PlatformBlockedError, raise_if_blocked
-
+from src.job_sources.block_detection import (
+    PlatformBlockedError,
+    raise_if_blocked,
+)
 from src.job_sources.headhunter.browser_client import (
-    HeadHunterBrowserClient,
     _RESPONDED_SELECTOR,
+    HeadHunterBrowserClient,
 )
 
 URL = "https://hh.ru/vacancy/139161999"
@@ -47,7 +49,9 @@ def _apply(responded, expected_gets) -> bool:
         return_value=driver,
     ), patch(
         "src.job_sources.headhunter.browser_client.raise_if_page_blocked"
-    ), patch("src.job_sources.headhunter.browser_client.time", fake_time):
+    ), patch(
+        "src.job_sources.headhunter.browser_client.time", fake_time
+    ):
         with HeadHunterBrowserClient("profile") as client:
             applied, _ = client.apply(URL, lambda: "letter")
     assert clicked
@@ -77,8 +81,8 @@ def test_captcha_modal_after_click_is_raised_before_reload():
     driver = MagicMock()
     driver.current_url = URL
     driver.get.side_effect = gets.append
-    driver.find_elements.side_effect = (
-        lambda _by, selector: [MagicMock()] if selector == RESPOND_BUTTON else []
+    driver.find_elements.side_effect = lambda _by, selector: (
+        [MagicMock()] if selector == RESPOND_BUTTON else []
     )
     fake_time = MagicMock()
     fake_time.monotonic.side_effect = itertools.count(0, 100)
@@ -91,7 +95,9 @@ def test_captcha_modal_after_click_is_raised_before_reload():
     ), patch(
         "src.job_sources.headhunter.browser_client.raise_if_page_blocked",
         side_effect=[None, modal],  # до клика чисто, после — модалка
-    ), patch("src.job_sources.headhunter.browser_client.time", fake_time):
+    ), patch(
+        "src.job_sources.headhunter.browser_client.time", fake_time
+    ):
         with HeadHunterBrowserClient("profile") as client:
             with pytest.raises(PlatformBlockedError):
                 client.apply(URL, lambda: "letter")
@@ -106,7 +112,6 @@ def test_captcha_modal_text_blocks_even_on_long_vacancy_page():
     )
     with pytest.raises(PlatformBlockedError):
         raise_if_blocked(page, ignore_weak_keywords=True)
-
 
 
 def test_is_shown_sees_modal_stuck_in_fade_in():

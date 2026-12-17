@@ -1680,7 +1680,9 @@ def test_poll_missed_posts_picks_up_posts_live_updates_lost():
         assert w._load_last_post_ids(Path(tmp)) == {"p_rabota": 1853}
 
         history += [
-            SimpleNamespace(message="KVINT: Python Backend Developer", id=1854),
+            SimpleNamespace(
+                message="KVINT: Python Backend Developer", id=1854
+            ),
             SimpleNamespace(message="QSOFT: Python-разработчик", id=1856),
         ]
         asyncio.run(watcher._poll_missed_posts(object(), "p_rabota"))
@@ -1702,25 +1704,42 @@ def test_reposted_vacancy_is_not_delivered_again_after_restart():
             "telegram": {"llm_vacancy_filter": False},
         }
         make = lambda: w.TelegramWatcher(  # noqa: E731
-            1, "h", Path(tmp) / "s", ["job_python"], ["python"], [], "me", params
+            1,
+            "h",
+            Path(tmp) / "s",
+            ["job_python"],
+            ["python"],
+            [],
+            "me",
+            params,
         )
         first = make()
         first.client = _FakeClient()
-        asyncio.run(first._handle_post("p_rabota", SimpleNamespace(message=post, id=1)))
+        asyncio.run(
+            first._handle_post("p_rabota", SimpleNamespace(message=post, id=1))
+        )
         assert first.client.forwarded == [("me", 1)]
 
         restarted = make()  # новый процесс: память пуста
         restarted.client = _FakeClient()
         restarted._seed_seen()
         asyncio.run(
-            restarted._handle_post("job_python", SimpleNamespace(message=post, id=7))
+            restarted._handle_post(
+                "job_python", SimpleNamespace(message=post, id=7)
+            )
         )
         assert restarted.client.forwarded == []
-        other = "Python-разработчик, другая компания. hr@acme.ru\n" + "иное " * 20
-        asyncio.run(
-            restarted._handle_post("job_python", SimpleNamespace(message=other, id=8))
+        other = (
+            "Python-разработчик, другая компания. hr@acme.ru\n" + "иное " * 20
         )
-        assert restarted.client.forwarded == [("me", 8)]  # та же почта, другая вакансия
+        asyncio.run(
+            restarted._handle_post(
+                "job_python", SimpleNamespace(message=other, id=8)
+            )
+        )
+        assert restarted.client.forwarded == [
+            ("me", 8)
+        ]  # та же почта, другая вакансия
 
 
 def test_llm_check_post_accepts_format_without_label(monkeypatch):
@@ -1735,6 +1754,11 @@ def test_llm_check_post_accepts_format_without_label(monkeypatch):
         "src.job_sources.llm_provider.get_chat_llm", lambda *a, **k: llm
     )
     verdict = w._llm_check_post(
-        "Python разработчик, hr@acme.ru", "key", ["hr@acme.ru"], ["Python"], "", ["remote"]
+        "Python разработчик, hr@acme.ru",
+        "key",
+        ["hr@acme.ru"],
+        ["Python"],
+        "",
+        ["remote"],
     )
     assert verdict == (True, True, True, "hr@acme.ru")

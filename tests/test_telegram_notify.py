@@ -146,8 +146,9 @@ def test_notify_keeps_unsent_message_and_delivers_it_later(
 def test_telegram_notification_is_cut_to_api_limit():
     """Трейсбек на 5000 символов отклонялся Telegram и стопорил всю
     очередь недоставленных уведомлений (капча, отклики) с 5.11."""
-    from src.job_sources import telegram_notify
     from unittest.mock import patch
+
+    from src.job_sources import telegram_notify
 
     with patch.object(telegram_notify.httpx, "post") as post, patch.object(
         telegram_notify, "raise_for_telegram_status"

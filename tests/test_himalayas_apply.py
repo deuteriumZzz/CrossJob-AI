@@ -28,7 +28,9 @@ def test_submit_markers_do_not_match_apply_now():
 def test_submit_priority_over_dom_order():
     submit = El("Submit application")
     d = Driver([El("Submit"), submit])
-    assert hm._find_button_by_visible_text(d, hm._SUBMIT_TEXT_MARKERS) is submit
+    assert (
+        hm._find_button_by_visible_text(d, hm._SUBMIT_TEXT_MARKERS) is submit
+    )
 
 
 def test_confirmed_only_when_modal_closed(monkeypatch):

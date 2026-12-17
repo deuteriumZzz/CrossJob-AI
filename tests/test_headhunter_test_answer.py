@@ -130,13 +130,11 @@ def _questionnaire_driver(radios=(), texts=(), buttons=()):
     driver = MagicMock()
     driver.current_url = "https://hh.ru/applicant/vacancy_response?vacancyId=1"
     questions = {"radios": list(radios), "texts": list(texts)}
-    driver.execute_script.side_effect = (
-        lambda script, *args: questions if script == _QUESTIONS_JS else None
+    driver.execute_script.side_effect = lambda script, *args: (
+        questions if script == _QUESTIONS_JS else None
     )
-    driver.find_elements.side_effect = (
-        lambda by, selector: list(buttons)
-        if selector == 'button, a[role="button"]'
-        else []
+    driver.find_elements.side_effect = lambda by, selector: (
+        list(buttons) if selector == 'button, a[role="button"]' else []
     )
     return driver
 

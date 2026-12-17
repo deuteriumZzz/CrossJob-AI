@@ -200,8 +200,9 @@ def test_market_compares_with_resume_pdf_not_stale_yaml(
 def test_sync_hh_states_alerts_once_about_applies_missing_on_hh(monkeypatch):
     """6.11: ~60 «applied» на HH не дошли, заметил только пользователь.
     Сверка статусов сама сообщает об отклике, которого нет на HH."""
-    import main
     from datetime import timedelta
+
+    import main
 
     with tempfile.TemporaryDirectory() as tmp:
         log = AppliedLog(Path(tmp) / "applied_log.json")
@@ -209,9 +210,13 @@ def test_sync_hh_states_alerts_once_about_applies_missing_on_hh(monkeypatch):
             log.record(_job(n), "", "", "applied", 8, [])
         hours_ago = datetime.now(timezone.utc) - timedelta(hours=5)
         for n in ("old", "ok"):
-            log.update_fields("headhunter", n, applied_at=hours_ago.isoformat())
+            log.update_fields(
+                "headhunter", n, applied_at=hours_ago.isoformat()
+            )
         monkeypatch.setattr(
-            main, "list_negotiation_states", lambda driver: {"ok": "Просмотрен"}
+            main,
+            "list_negotiation_states",
+            lambda driver: {"ok": "Просмотрен"},
         )
         sent: list[str] = []
         monkeypatch.setattr(

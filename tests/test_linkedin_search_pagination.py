@@ -75,11 +75,16 @@ def test_remote_filter_is_applied_locally_not_via_f_wt(monkeypatch):
         )
 
     driver = _Driver(
-        {0: card(1, "Jakarta (Remote)") + card(2, "Jakarta (On-site)")
-         + card(3, "Worldwide")}
+        {
+            0: card(1, "Jakarta (Remote)")
+            + card(2, "Jakarta (On-site)")
+            + card(3, "Worldwide")
+        }
     )
     monkeypatch.setattr(
-        search, "linkedin_search_params", lambda p: {"f_AL": "true", "f_WT": "2"}
+        search,
+        "linkedin_search_params",
+        lambda p: {"f_AL": "true", "f_WT": "2"},
     )
     jobs = search.search_easy_apply_jobs(driver, "python", "", {})
     assert [j.external_id for j in jobs] == ["1", "3"]
@@ -122,7 +127,9 @@ def test_hung_page_keeps_found_jobs_and_opens_fresh_tab(monkeypatch):
 
         def get(self, url):
             if "start=25" in url:
-                raise TimeoutException("Timed out receiving message from renderer")
+                raise TimeoutException(
+                    "Timed out receiving message from renderer"
+                )
             super().get(url)
 
         class switch_to:  # noqa: N801
