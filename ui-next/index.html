@@ -1073,8 +1073,39 @@ details[open]>:not(summary){animation:apIn .35s var(--ease)}
 .fm-conf{display:flex;flex-direction:column;gap:8px;margin:10px 0}
 .frm{font-style:normal;font:600 10px var(--fm);letter-spacing:.04em;text-transform:uppercase;color:var(--t3);background:var(--s3,#1d1e27);padding:2px 6px;border-radius:6px;margin-left:6px}
 .fbpage .sheet{width:min(1180px,calc(100vw - 24px))!important;max-width:none!important}.fbpage .soon{min-height:0;height:auto;justify-content:center;text-align:center;padding:8px 12px}
-.colB .fun{position:static;width:auto;display:flex;flex-direction:column;gap:10px}.colB .fun .ft i{height:100%;width:calc(var(--w) * 100%);margin:0;background:var(--red);border-radius:0 4px 4px 0;opacity:1;transform-origin:left}
+.plan .fun{position:static;width:auto;display:flex;flex-direction:column;gap:10px}.plan .fun .ft i{height:100%;width:calc(var(--w) * 100%);margin:0;background:var(--red);border-radius:0 4px 4px 0;opacity:1;transform-origin:left}
 .hnav{gap:4px}.rb{min-width:0;flex:1}
+.pane>.dock{margin-top:12px}
+.side-only{display:none}
+/* цифра на значке «Откликов»: сколько чатов hh ждут ответа */
+.tbadge{position:relative;top:-9px;z-index:1;min-width:16px;height:16px;margin:0 -6px 0 -10px;padding:0 4px;border-radius:999px;background:var(--red);color:#fff;font-size:10px;font-weight:700;line-height:16px;text-align:center;box-shadow:0 0 0 2px var(--bg-1)}
+.tbadge[hidden]{display:none}
+/* компьютер: на главной — карточки слева столбцом и агент; разделы, «Сегодня», воронка и тема — в левом меню */
+@media (min-width:1024px){
+ #tabs{overflow-y:auto;scrollbar-width:none}
+ #tabs .side-only{display:flex}
+ #sideLow{margin-top:auto;padding-top:16px;flex-direction:column;gap:10px}
+ #sideCards{display:flex;flex-direction:column;gap:10px}
+ #sideCards .card.plan{padding:12px;gap:8px;border-radius:16px}
+ #sideCards .cap{font-size:9.5px}
+ #sideCards .hero{font-size:28px}
+ #sideCards .hero-row .sm{font-size:11px}
+ #sideCards p.sm.t3,#sideCards .pill,#sideCards .fun~.cap,#sideCards .fun~.chips{display:none}
+ #sideCards .fun{gap:6px}
+ #sideCards .fr{grid-template-columns:72px minmax(0,1fr) auto;font-size:11.5px}
+ #sideCards .btn{height:34px;font-size:12px}
+ .side-theme{align-items:center;gap:10px;height:40px;padding:0 12px;border-radius:12px;color:var(--t2);font-size:13.5px}
+ .side-theme:hover{background:var(--s1);color:var(--t1)}
+ #home .wrap.home{display:block;max-width:1060px}
+ #home .colB{display:none}
+ #home .colA{display:grid;grid-template-columns:168px minmax(0,1fr);gap:20px;align-items:start}
+ #home .promos{grid-row:1/span 3;flex-direction:column;overflow:visible;margin:0;padding:0;gap:10px}
+ #home .promo{width:100%;height:auto;min-height:74px;border-radius:18px;padding:12px 14px}
+ #home .promo b{font-size:16px}
+ #home .promo small{font-size:11.5px;margin-top:3px}
+ #home .promo .art{width:52px;height:52px;right:-6px;bottom:-8px}
+ #home .agsec,#home #qn{grid-column:2}
+}
 </style>
 <link rel="stylesheet" href="polish.css">
 <link rel="stylesheet" href="settings-layout.css">

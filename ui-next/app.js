@@ -16,6 +16,8 @@ const I = {
   card: '<rect x="2.5" y="5.5" width="19" height="13" rx="3"/><path d="M2.5 10h19M6.5 14.5h4"/>',
   stats: '<path d="M4 19v-8M10 19V5M16 19v-6M21 19H3"/>',
   gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/>',
+  // шестерёнка разделов — рисунок Lucide «settings» (ISC)
+  cog: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
   filter: '<path d="M4 7h16M7 12h10M10 17h4"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
@@ -157,7 +159,7 @@ function applyTheme() {
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => ST.theme === 'sys' && applyTheme());
 
 /* ---------- вкладки ---------- */
-const TABS = [['home', 'Главная', 'home'], ['stats', 'Отклики', 'stats'], ['set', 'Настройки', 'gear']];
+const TABS = [['home', 'Главная', 'home'], ['stats', 'Отклики', 'send'], ['set', 'Настройки', 'cog']];
 let cur = null;
 function renderTabs() {
   $('#tabs').innerHTML = `<div class="brand"><b>Cross</b>Job</div><i class="lens"></i>` + TABS.map(([k, n, i]) => `<button type="button" class="tab" data-tab="${k}" aria-label="${n}">${ic(i, 22)}<span>${n}</span><i class="tdot" data-dot="${k}"></i></button>`).join('');
@@ -274,7 +276,7 @@ function renderHome() {
       <p class="qn-d">Фильтры и ИИ отсеяли 456 из 522 вакансий за 7 дней (87%): по резюме они вам не подходят.</p>
       <button type="button" class="btn w" data-act="qn-ok">Хорошо</button></div>
   </div><div class="colB">
-    <div class="hnav"><button type="button" class="rb" data-tab="set"><i>${ic('sliders', 22)}</i>Настройки</button><button type="button" class="rb" data-tab="stats"><i>${ic('bag', 22)}</i>Отклики</button><button type="button" class="rb" data-act="need"><i>${ic('bell', 22)}<b class="rbadge" data-need></b></i>Действия</button><button type="button" class="rb" data-act="forms"><i>${ic('doc', 22)}</i>Анкеты</button></div>
+    <div class="hnav"><button type="button" class="rb" data-tab="set"><i>${ic('cog', 22)}</i>Настройки</button><button type="button" class="rb" data-tab="stats"><i>${ic('send', 22)}</i>Отклики</button><button type="button" class="rb" data-act="need"><i>${ic('bell', 22)}<b class="rbadge" data-need></b></i>Действия</button><button type="button" class="rb" data-act="forms"><i>${ic('doc', 22)}</i>Анкеты</button></div>
     <div class="card plan"><div class="ph"><span class="cap">СЕГОДНЯ · HH.RU</span><button type="button" class="pill" data-act="archive">${ic('paper', 14)} архив</button></div>
       <div class="hero-row"><b class="hero" id="left">${D.limit}</b><span class="t2 sm">откликов осталось<br>до суточного лимита</span></div>
       <div class="meter" aria-hidden="true"><i id="meter"></i></div>

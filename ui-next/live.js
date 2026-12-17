@@ -836,6 +836,7 @@ const chatRow = c => {
 const chatList = items => items.length ? `<div class="card">${items.map(chatRow).join('')}</div>` : hint('Пусто.');
 
 function chatRows() {
+  sideNeed();
   const l = $('#chats'); if (!l) return;
   const open = new Set($$('.fold.open', l).map(f => f.dataset.fold));
   if (!l.dataset.ready && CHAT.items.length) { open.add('k-need'); l.dataset.ready = '1'; }
@@ -1047,6 +1048,43 @@ async function chatOpen(c) {
 }
 ACT['chat-more'] = () => loadChats(true);
 
+/* ---------- компьютер: левое меню ----------
+   Разделы с цифрой на «Откликах» (сколько чатов hh ждут вас), «Сегодня», воронка и тема.
+   На телефоне карточки остаются на главной, меню — нижней панелью. */
+const WIDE = matchMedia('(min-width:1024px)');
+function sideNeed() {
+  const tab = $('#tabs [data-tab="stats"]'); if (!tab) return;
+  const n = (CHAT.items || []).filter(c => chatKind(c) === 'need').length;
+  let b = $('.tbadge', tab);
+  if (!b) { b = el('<b class="tbadge mono"></b>'); $('svg', tab).after(b); }
+  b.textContent = n > 99 ? '99+' : n; b.hidden = !n;
+  $$('[data-need]').forEach(x => { x.textContent = n; x.hidden = !n; }); // колокольчик «Действия» — то же число
+  tab.setAttribute('aria-label', n ? `Отклики, ждут ответа: ${n}` : 'Отклики');
+}
+const themeLabel = () => document.documentElement.dataset.theme === 'dark' ? [ic('moon', 18), 'Тёмная тема'] : [ic('spark', 18), 'Светлая тема'];
+ACT['theme-flip'] = () => {
+  ST.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  applyTheme();
+  const [i, t] = themeLabel(), b = $('#sideTheme'); if (b) b.innerHTML = `${i}<span>${t}</span>`;
+};
+// «Сегодня» и воронка: на компьютере — внизу меню, на телефоне — на главной
+function sidePlace() {
+  const low = $('#sideCards'), colB = $('#home .colB'); if (!low || !colB) return;
+  $$('.card.plan', WIDE.matches ? colB : low).forEach(c => (WIDE.matches ? low : colB).append(c));
+}
+function sideBuild() {
+  const tabs = $('#tabs'); if (!tabs || $('#sideLow', tabs)) return;
+  $('[data-tab="stats"]', tabs).insertAdjacentHTML('afterend', `<button type="button" class="tab side-only" data-act="forms" aria-label="Анкеты">${ic('doc', 22)}<span>Анкеты</span></button>`);
+  const [i, t] = themeLabel();
+  tabs.insertAdjacentHTML('beforeend', `<div id="sideLow" class="side-only"><div id="sideCards"></div>
+    <button type="button" id="sideTheme" class="side-theme" data-act="theme-flip">${i}<span>${t}</span></button></div>`);
+  sidePlace();
+  WIDE.addEventListener('change', sidePlace);
+  ACT.need = () => show('stats'); // «Действия» — настоящие чаты hh, а не демо-задачи
+  updDots = sideNeed; // демо-счётчик задач прототипа больше не перебивает настоящий
+  if (!CHAT.items?.length) loadChats(); // цифра на «Откликах» сразу, без захода в раздел
+}
+
 liveReady.then(async () => {
   if (!LIVE) return;
 
@@ -1103,14 +1141,14 @@ liveReady.then(async () => {
   $$('#qn, [data-act="demo"]').forEach(e => { e.hidden = true; }); // демо подмешивало бы выдуманные события
   // Карточки «Сегодня» и «Воронка» вернулись, но считают только настоящие события поиска.
   const homeFunnel = () => {
-    const f = $('.colB .fun'); if (!f) return;
+    const f = $('.plan .fun'); if (!f) return;
     const all = AG.events.length, ok = AG.events.filter(e => !e.reason).length, sent = AG.events.filter(e => e.sent).length;
     const rows = [['Найдено', all], ['Прошли отбор', ok], ['Отклики', sent]];
     f.innerHTML = rows.map(([l, v]) => `<div class="fr" role="row"><span class="fl" role="cell">${l}</span><span class="ft" role="cell"><i style="--w:${all ? v / all : 0};--d:0ms"></i></span><b class="mono" role="cell">${v}</b></div>`).join('');
     const why = {}; AG.events.filter(e => e.reason).forEach(e => { why[e.reason] = (why[e.reason] || 0) + 1; });
-    const chips = $('.colB .fun ~ .chips'); if (chips) chips.innerHTML = Object.entries(why).map(([l, v]) => `<span class="chip static">${esc(l)} <b class="mono">−${v}</b></span>`).join('') || '<span class="t3 sm">Запустите поиск, и здесь появится причина отсева.</span>';
+    const chips = $('.plan .fun ~ .chips'); if (chips) chips.innerHTML = Object.entries(why).map(([l, v]) => `<span class="chip static">${esc(l)} <b class="mono">−${v}</b></span>`).join('') || '<span class="t3 sm">Запустите поиск, и здесь появится причина отсева.</span>';
   };
-  $('.colB .fun')?.closest('.card')?.querySelector('.cap')?.replaceChildren('ВОРОНКА · ПОСЛЕДНИЙ ПОИСК');
+  $('.plan .fun')?.closest('.card')?.querySelector('.cap')?.replaceChildren('ВОРОНКА · ПОСЛЕДНИЙ ПОИСК');
   homeFunnel();
   const baseCount = setCount;
   setCount = (...a) => { baseCount(...a); homeFunnel(); };
@@ -1176,7 +1214,7 @@ liveReady.then(async () => {
   });
   $('[data-pane-src="hh"]').insertAdjacentHTML('beforeend', dockHtml());
   [['hh', 'hh'], ['tg', 'tg']].forEach(([src, k]) => { const svg = $(`.swb[data-src="${src}"] .swi svg`); if (svg) svg.outerHTML = BRAND[k]; });
-  $('#home .wrap').style.cssText = 'display:block;max-width:720px';
+  sideBuild();
   ACT.send = () => {
     if (!OB.resumes.length) return onboarding(0);
     if (AG.on) return toast('Сначала остановите поиск: нажмите на сцену');
