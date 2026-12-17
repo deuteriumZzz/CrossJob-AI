@@ -9,8 +9,8 @@ from urllib3.exceptions import ReadTimeoutError
 
 from src.job import Job
 from src.job_sources.filters import linkedin_search_params
-from src.logging import logger
 from src.job_sources.user_agents import random_user_agent
+from src.logging import logger
 
 SEARCH_URL = "https://www.linkedin.com/jobs/search/"
 _WORK_TYPE_LABELS = {"1": "on-site", "2": "remote", "3": "hybrid"}
@@ -162,7 +162,7 @@ def search_easy_apply_jobs(
         # только в componentkey, поля — первые <p> карточки (название,
         # компания, место; сверено вживую 1.11). Без этого — 0 карточек.
         for card in soup.select('[componentkey^="job-card-component-ref-"]'):
-            job_id = card["componentkey"].rsplit("-", 1)[-1]
+            job_id = str(card["componentkey"]).rsplit("-", 1)[-1]
             if not job_id.isdigit() or job_id in seen_ids:
                 continue
             fields = [p.get_text(" ", strip=True) for p in card.find_all("p")]

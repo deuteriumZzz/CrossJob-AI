@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -104,6 +105,13 @@ def _wait_until_ready(
 
 
 def main() -> None:
+    # Упакованное приложение запускает само себя как hh-воркер
+    # (см. src/hh_engine/session.py) — без окна и сервера.
+    if sys.argv[1:2] == ["--hh-worker"]:
+        from src.hh_engine.worker import main as hh_worker
+
+        hh_worker(sys.argv[2:])
+        return
     existing_port = _try_acquire_single_instance()
     if existing_port is not None:
         # Уже есть живой экземпляр CrossJob-AI на этом порту — просто

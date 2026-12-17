@@ -9,7 +9,7 @@
 
 import sys
 
-from PyInstaller.utils.hooks import collect_all, copy_metadata
+from PyInstaller.utils.hooks import collect_all, collect_submodules, copy_metadata
 
 rapidocr_datas, rapidocr_binaries, rapidocr_hiddenimports = collect_all("rapidocr")
 pdfium_datas, pdfium_binaries, pdfium_hiddenimports = collect_all("pypdfium2")
@@ -20,6 +20,7 @@ a = Analysis(
     binaries=[*rapidocr_binaries, *pdfium_binaries],
     datas=[
         ("src/webui/static", "src/webui/static"),
+        ("ui-next", "ui-next"),
         ("data_folder_example", "data_folder_example"),
         *rapidocr_datas,
         *pdfium_datas,
@@ -62,6 +63,10 @@ a = Analysis(
         # падало при старте с "Could not import module 'src.webui.api'"
         # ещё до того, как окно вообще открывалось.
         "src.webui.api",
+        # hh-воркер: операции пакет импортирует по имени, статический
+        # анализ их не видит.
+        "src.hh_engine.worker",
+        *collect_submodules("hh_applicant_tool"),
         "uvicorn.logging",
         "uvicorn.loops",
         "uvicorn.loops.auto",

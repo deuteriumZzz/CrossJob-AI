@@ -4,6 +4,7 @@ import random
 import re
 import smtplib
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -12,14 +13,14 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Mapping, Optional, cast
+from typing import Any, Literal, Mapping, Optional, cast
 
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pdfminer.high_level import extract_text as extract_pdf_text
 from pdfminer.pdftypes import PDFException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from config import (
     APPLICATION_RETENTION_DAYS,
@@ -99,6 +100,8 @@ from src.direct.importer import FIELDS as IMPORT_FIELDS
 from src.direct.importer import preview as import_preview
 from src.direct.importer import read_file, rows_from_table, rows_from_text
 from src.direct.importer import table_mapping as import_table_mapping
+from src.hh_engine import ai_config as hh_ai
+from src.hh_engine.session import HHSession, query_worker
 from src.job_sources.applied_log import (
     STAGES,
     AppliedLog,
@@ -222,6 +225,9 @@ from src.utils.vocabulary import error_kind
 # без фикса дашборд молча не смонтировал бы статику, без единой
 # ошибки в логах: просто пустое окно.
 _MEIPASS = getattr(sys, "_MEIPASS", None)
+NEXT_UI_DIR = (
+    Path(_MEIPASS) if _MEIPASS else Path(__file__).resolve().parents[2]
+) / "ui-next"
 STATIC_DIR = (
     Path(_MEIPASS) / "src" / "webui" / "static"
     if _MEIPASS
@@ -7235,6 +7241,171 @@ async def post_resume_upload(
     (ctx.config["dataFolder"] / filename).write_bytes(content)
     return {"filename": filename, "size": len(content)}
 
+
+_hh = HHSession()
+
+
+class HHLoginRequest(BaseModel):
+    username: str
+
+
+class HHAnswerRequest(BaseModel):
+    value: str
+
+
+class HHSearchRequest(BaseModel):
+    resume_id: str = ""
+    queries: list[str] = []
+    salary: Optional[int] = None
+    only_with_salary: bool = False
+    fmt: list[str] = []
+    emp: str = ""
+    stop: list[str] = []
+    city: list[str] = []
+    city_any: bool = False
+    reloc: list[str] = []
+    excl: list[str] = []
+    accr: bool = False
+    mode: str = "normal"
+    rules: list[str] = []
+    rule_text: str = ""
+    send: bool = False
+    limit: int = Field(10, ge=1, le=200)
+
+
+class HHAIRequest(BaseModel):
+    api_key: str = ""
+    model: str = ""
+
+
+@app.get("/api/hh/ai")
+def get_hh_ai() -> dict:
+    config = hh_ai.load(_data_folder / "hh")
+    return {
+        "configured": bool(config),
+        "model": config.get("model", hh_ai.MODEL),
+    }
+
+
+@app.post("/api/hh/ai")
+def post_hh_ai(body: HHAIRequest) -> dict:
+    try:
+        hh_ai.save(
+            _data_folder / "hh", body.api_key.strip(), body.model.strip()
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return get_hh_ai()
+
+
+class HHRunRequest(BaseModel):
+    name: str
+    args: dict[str, Any] = {}
+    common: dict[str, Any] = {}
+    confirm: bool = False
+
+
+_HH_READ_ONLY = ("whoami", "list-resumes", "log")
+
+
+@app.get("/api/hh/commands")
+def get_hh_commands() -> dict:
+    try:
+        return query_worker(_data_folder / "hh", "schema")
+    except (ValueError, subprocess.TimeoutExpired) as e:
+        raise HTTPException(502, str(e)) from e
+
+
+@app.post("/api/hh/run")
+def post_hh_run(body: HHRunRequest) -> dict:
+    """Всё, что что-то меняет, запускается только с confirm=true."""
+    names = [c["name"] for c in get_hh_commands()["commands"]]
+    if body.name not in names:
+        raise HTTPException(400, "Нет такой команды")
+    safe = body.name in _HH_READ_ONLY and not body.args.get("clear")
+    if not (safe or body.confirm):
+        raise HTTPException(400, "Нужно подтверждение")
+    _hh.run(_data_folder / "hh", body.model_dump())
+    return get_hh_status(0)
+
+
+class HHChatRequest(BaseModel):
+    action: Literal["list", "open", "draft", "send", "leave"]
+    chat_id: int = 0
+    text: str = Field("", max_length=4000)
+    cursor: str = ""
+
+
+@app.post("/api/hh/chat")
+def post_hh_chat(body: HHChatRequest) -> Any:
+    if body.action != "list" and not body.chat_id:
+        raise HTTPException(400, "Не выбран чат")
+    if body.action == "send" and not body.text.strip():
+        raise HTTPException(400, "Пустое сообщение")
+    return _query_hh("chat", body.model_dump_json())
+
+
+@app.get("/api/hh/status")
+def get_hh_status(since: int = 0) -> dict:
+    return _hh.status(_data_folder / "hh", since)
+
+
+@app.post("/api/hh/login")
+def post_hh_login(body: HHLoginRequest) -> dict:
+    try:
+        _hh.login(_data_folder / "hh", body.username)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return get_hh_status(0)
+
+
+@app.post("/api/hh/search")
+def post_hh_search(body: HHSearchRequest) -> dict:
+    """Отбор вакансий; настоящие отклики — только с send=true."""
+    try:
+        _hh.search(_data_folder / "hh", body.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return get_hh_status(0)
+
+
+def _query_hh(command: str, value: str = "") -> Any:
+    if not (_data_folder / "hh" / "resumes.json").exists():
+        raise HTTPException(400, "Сначала подключите hh")
+    try:
+        return query_worker(_data_folder / "hh", command, value)
+    except (ValueError, subprocess.TimeoutExpired) as e:
+        raise HTTPException(502, str(e)) from e
+
+
+@app.get("/api/hh/areas")
+def get_hh_areas() -> list[str]:
+    return _query_hh("areas")
+
+
+@app.post("/api/hh/counts")
+def post_hh_counts(body: HHSearchRequest) -> dict:
+    return _query_hh("counts", body.model_dump_json())
+
+
+@app.post("/api/hh/answer")
+def post_hh_answer(body: HHAnswerRequest) -> dict:
+    try:
+        _hh.answer(body.value)
+    except (ValueError, OSError) as e:
+        raise HTTPException(409, str(e)) from e
+    return get_hh_status(0)
+
+
+@app.post("/api/hh/cancel")
+def post_hh_cancel() -> dict:
+    _hh.cancel()
+    return get_hh_status(0)
+
+
+# Новый интерфейс живёт рядом со старым, пока не заменит его.
+if NEXT_UI_DIR.exists():
+    app.mount("/next", StaticFiles(directory=NEXT_UI_DIR, html=True))
 
 if STATIC_DIR.exists():
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

@@ -2,6 +2,9 @@ beautifulsoup4~=4.12
 click
 email-validator~=2.2
 filelock~=3.16
+# Движок hh.ru. Лицензия некоммерческая, пакет не изменяем.
+# https://github.com/s3rgeym/hh-applicant-tool
+hh-applicant-tool==2.6.9
 httpx~=0.27.2
 inputimeout==1.0.4
 inquirer~=3.4.1
@@ -18,7 +21,6 @@ langchain-groq==0.3.8
 langchain-openai==0.3.35
 langchain-text-splitters==0.3.11
 langsmith==0.4.37
-Levenshtein==0.25.1
 loguru==0.7.2
 openai==2.48.0
 pdfminer.six==20221105
