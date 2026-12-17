@@ -104,9 +104,7 @@ def validation_errors(driver, form) -> list[str]:
             for el in form.find_elements(By.CSS_SELECTOR, ERROR_SELECTOR)
             if el.is_displayed()
         ]
-        candidates += driver.execute_script(
-            _ERROR_TEXT_JS, form, _ERROR_TEXT_RE
-        )
+        candidates += driver.execute_script(_ERROR_TEXT_JS, form, _ERROR_TEXT_RE)
         for text in candidates:
             if (
                 text
@@ -187,9 +185,7 @@ def _label_text_for(driver, field) -> str:
     разметки лейбла)."""
     field_id = field.get_attribute("id")
     if field_id:
-        labels = driver.find_elements(
-            By.CSS_SELECTOR, f'label[for="{field_id}"]'
-        )
+        labels = driver.find_elements(By.CSS_SELECTOR, f'label[for="{field_id}"]')
         if labels:
             text = labels[0].text.strip()
             if text:
@@ -275,9 +271,9 @@ def _fill_text_field(driver, field, value: str) -> None:
     field.send_keys(value)
     time.sleep(0.6)
     try:
-        listbox_id = field.get_attribute(
-            "aria-controls"
-        ) or field.get_attribute("aria-owns")
+        listbox_id = field.get_attribute("aria-controls") or field.get_attribute(
+            "aria-owns"
+        )
         options = []
         if listbox_id:
             options = driver.find_elements(
@@ -399,9 +395,7 @@ def scrape_visible_fields(
                     continue
                 label = _group_label(driver, select_el, question)
                 claimed_elements.add(select_el.id)
-                fields.append(
-                    ScrapedField(index, label, "select", options, select_el)
-                )
+                fields.append(ScrapedField(index, label, "select", options, select_el))
                 index += 1
             seen_parents.add(parent.id)
             continue
@@ -412,23 +406,17 @@ def scrape_visible_fields(
             labels = [label for label in labels if label and label != question]
             if labels:
                 seen_parents.add(parent.id)
-                fields.append(
-                    ScrapedField(index, question, "radio", labels, parent)
-                )
+                fields.append(ScrapedField(index, question, "radio", labels, parent))
                 index += 1
             continue
 
-        checkboxes = parent.find_elements(
-            By.CSS_SELECTOR, "input[type='checkbox']"
-        )
+        checkboxes = parent.find_elements(By.CSS_SELECTOR, "input[type='checkbox']")
         if checkboxes:
             labels = [_radio_label(driver, c) for c in checkboxes]
             labels = [label for label in labels if label and label != question]
             if labels:
                 seen_parents.add(parent.id)
-                fields.append(
-                    ScrapedField(index, question, "checkbox", labels, parent)
-                )
+                fields.append(ScrapedField(index, question, "checkbox", labels, parent))
                 index += 1
             continue
 
@@ -490,9 +478,7 @@ def scrape_visible_fields(
         try:
             if not select_el.is_displayed():
                 continue
-            chosen = (
-                Select(select_el).first_selected_option.text or ""
-            ).strip()
+            chosen = (Select(select_el).first_selected_option.text or "").strip()
         except Exception:
             continue
         if chosen and not PLACEHOLDER_OPTION_RE.match(chosen):
@@ -501,9 +487,7 @@ def scrape_visible_fields(
         label = _group_label(driver, select_el, "")
         if options and label:
             claimed_elements.add(select_el.id)
-            fields.append(
-                ScrapedField(index, label, "select", options, select_el)
-            )
+            fields.append(ScrapedField(index, label, "select", options, select_el))
             index += 1
 
     return fields
@@ -513,9 +497,7 @@ class _FieldAnswer(BaseModel):
     index: int = Field(description="Индекс поля, как в списке form fields")
     text_answer: Optional[str] = Field(
         default=None,
-        description=(
-            "Ответ для текстового поля. Пусто для select/radio/checkbox."
-        ),
+        description=("Ответ для текстового поля. Пусто для select/radio/checkbox."),
     )
     selected_option: Optional[str] = Field(
         default=None,
@@ -598,9 +580,7 @@ _CONSENT_LABEL_RE = re.compile(
 )
 
 
-def check_required_consent_checkboxes(
-    driver, form, labelled: bool = False
-) -> None:
+def check_required_consent_checkboxes(driver, form, labelled: bool = False) -> None:
     """ponytail: обязательные чекбоксы-подтверждения ("I agree to be
     contacted", "I certify the above is true" и т.п.) часто идут БЕЗ
     вопроса в <p> — просто текст рядом с чекбоксом. Ни p-цикл, ни
@@ -610,9 +590,7 @@ def check_required_consent_checkboxes(
     labelled=True (форма уже показала ошибку) — отмечаем и чекбоксы без
     атрибута required, если подпись — согласие с политикой
     конфиденциальности ("I consent"; живьём 2026-10-07, Inetum)."""
-    for checkbox in form.find_elements(
-        By.CSS_SELECTOR, "input[type='checkbox']"
-    ):
+    for checkbox in form.find_elements(By.CSS_SELECTOR, "input[type='checkbox']"):
         try:
             if not checkbox.is_displayed() or checkbox.is_selected():
                 continue
@@ -655,8 +633,7 @@ def apply_answers(
             options = [
                 o.text.strip()
                 for o in Select(f.element).options
-                if o.text.strip()
-                and not PLACEHOLDER_OPTION_RE.match(o.text.strip())
+                if o.text.strip() and not PLACEHOLDER_OPTION_RE.match(o.text.strip())
             ]
             if options:
                 Select(f.element).select_by_visible_text(

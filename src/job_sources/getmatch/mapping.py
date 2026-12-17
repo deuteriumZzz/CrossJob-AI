@@ -30,17 +30,11 @@ def parse_search_results(html: str) -> list[Job]:
         jobs.append(
             Job(
                 role=title_link.get_text(strip=True),
-                company=(
-                    company_link.get_text(strip=True) if company_link else ""
-                ),
-                location=(
-                    location.get_text(" ", strip=True) if location else ""
-                ),
+                company=(company_link.get_text(strip=True) if company_link else ""),
+                location=(location.get_text(" ", strip=True) if location else ""),
                 link=f"{GM_BASE_URL}{href}",
                 description=(
-                    description.get_text(" ", strip=True)
-                    if description
-                    else ""
+                    description.get_text(" ", strip=True) if description else ""
                 ),
                 source="getmatch",
                 external_id=vacancy_id,

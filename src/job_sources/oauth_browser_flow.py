@@ -43,9 +43,7 @@ class BrowserOAuthFlow:
 
     def _save_tokens(self, tokens: dict) -> None:
         self.token_path.parent.mkdir(parents=True, exist_ok=True)
-        self.token_path.write_text(
-            json.dumps(tokens, indent=2), encoding="utf-8"
-        )
+        self.token_path.write_text(json.dumps(tokens, indent=2), encoding="utf-8")
 
     def _login_interactively(self) -> dict:
         params = urlencode(self.authorize_params)

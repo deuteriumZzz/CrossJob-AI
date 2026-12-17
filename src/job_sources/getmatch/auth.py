@@ -24,9 +24,7 @@ class GetMatchSession:
         self.profile_dir = profile_dir
 
     def _is_logged_in(self, driver) -> bool:
-        return not driver.find_elements(
-            By.XPATH, '//button[normalize-space()="Войти"]'
-        )
+        return not driver.find_elements(By.XPATH, '//button[normalize-space()="Войти"]')
 
     def ensure_logged_in(self, email: str, parameters: dict) -> None:
         driver = init_browser(self.profile_dir)
@@ -38,25 +36,19 @@ class GetMatchSession:
 
             get_with_retry(driver, GM_BASE)
             time.sleep(3)
-            driver.find_element(
-                By.XPATH, '//button[normalize-space()="Войти"]'
-            ).click()
+            driver.find_element(By.XPATH, '//button[normalize-space()="Войти"]').click()
             time.sleep(1)
             driver.find_element(
                 By.CSS_SELECTOR, 'input[placeholder="Почта или телеграм"]'
             ).send_keys(email)
-            driver.find_element(
-                By.CSS_SELECTOR, 'button[type="submit"]'
-            ).click()
+            driver.find_element(By.CSS_SELECTOR, 'button[type="submit"]').click()
 
             logger.info(
                 "Открылось окно входа GetMatch — введите код, "
                 "присланный в Telegram, вручную в открывшемся браузере "
                 f"(до {LOGIN_TIMEOUT_SECONDS}с)."
             )
-            notify_manual_login_required(
-                parameters, "GetMatch", LOGIN_TIMEOUT_SECONDS
-            )
+            notify_manual_login_required(parameters, "GetMatch", LOGIN_TIMEOUT_SECONDS)
             deadline = time.monotonic() + LOGIN_TIMEOUT_SECONDS
             while not self._is_logged_in(driver):
                 if time.monotonic() > deadline:

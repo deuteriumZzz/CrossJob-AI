@@ -23,9 +23,7 @@ def test_print_negotiation_replies_matches_by_vacancy_id(capsys):
             score=8,
             gaps=[],
         )
-        negotiations = [
-            {"vacancy": {"id": 1}, "state": {"name": "приглашение"}}
-        ]
+        negotiations = [{"vacancy": {"id": 1}, "state": {"name": "приглашение"}}]
 
         print_negotiation_replies("headhunter", negotiations, applied_log)
         out = capsys.readouterr().out
@@ -50,9 +48,7 @@ def test_print_negotiation_replies_fires_on_new_reply_only_once(capsys):
             score=8,
             gaps=[],
         )
-        negotiations = [
-            {"vacancy": {"id": 1}, "state": {"name": "приглашение"}}
-        ]
+        negotiations = [{"vacancy": {"id": 1}, "state": {"name": "приглашение"}}]
         calls = []
 
         print_negotiation_replies(

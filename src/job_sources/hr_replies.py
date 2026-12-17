@@ -91,9 +91,7 @@ _OPT_OUT_PROMPT = ChatPromptTemplate.from_template(
 
 
 class _OptOut(BaseModel):
-    stop_contact: bool = Field(
-        description="Просят прекратить присылать письма"
-    )
+    stop_contact: bool = Field(description="Просят прекратить присылать письма")
 
 
 def looks_like_opt_out(message_text: str, llm_api_key: str) -> bool:
@@ -143,13 +141,9 @@ class DraftStore:
     def _save(self, data: dict) -> None:
         # Атомарно: _load() без блокировки посреди write_text видел пустой
         # файл → {} → _drop_lost_drafts помечал все письма «письмо удалено».
-        atomic_write_text(
-            self.path, json.dumps(data, ensure_ascii=False, indent=2)
-        )
+        atomic_write_text(self.path, json.dumps(data, ensure_ascii=False, indent=2))
 
-    def add(
-        self, contact: str, text: str, kind: str, job_link: str, **extra
-    ) -> str:
+    def add(self, contact: str, text: str, kind: str, job_link: str, **extra) -> str:
         """extra — для писем: channel="email", subject, in_reply_to."""
         with state_file_lock(self.path):
             data = self._load()
@@ -160,8 +154,7 @@ class DraftStore:
                 k: v
                 for k, v in data.items()
                 if not (
-                    v["contact"] == contact
-                    and (v.get("post_id") or None) == post_id
+                    v["contact"] == contact and (v.get("post_id") or None) == post_id
                 )
             }
             code = secrets.token_hex(2)
@@ -226,9 +219,7 @@ def is_reminder_hour(now: datetime | None = None) -> bool:
     10–18 по Москве (ночное или субботнее сообщение от «бота» выдаёт)."""
     from zoneinfo import ZoneInfo
 
-    moscow = (now or datetime.now().astimezone()).astimezone(
-        ZoneInfo("Europe/Moscow")
-    )
+    moscow = (now or datetime.now().astimezone()).astimezone(ZoneInfo("Europe/Moscow"))
     return moscow.weekday() < 5 and 10 <= moscow.hour < 18
 
 
@@ -300,8 +291,7 @@ def build_digest(
     applied = sum(
         1
         for e in entries
-        if e["status"] == "applied"
-        and datetime.fromisoformat(e["applied_at"]) >= since
+        if e["status"] == "applied" and datetime.fromisoformat(e["applied_at"]) >= since
     )
     new_replies = [
         e
@@ -420,9 +410,7 @@ def greeting_time_phrase(now: datetime | None = None) -> str:
 
 def _looks_russian(text: str) -> bool:
     letters = [ch for ch in text if ch.isalpha()]
-    cyrillic = sum(
-        1 for ch in letters if "а" <= ch.lower() <= "я" or ch in "ёЁ"
-    )
+    cyrillic = sum(1 for ch in letters if "а" <= ch.lower() <= "я" or ch in "ёЁ")
     return bool(letters) and cyrillic / len(letters) > 0.3
 
 
@@ -437,9 +425,7 @@ def _cis_company(card: dict) -> bool:
         for c in card.get("contacts", [])
         if c["kind"] == "email"
     ]
-    hosts = [
-        h.lower().split("//")[-1].split("/")[0].rstrip(".") for h in hosts if h
-    ]
+    hosts = [h.lower().split("//")[-1].split("/")[0].rstrip(".") for h in hosts if h]
     return any(h.rsplit(".", 1)[-1] in _CIS_TLDS for h in hosts)
 
 
@@ -613,9 +599,7 @@ def _personal_info_from_resume(parameters: dict) -> dict:
         k: v
         for k, v in personal.items()
         if not (
-            isinstance(v, str)
-            and v.strip().startswith("[")
-            and v.strip().endswith("]")
+            isinstance(v, str) and v.strip().startswith("[") and v.strip().endswith("]")
         )
     }
 
@@ -628,9 +612,7 @@ def _candidate_own_contacts(parameters: dict) -> list[str]:
 
     try:
         secrets_data = (
-            yaml.safe_load(
-                Path(parameters["secretsFile"]).read_text(encoding="utf-8")
-            )
+            yaml.safe_load(Path(parameters["secretsFile"]).read_text(encoding="utf-8"))
             or {}
         )
     except (OSError, ValueError):
@@ -639,9 +621,7 @@ def _candidate_own_contacts(parameters: dict) -> list[str]:
     personal = _personal_info_from_resume(parameters)
     email = (secrets_data.get("email") or {}).get("address") or ""
     phone = direct.get("candidate_whatsapp") or "".join(
-        filter(
-            None, [personal.get("phone_prefix", ""), personal.get("phone", "")]
-        )
+        filter(None, [personal.get("phone_prefix", ""), personal.get("phone", "")])
     )
     return [c for c in (email, phone) if c]
 
@@ -654,9 +634,7 @@ def _strip_model_signoff(text: str, contacts: list[str]) -> str:
     кандидата известны заранее, так что если модель их всё-таки
     вписала — это и есть начало самодеятельной подписи, обрезаем
     текст с начала этого абзаца."""
-    cut_at = min(
-        (text.find(c) for c in contacts if c and c in text), default=-1
-    )
+    cut_at = min((text.find(c) for c in contacts if c and c in text), default=-1)
     if cut_at == -1:
         return text.strip()
     para_start = text.rfind("\n\n", 0, cut_at)
@@ -677,9 +655,7 @@ def build_contact_footer(parameters: dict, resume_pdf_path: Path) -> str:
 
     try:
         secrets_data = (
-            yaml.safe_load(
-                Path(parameters["secretsFile"]).read_text(encoding="utf-8")
-            )
+            yaml.safe_load(Path(parameters["secretsFile"]).read_text(encoding="utf-8"))
             or {}
         )
     except (OSError, ValueError):
@@ -696,9 +672,7 @@ def build_contact_footer(parameters: dict, resume_pdf_path: Path) -> str:
         line1.append(email)
 
     whatsapp = direct.get("candidate_whatsapp") or "".join(
-        filter(
-            None, [personal.get("phone_prefix", ""), personal.get("phone", "")]
-        )
+        filter(None, [personal.get("phone_prefix", ""), personal.get("phone", "")])
     )
     if whatsapp:
         line1.append(whatsapp)
@@ -708,9 +682,7 @@ def build_contact_footer(parameters: dict, resume_pdf_path: Path) -> str:
     if not telegram:
         try:
             found = contacts_from_text(_extract_text(str(resume_pdf_path)))
-            telegram = next(
-                (c["value"] for c in found if c["kind"] == "telegram"), ""
-            )
+            telegram = next((c["value"] for c in found if c["kind"] == "telegram"), "")
         except Exception:
             telegram = ""
     if telegram:
@@ -723,9 +695,9 @@ def build_contact_footer(parameters: dict, resume_pdf_path: Path) -> str:
         if handle:
             line2.append(f"Telegram: @{handle}")
 
-    github_user = (secrets_data.get("github") or {}).get(
-        "username"
-    ) or personal.get("github", "")
+    github_user = (secrets_data.get("github") or {}).get("username") or personal.get(
+        "github", ""
+    )
     if github_user:
         github_display = (
             github_user
@@ -768,9 +740,7 @@ def generate_company_email(
     company = (card.get("company") or "").strip()
     if contact_name:
         salutation_instruction = (
-            f"«Здравствуйте, {contact_name}!»"
-            if russian
-            else f'"Hi {contact_name},"'
+            f"«Здравствуйте, {contact_name}!»" if russian else f'"Hi {contact_name},"'
         )
     elif company:
         salutation_instruction = (
@@ -802,8 +772,7 @@ def generate_company_email(
                 "emphasis": card.get("emphasis") or "",
                 "resume_text": extract_text(str(resume_pdf_path)),
                 "extra_rules": (
-                    (parameters.get("direct") or {}).get("letter_instructions")
-                    or ""
+                    (parameters.get("direct") or {}).get("letter_instructions") or ""
                 ),
             }
         ),
@@ -814,9 +783,7 @@ def generate_company_email(
     # чистильщик, что уже используется для cover letter на GetMatch/hh.
     text = html_letter_to_plain_text(result.letter)
     # Модель иногда оставляет заготовки вида «[Your Name]» — не отправляем их.
-    text = re.sub(
-        r"\[(?:Your|Ваш[аеи]?)[^\]]*\]", candidate_name, text
-    ).strip()
+    text = re.sub(r"\[(?:Your|Ваш[аеи]?)[^\]]*\]", candidate_name, text).strip()
     # Промпт прямо просит не писать подпись/контакты, но модель это
     # иногда игнорирует ("Best regards, Имя, email, телефон") — обрезаем
     # раньше humanize(), чтобы та не тратилась на переписывание блока,

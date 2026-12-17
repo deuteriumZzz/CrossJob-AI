@@ -62,11 +62,7 @@ def message_receipt(message: object) -> Tuple[Optional[int], datetime]:
     sent_at = getattr(message, "date", None)
     return (
         message_id if isinstance(message_id, int) else None,
-        (
-            sent_at
-            if isinstance(sent_at, datetime)
-            else datetime.now().astimezone()
-        ),
+        (sent_at if isinstance(sent_at, datetime) else datetime.now().astimezone()),
     )
 
 
@@ -79,12 +75,7 @@ class TelegramSourceClient:
     _watcher = None
 
     def __init__(
-        self,
-        api_id: int,
-        api_hash: str,
-        session_path: Path,
-        *,
-        interactive=True
+        self, api_id: int, api_hash: str, session_path: Path, *, interactive=True
     ):
         session_path.parent.mkdir(parents=True, exist_ok=True)
         _ensure_event_loop()
@@ -130,9 +121,7 @@ class TelegramSourceClient:
     def iter_channel_messages(self, channel: str, limit: int) -> list[Message]:
         if self._watcher is not None:
             return list(
-                self._watcher.call(
-                    lambda c: c.get_messages(channel, limit=limit)
-                )
+                self._watcher.call(lambda c: c.get_messages(channel, limit=limit))
             )
         return list(self._client.iter_messages(channel, limit=limit))
 
@@ -164,18 +153,14 @@ class TelegramSourceClient:
             return self._watcher.call(lambda c: c.send_message(contact, text))
         return self._client.send_message(contact, text)
 
-    def send_file(
-        self, contact: str, file_path: Path, caption: str = ""
-    ) -> Message:
+    def send_file(self, contact: str, file_path: Path, caption: str = "") -> Message:
         if self._watcher is not None:
             return self._watcher.call(
                 lambda c: c.send_file(contact, str(file_path), caption=caption)
             )
         return self._client.send_file(contact, str(file_path), caption=caption)
 
-    def new_incoming_messages(
-        self, contact: str, min_id: int
-    ) -> list[Message]:
+    def new_incoming_messages(self, contact: str, min_id: int) -> list[Message]:
         """Сообщения от contact'а после min_id (0 — вся история), новые
         первыми. Личный диалог содержит и наши исходящие, и его
         входящие — оставляем только входящие (m.out is False)."""
@@ -195,15 +180,11 @@ class TelegramSourceClient:
         Telegram, — локальный журнал знает только первое."""
         if self._watcher is not None:
             messages = self._watcher.call(
-                lambda c: c.get_messages(
-                    contact, limit=limit, offset_id=before_id
-                )
+                lambda c: c.get_messages(contact, limit=limit, offset_id=before_id)
             )
         else:
             messages = list(
-                self._client.iter_messages(
-                    contact, limit=limit, offset_id=before_id
-                )
+                self._client.iter_messages(contact, limit=limit, offset_id=before_id)
             )
         return [
             {
@@ -221,9 +202,7 @@ class TelegramSourceClient:
             dialogs = self._watcher.call(lambda c: c.get_dialogs(limit=None))
         else:
             dialogs = self._client.get_dialogs(limit=None)
-        relevant = {
-            contact.lower().lstrip("@") for contact in relevant_contacts
-        }
+        relevant = {contact.lower().lstrip("@") for contact in relevant_contacts}
         result = []
         for dialog in dialogs:
             if not getattr(dialog, "is_user", False):
@@ -235,8 +214,7 @@ class TelegramSourceClient:
             last = (
                 {
                     "direction": "out" if message.out else "in",
-                    "text": message.message
-                    or ("📎 файл" if message.media else ""),
+                    "text": message.message or ("📎 файл" if message.media else ""),
                     "at": message.date.astimezone().isoformat(),
                     "id": message.id,
                 }
@@ -257,9 +235,7 @@ class TelegramSourceClient:
     def delete_dialog(self, contact: str) -> None:
         """Удалить личный диалог лишь у владельца аккаунта."""
         if self._watcher is not None:
-            self._watcher.call(
-                lambda c: c.delete_dialog(contact, revoke=False)
-            )
+            self._watcher.call(lambda c: c.delete_dialog(contact, revoke=False))
         else:
             self._client.delete_dialog(contact, revoke=False)
 

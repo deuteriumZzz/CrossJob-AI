@@ -24,9 +24,7 @@ def _print_replies(
 
         if state == _NOT_FOUND_STATE:
             continue
-        changed = applied_log.update_reply_state(
-            source, entry["external_id"], state
-        )
+        changed = applied_log.update_reply_state(source, entry["external_id"], state)
         if changed and on_new_reply is not None:
             on_new_reply(entry, state)
 
@@ -42,9 +40,7 @@ def print_negotiation_replies(
     [{"vacancy": {"id": ...}, "state": {"name": ...}}, ...].
     """
     state_by_vacancy_id = {
-        str(n["vacancy"]["id"]): (n.get("state") or {}).get(
-            "name", "неизвестно"
-        )
+        str(n["vacancy"]["id"]): (n.get("state") or {}).get("name", "неизвестно")
         for n in negotiations
         if n.get("vacancy")
     }

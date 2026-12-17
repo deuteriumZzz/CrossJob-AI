@@ -44,9 +44,7 @@ def test_telegram_conversations_roundtrip(tmp_path):
     store = TelegramConversations(tmp_path / "telegram_conversations.json")
 
     assert store.already_contacted("hr_ivan") is False
-    store.record_outbound(
-        "hr_ivan", "Здравствуйте!", job_link="https://t.me/x/1"
-    )
+    store.record_outbound("hr_ivan", "Здравствуйте!", job_link="https://t.me/x/1")
     assert store.already_contacted("hr_ivan") is True
     assert store.sent_today_count() == 1
 

@@ -61,9 +61,7 @@ class WellfoundSource:
 
                     time.sleep(random.uniform(1.0, 2.5))  # вежливо к сайту
                     try:
-                        detail_html = self.client.get_vacancy_html(
-                            job_id, slug
-                        )
+                        detail_html = self.client.get_vacancy_html(job_id, slug)
                     except PlatformBlockedError:
                         raise
                     except Exception as e:

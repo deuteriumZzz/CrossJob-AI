@@ -48,9 +48,7 @@ class GeekjobSession:
             deadline = time.monotonic() + LOGIN_TIMEOUT_SECONDS
             while not self._is_logged_in(driver):
                 if time.monotonic() > deadline:
-                    raise RuntimeError(
-                        "Timed out waiting for geekjob.ru login."
-                    )
+                    raise RuntimeError("Timed out waiting for geekjob.ru login.")
                 time.sleep(2)
         finally:
             driver.quit()

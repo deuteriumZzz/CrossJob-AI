@@ -20,10 +20,8 @@ TIMEOUT = 20
 _HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; CrossJob-AI)"}
 
 WWR_FEEDS = (
-    "https://weworkremotely.com/categories/"
-    "remote-back-end-programming-jobs.rss",
-    "https://weworkremotely.com/categories/"
-    "remote-full-stack-programming-jobs.rss",
+    "https://weworkremotely.com/categories/" "remote-back-end-programming-jobs.rss",
+    "https://weworkremotely.com/categories/" "remote-full-stack-programming-jobs.rss",
 )
 HN_SEARCH_URL = (
     "https://hn.algolia.com/api/v1/search_by_date"
@@ -33,9 +31,7 @@ HN_ITEM_URL = "https://hn.algolia.com/api/v1/items/{id}"
 
 
 def _get(url: str) -> httpx.Response:
-    response = httpx.get(
-        url, timeout=TIMEOUT, headers=_HEADERS, follow_redirects=True
-    )
+    response = httpx.get(url, timeout=TIMEOUT, headers=_HEADERS, follow_redirects=True)
     response.raise_for_status()
     return response
 

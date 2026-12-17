@@ -28,12 +28,8 @@ class HimalayasSource:
                     return
                 yield batch
         except Exception as e:
-            logger.warning(
-                f"Himalayas API упал ({e}) — беру выдачу из браузера."
-            )
-            yield search_jobs(
-                self.driver, position, himalayas_query(preferences)
-            )
+            logger.warning(f"Himalayas API упал ({e}) — беру выдачу из браузера.")
+            yield search_jobs(self.driver, position, himalayas_query(preferences))
 
     def search(self, preferences: dict) -> list[Job]:
         seen_ids: set = set()

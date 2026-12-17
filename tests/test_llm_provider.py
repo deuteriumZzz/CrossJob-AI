@@ -93,9 +93,7 @@ def test_gemini_provider_requires_langchain_google_genai():
 
 def test_ollama_provider_requires_langchain_ollama():
     pytest.importorskip("langchain_ollama")
-    llm = get_chat_llm(
-        "", provider="ollama", base_url="http://localhost:11434"
-    )
+    llm = get_chat_llm("", provider="ollama", base_url="http://localhost:11434")
     assert type(llm).__name__ == "ChatOllama"
 
 
@@ -166,9 +164,7 @@ def test_provider_models_catalog_covers_known_providers():
     ):
         models = PROVIDER_MODELS[provider]
         assert models
-        assert all(
-            "id" in m and "free" in m and "recommended" in m for m in models
-        )
+        assert all("id" in m and "free" in m and "recommended" in m for m in models)
         # Ровно одна рекомендованная модель на провайдера — иначе
         # корону в UI получит первая по списку, а не задуманная.
         assert sum(m["recommended"] for m in models) == 1
@@ -216,8 +212,7 @@ def test_fallback_uses_configured_provider_base_url():
     set_fallback_base_urls(
         {
             "cloudflare": (
-                "https://api.cloudflare.com/client/v4/accounts/"
-                "acct123/ai/v1"
+                "https://api.cloudflare.com/client/v4/accounts/" "acct123/ai/v1"
             )
         }
     )

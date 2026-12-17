@@ -124,9 +124,7 @@ class AppliedLog:
         """Сломанная форма Easy Apply — не приговор вакансии: пробуем ещё
         EASY_APPLY_MAX_ATTEMPTS раз с паузой. Записи старого формата (без
         retry_after) считаются готовыми к повтору."""
-        if entry.get(
-            "status"
-        ) == "skipped_low_fit" and SCORING_UNAVAILABLE_GAP in (
+        if entry.get("status") == "skipped_low_fit" and SCORING_UNAVAILABLE_GAP in (
             entry.get("gaps") or []
         ):
             return True  # оценку не получили (сбой ИИ) — оценим заново
@@ -156,8 +154,7 @@ class AppliedLog:
             nonlocal attempt
             key = self._key(job)
             retry_after = (
-                datetime.now().astimezone()
-                + timedelta(hours=EASY_APPLY_RETRY_HOURS)
+                datetime.now().astimezone() + timedelta(hours=EASY_APPLY_RETRY_HOURS)
             ).isoformat()
             for e in data["applications"]:
                 if (e["source"], e["external_id"]) == key and e[
@@ -277,9 +274,7 @@ class AppliedLog:
             and datetime.fromisoformat(e["applied_at"]) >= since
         ]
 
-    def entries_by_source_and_status(
-        self, source: str, status: Status
-    ) -> list[dict]:
+    def entries_by_source_and_status(self, source: str, status: Status) -> list[dict]:
         return [
             e
             for e in self._data["applications"]
@@ -290,25 +285,18 @@ class AppliedLog:
         self, source: str, external_id: str
     ) -> dict | None:
         for entry in self._data["applications"]:
-            if entry["source"] == source and entry["external_id"] == (
-                external_id
-            ):
+            if entry["source"] == source and entry["external_id"] == (external_id):
                 return entry
         return None
 
-    def mark_replied(
-        self, source: str, external_id: str, message_id: str
-    ) -> None:
+    def mark_replied(self, source: str, external_id: str, message_id: str) -> None:
         """Запоминает id последнего сообщения работодателя, на
         которое уже отправлен автоответ — чтобы не отвечать на одно
         и то же сообщение повторно на каждый прогон."""
 
         def _mutate(data: dict) -> None:
             for entry in data["applications"]:
-                if (
-                    entry["source"] == source
-                    and entry["external_id"] == external_id
-                ):
+                if entry["source"] == source and entry["external_id"] == external_id:
                     entry["last_replied_message_id"] = message_id
                     return
 
@@ -320,38 +308,26 @@ class AppliedLog:
 
         def _mutate(data: dict) -> None:
             for entry in data["applications"]:
-                if (
-                    entry["source"] == source
-                    and entry["external_id"] == external_id
-                ):
-                    entry["reminder_sent_at"] = (
-                        datetime.now().astimezone().isoformat()
-                    )
+                if entry["source"] == source and entry["external_id"] == external_id:
+                    entry["reminder_sent_at"] = datetime.now().astimezone().isoformat()
                     return
 
         self._write_locked(_mutate)
 
-    def mark_cover_letter_sent_via_chat(
-        self, source: str, external_id: str
-    ) -> None:
+    def mark_cover_letter_sent_via_chat(self, source: str, external_id: str) -> None:
         """Отклик ушёл без письма (форма его не приняла), письмо
         отправлено отдельным сообщением в чат — не повторяем на
         следующей проверке (см. main._send_missing_cover_letters)."""
 
         def _mutate(data: dict) -> None:
             for entry in data["applications"]:
-                if (
-                    entry["source"] == source
-                    and entry["external_id"] == external_id
-                ):
+                if entry["source"] == source and entry["external_id"] == external_id:
                     entry["cover_letter_sent_via_chat"] = True
                     return
 
         self._write_locked(_mutate)
 
-    def update_reply_state(
-        self, source: str, external_id: str, state: str
-    ) -> bool:
+    def update_reply_state(self, source: str, external_id: str, state: str) -> bool:
         """Запоминает последнее увиденное состояние переговоров по
         заявке — возвращает True, если состояние изменилось с
         прошлой проверки (в т.ч. первый раз, когда оно появилось),
@@ -362,10 +338,7 @@ class AppliedLog:
         def _mutate(data: dict) -> None:
             nonlocal changed
             for entry in data["applications"]:
-                if (
-                    entry["source"] == source
-                    and entry["external_id"] == external_id
-                ):
+                if entry["source"] == source and entry["external_id"] == external_id:
                     if entry.get("last_known_state") == state:
                         return
                     entry["last_known_state"] = state
@@ -376,9 +349,7 @@ class AppliedLog:
         self._write_locked(_mutate)
         return changed
 
-    def set_stage(
-        self, source: str, external_id: str, stage: Stage | None
-    ) -> bool:
+    def set_stage(self, source: str, external_id: str, stage: Stage | None) -> bool:
         """Ручная (из дашборда) или автоматическая (по ответу HR)
         отметка этапа после отклика. None снимает ручную отметку —
         дальше этап снова выводится из last_known_state
@@ -388,19 +359,14 @@ class AppliedLog:
         def _mutate(data: dict) -> None:
             nonlocal found
             for entry in data["applications"]:
-                if (
-                    entry["source"] == source
-                    and entry["external_id"] == external_id
-                ):
+                if entry["source"] == source and entry["external_id"] == external_id:
                     found = True
                     if stage is None:
                         entry.pop("stage", None)
                         entry.pop("stage_at", None)
                     else:
                         entry["stage"] = stage
-                        entry["stage_at"] = (
-                            datetime.now().astimezone().isoformat()
-                        )
+                        entry["stage_at"] = datetime.now().astimezone().isoformat()
                     return
 
         self._write_locked(_mutate)
@@ -445,9 +411,7 @@ class AppliedLog:
         self._write_locked(_mutate)
         return result
 
-    def set_apply_anyway(
-        self, source: str, external_id: str, on: bool
-    ) -> dict | None:
+    def set_apply_anyway(self, source: str, external_id: str, on: bool) -> dict | None:
         """«Откликнуться всё равно» на пропущенную вакансию: когда площадка
         снова её увидит, оценка не помешает отклику (см. _retryable и
         job_fit.score_job_fit). None — такой заявки нет."""
@@ -460,9 +424,7 @@ class AppliedLog:
                 return
             if on:
                 entry["apply_anyway"] = True
-                entry["apply_anyway_at"] = (
-                    datetime.now().astimezone().isoformat()
-                )
+                entry["apply_anyway_at"] = datetime.now().astimezone().isoformat()
             else:
                 entry.pop("apply_anyway", None)
                 entry.pop("apply_anyway_at", None)
@@ -491,10 +453,7 @@ class AppliedLog:
 
         def _mutate(data: dict) -> None:
             for entry in data["applications"]:
-                if (
-                    entry["source"] == source
-                    and entry["external_id"] == external_id
-                ):
+                if entry["source"] == source and entry["external_id"] == external_id:
                     entry.update(fields)
                     return
 
@@ -503,18 +462,14 @@ class AppliedLog:
     def funnel(self) -> dict[str, int]:
         """Воронка после отклика: сколько реальных откликов дошло до
         каждого этапа (по effective_stage)."""
-        applied = [
-            e for e in self._data["applications"] if e["status"] == "applied"
-        ]
+        applied = [e for e in self._data["applications"] if e["status"] == "applied"]
         counts = Counter(effective_stage(e) for e in applied)
         return {
             "applied": len(applied),
             **{stage: counts.get(stage, 0) for stage in STAGES},
         }
 
-    def count_in_period(
-        self, period: Period, source: str | None = None
-    ) -> int:
+    def count_in_period(self, period: Period, source: str | None = None) -> int:
         """Реальные (status=applied) отправки за сегодня/последние 7
         дней/последние 30 дней. Скользящие окна, а не календарные
         неделя/месяц — иначе в начале месяца календарная неделя может
@@ -556,9 +511,7 @@ class AppliedLog:
         предыдущие N дней" под счётчиками на Главной."""
         now = datetime.now().astimezone()
         if period == "day":
-            start_of_today = now.replace(
-                hour=0, minute=0, second=0, microsecond=0
-            )
+            start_of_today = now.replace(hour=0, minute=0, second=0, microsecond=0)
             since, until = start_of_today - timedelta(days=1), start_of_today
         elif period == "week":
             since, until = now - timedelta(days=14), now - timedelta(days=7)
@@ -598,9 +551,7 @@ class AppliedLog:
             # Для аналитики "спрос на навыки" и метки региона —
             # описание вакансии целиком в журнал не пишется.
             "skills": extract_skills(job.description),
-            "remote_region": remote_region(
-                f"{job.location}\n{job.description}"
-            ),
+            "remote_region": remote_region(f"{job.location}\n{job.description}"),
         }
         vacancy_contacts = (
             [
@@ -623,9 +574,7 @@ class AppliedLog:
         ]
         # Сохраняем старый аргумент contacts и дополняем адресами, которые
         # можно извлечь из описания любой площадки без отдельного запроса.
-        recorded_emails = list(
-            dict.fromkeys([*(contacts or []), *vacancy_emails])
-        )
+        recorded_emails = list(dict.fromkeys([*(contacts or []), *vacancy_emails]))
         if recorded_emails:
             entry["contacts"] = recorded_emails
 
@@ -704,8 +653,7 @@ class AppliedLog:
                 # Запись контактов — дополнительный сбор данных и не должна
                 # ломать журналирование уже обработанного отклика.
                 logger.warning(
-                    "Не удалось сохранить контакты из вакансии "
-                    f"{job.link}: {e}"
+                    "Не удалось сохранить контакты из вакансии " f"{job.link}: {e}"
                 )
 
     def find_by_company(self, query: str) -> list[dict]:
@@ -816,9 +764,7 @@ def seen_ids_for(preferences: dict, source: str) -> set[str]:
     output_folder = preferences.get("outputFileDirectory")
     if not output_folder:
         return set()
-    return AppliedLog(Path(output_folder) / "applied_log.json").seen_ids(
-        source
-    )
+    return AppliedLog(Path(output_folder) / "applied_log.json").seen_ids(source)
 
 
 # Без лимита, как до 7.10: проходим всё, что нашёл поиск (просмотренные
@@ -834,7 +780,5 @@ def max_new_per_run(preferences: dict, source: str) -> int:
     достанутся следующему ходу — в журнал они не попадают, пока не
     оценены."""
     return int(
-        (preferences.get(source) or {}).get(
-            "max_new_per_run", DEFAULT_MAX_NEW_PER_RUN
-        )
+        (preferences.get(source) or {}).get("max_new_per_run", DEFAULT_MAX_NEW_PER_RUN)
     )

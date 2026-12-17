@@ -154,9 +154,7 @@ class LLMResumeJobDescription(LLMResumer):
                 if edu.exam:
                     for exam in edu.exam:
                         skills.update(exam.keys())
-        prompt = ChatPromptTemplate.from_template(
-            additional_skills_prompt_template
-        )
+        prompt = ChatPromptTemplate.from_template(additional_skills_prompt_template)
         chain = prompt | self.llm_cheap | StrOutputParser()
         output = chain.invoke(
             {

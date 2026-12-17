@@ -134,9 +134,7 @@ def _answer(question: str, answer_fn: Optional[Callable[[str], str]]) -> str:
 def _label_text_for(driver, field) -> str:
     field_id = field.get_attribute("id")
     if field_id:
-        labels = driver.find_elements(
-            By.CSS_SELECTOR, f'label[for="{field_id}"]'
-        )
+        labels = driver.find_elements(By.CSS_SELECTOR, f'label[for="{field_id}"]')
         if labels:
             return labels[0].text.strip()
     return ""
@@ -145,9 +143,7 @@ def _label_text_for(driver, field) -> str:
 def _find_button_by_visible_text(driver, needles: tuple[str, ...]):
     visible = [
         (el, (el.text or "").strip().lower())
-        for el in driver.find_elements(
-            By.CSS_SELECTOR, 'button, a[role="button"]'
-        )
+        for el in driver.find_elements(By.CSS_SELECTOR, 'button, a[role="button"]')
         if el.is_displayed()
     ]
     for needle in needles:  # приоритет по порядку needles, не по DOM

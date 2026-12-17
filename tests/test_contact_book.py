@@ -63,9 +63,7 @@ def test_contact_book_merges_by_company_and_dedupes():
         assert len(card["vacancies"]) == 1
         # пост без компании — отдельная карточка по контакту
         assert (
-            book.add(
-                "", [{"kind": "telegram", "value": "solo_hr", "source": "c"}]
-            )
+            book.add("", [{"kind": "telegram", "value": "solo_hr", "source": "c"}])
             == "@solo_hr"
         )
         assert book.add("", []) == ""
@@ -133,9 +131,7 @@ def test_collect_telegram_post_fills_job_and_book(monkeypatch):
         assert main._collect_telegram_post(params, "key", job, "x") is None
 
 
-def test_contacts_api_status_backfill_and_draft(
-    client, monkeypatch  # noqa: F811
-):
+def test_contacts_api_status_backfill_and_draft(client, monkeypatch):  # noqa: F811
     ctx = api.get_ctx()
     ctx.applied_log.record(
         Job(
@@ -152,12 +148,8 @@ def test_contacts_api_status_backfill_and_draft(
         [],
         contacts=["jobs@multiply.cloud"],
     )
-    cards = client.get(
-        "/api/contacts"
-    ).json()  # первый вызов переносит старые контакты
-    assert [(c["company"], c["status"]) for c in cards] == [
-        ("Multiply", "new")
-    ]
+    cards = client.get("/api/contacts").json()  # первый вызов переносит старые контакты
+    assert [(c["company"], c["status"]) for c in cards] == [("Multiply", "new")]
 
     book = ContactBook(ctx.output_folder)
     book.add(
@@ -173,9 +165,7 @@ def test_contacts_api_status_backfill_and_draft(
     TelegramConversations(
         ctx.output_folder / "telegram_conversations.json"
     ).record_outbound("anna_hr", "Привет", "https://t.me/x/1")
-    statuses = {
-        c["company"]: c["status"] for c in client.get("/api/contacts").json()
-    }
+    statuses = {c["company"]: c["status"] for c in client.get("/api/contacts").json()}
     assert statuses == {"Multiply": "new", "Acme": "written"}
 
     monkeypatch.setattr(
@@ -192,17 +182,13 @@ def test_contacts_api_status_backfill_and_draft(
             "value": "jobs@multiply.cloud",
         },
     ).json()
-    draft = DraftStore(ctx.output_folder / main.HR_DRAFTS_FILE).get(
-        res["code"]
-    )
+    draft = DraftStore(ctx.output_folder / main.HR_DRAFTS_FILE).get(res["code"])
     assert (draft["channel"], draft["subject"], draft["job_link"]) == (
         "email",
         "Dev — Application",
         "https://j/m",
     )
-    statuses = {
-        c["company"]: c["status"] for c in client.get("/api/contacts").json()
-    }
+    statuses = {c["company"]: c["status"] for c in client.get("/api/contacts").json()}
     assert statuses["Multiply"] == "draft"
     assert (
         client.post(
@@ -250,18 +236,14 @@ def test_contact_draft_routes_resume_by_language_and_404s_when_missing(
         lambda resume, *a: resumes_used.append(Path(resume).name)
         or {"subject": "Application", "text": "Hello"},
     )
-    (ctx.config["dataFolder"] / "resume_linkedin.pdf").write_bytes(
-        b"%PDF-fake-en"
-    )
+    (ctx.config["dataFolder"] / "resume_linkedin.pdf").write_bytes(b"%PDF-fake-en")
     res = client.post(
         "/api/contacts/draft",
         json={"key": key, "kind": "email", "value": "jobs@globaltech.io"},
     )
     assert res.status_code == 200
     assert resumes_used == ["resume_linkedin.pdf"]
-    draft = DraftStore(ctx.output_folder / main.HR_DRAFTS_FILE).get(
-        res.json()["code"]
-    )
+    draft = DraftStore(ctx.output_folder / main.HR_DRAFTS_FILE).get(res.json()["code"])
     assert draft["russian"] is False
     assert draft["resume"] == "resume_linkedin.pdf"
 
@@ -283,9 +265,7 @@ def test_dossier_collects_from_site_pages(monkeypatch):
     def fake_get(url, **kw):
         if url not in pages:
             raise httpx.ConnectError("nope")
-        return httpx.Response(
-            200, text=pages[url], request=httpx.Request("GET", url)
-        )
+        return httpx.Response(200, text=pages[url], request=httpx.Request("GET", url))
 
     monkeypatch.setattr(dossier.httpx, "get", fake_get)
     card = {
@@ -336,13 +316,9 @@ def test_dossier_reports_hunter_api_errors(monkeypatch):
 
     def raise_status(status):
         def _raise(domain, key):
-            request = httpx.Request(
-                "GET", "https://api.hunter.io/v2/email-count"
-            )
+            request = httpx.Request("GET", "https://api.hunter.io/v2/email-count")
             response = httpx.Response(status, request=request)
-            raise httpx.HTTPStatusError(
-                str(status), request=request, response=response
-            )
+            raise httpx.HTTPStatusError(str(status), request=request, response=response)
 
         return _raise
 
@@ -386,9 +362,7 @@ def test_todo_and_find_hr(client, monkeypatch):  # noqa: F811
         8,
         [],
     )
-    ctx.applied_log.update_reply_state(
-        "headhunter", "1", "Приглашение на интервью"
-    )
+    ctx.applied_log.update_reply_state("headhunter", "1", "Приглашение на интервью")
     DraftStore(ctx.output_folder / main.HR_DRAFTS_FILE).add(
         "hr_anna", "Ответ", "reply", ""
     )
@@ -448,9 +422,7 @@ def test_todo_and_find_hr(client, monkeypatch):  # noqa: F811
         "/api/contacts/from-application",
         json={"source": "headhunter", "external_id": "2"},
     ).json()
-    assert (
-        res["key"] == "nosite" and "Сайт компании не найден" in res["message"]
-    )
+    assert res["key"] == "nosite" and "Сайт компании не найден" in res["message"]
 
 
 def test_classify_error_does_not_mistake_stack_addresses_for_401():
@@ -461,14 +433,8 @@ def test_classify_error_does_not_mistake_stack_addresses_for_401():
         "1   chromedriver   0x0000000106f401f5 chromedriver + 442869"
     )
     assert "не загрузилась" in api._classify_error(raw)["summary"]
-    assert (
-        "API-ключ"
-        not in api._classify_error("stack 0x0000000106f401f5")["summary"]
-    )
-    assert (
-        "API-ключ"
-        in api._classify_error("Error code: 401 - invalid key")["summary"]
-    )
+    assert "API-ключ" not in api._classify_error("stack 0x0000000106f401f5")["summary"]
+    assert "API-ключ" in api._classify_error("Error code: 401 - invalid key")["summary"]
     assert (
         "Chrome закрылся"
         in api._classify_error(

@@ -99,8 +99,6 @@ def test_greeting_falls_back_to_template_after_exhausting_retries():
                 parameters, "fake-key", "tok", _callback(post_id)
             )
 
-        assert mock_sleep.call_count == len(
-            main.RATE_LIMIT_RETRY_DELAYS_SECONDS
-        )
+        assert mock_sleep.call_count == len(main.RATE_LIMIT_RETRY_DELAYS_SECONDS)
         sent_text = fake_client.send_message.call_args[0][1]
         assert "Python Dev" in sent_text  # шаблон с подставленной ролью

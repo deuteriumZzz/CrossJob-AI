@@ -14,9 +14,7 @@ def render_applications_html(
     top_gaps: Optional[list[tuple[str, int]]] = None,
 ) -> str:
     top_gaps = top_gaps or []
-    applications = [
-        e for e in entries if not e["status"].startswith("skipped_")
-    ]
+    applications = [e for e in entries if not e["status"].startswith("skipped_")]
     skipped = [e for e in entries if e["status"].startswith("skipped_")]
     rows = "\n".join(_row(e) for e in reversed(applications))
     skipped_section = ""

@@ -38,9 +38,7 @@ class LinkedInSession:
             "пароль, любая 2FA-проверка) в открывшемся браузере "
             f"(до {LOGIN_TIMEOUT_SECONDS}с)."
         )
-        notify_manual_login_required(
-            parameters, "LinkedIn", LOGIN_TIMEOUT_SECONDS
-        )
+        notify_manual_login_required(parameters, "LinkedIn", LOGIN_TIMEOUT_SECONDS)
         deadline = time.monotonic() + LOGIN_TIMEOUT_SECONDS
         while "/feed" not in self.driver.current_url:
             if time.monotonic() > deadline:

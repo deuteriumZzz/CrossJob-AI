@@ -105,9 +105,7 @@ class ResumeFacade:
         """
         style_path = self.style_manager.get_style_path()
         if style_path is None:
-            raise ValueError(
-                "You must choose a style before generating the PDF."
-            )
+            raise ValueError("You must choose a style before generating the PDF.")
 
         html_resume = self.resume_generator.create_resume_job_description_text(
             style_path, self.job.description
@@ -125,9 +123,7 @@ class ResumeFacade:
         к конкретной вакансии."""
         style_path = self.style_manager.get_style_path()
         if style_path is None:
-            raise ValueError(
-                "You must choose a style before generating the PDF."
-            )
+            raise ValueError("You must choose a style before generating the PDF.")
 
         html_resume = self.resume_generator.create_resume(style_path)
         result = HTML_to_PDF(html_resume, self.driver)
@@ -142,14 +138,10 @@ class ResumeFacade:
         """
         style_path = self.style_manager.get_style_path()
         if style_path is None:
-            raise ValueError(
-                "You must choose a style before generating the PDF."
-            )
+            raise ValueError("You must choose a style before generating the PDF.")
 
-        cover_letter_html = (
-            self.resume_generator.create_cover_letter_job_description(
-                style_path, self.job.description
-            )
+        cover_letter_html = self.resume_generator.create_cover_letter_job_description(
+            style_path, self.job.description
         )
 
         # Уникальное имя файла — хэш от ссылки на вакансию

@@ -24,9 +24,7 @@ def apply_to_job(driver, job_link: str) -> bool:
     dismiss_vpn_notice(driver)
     raise_if_page_blocked(driver)
 
-    for el in driver.find_elements(
-        By.CSS_SELECTOR, 'button, a[role="button"]'
-    ):
+    for el in driver.find_elements(By.CSS_SELECTOR, 'button, a[role="button"]'):
         if not el.is_displayed():
             continue
         text = (el.text or "").strip().lower()

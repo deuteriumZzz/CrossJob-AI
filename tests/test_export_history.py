@@ -28,12 +28,8 @@ def test_export_application_history_writes_txt_with_salary_and_site():
             gaps=[],
         )
 
-        with patch.object(
-            main.inquirer, "prompt", return_value={"format": "TXT"}
-        ):
-            main.export_application_history(
-                {"outputFileDirectory": output_folder}
-            )
+        with patch.object(main.inquirer, "prompt", return_value={"format": "TXT"}):
+            main.export_application_history({"outputFileDirectory": output_folder})
 
         out_path = output_folder / "applications_export.txt"
         assert out_path.exists()
@@ -49,9 +45,7 @@ def test_export_application_history_skips_when_log_empty():
         AppliedLog(output_folder / "applied_log.json")
 
         with patch.object(main.inquirer, "prompt") as mock_prompt:
-            main.export_application_history(
-                {"outputFileDirectory": output_folder}
-            )
+            main.export_application_history({"outputFileDirectory": output_folder})
             mock_prompt.assert_not_called()
 
         assert not (output_folder / "applications_export.txt").exists()

@@ -48,15 +48,11 @@ class _FakeClient:
 
 
 def _conversations(ctx) -> TelegramConversations:
-    return TelegramConversations(
-        ctx.output_folder / "telegram_conversations.json"
-    )
+    return TelegramConversations(ctx.output_folder / "telegram_conversations.json")
 
 
 def _post(ctx, **fields) -> str:
-    post_id = save_watch_post(
-        ctx.output_folder, {**POST, **fields.pop("post", {})}
-    )
+    post_id = save_watch_post(ctx.output_folder, {**POST, **fields.pop("post", {})})
     if fields:
         update_watch_post(ctx.output_folder, post_id, **fields)
     return post_id
@@ -110,9 +106,7 @@ def test_history_includes_legacy_sent_and_old_posts_but_not_source_deletions(
     body = client.get("/api/telegram/posts?scope=all&limit=1").json()
     assert body["total"] == 2
     assert [post["id"] for post in body["posts"]] == [sent_id]
-    next_page = client.get(
-        "/api/telegram/posts?scope=all&limit=1&offset=1"
-    ).json()
+    next_page = client.get("/api/telegram/posts?scope=all&limit=1&offset=1").json()
     assert [post["id"] for post in next_page["posts"]] == [legacy_id]
     assert deleted_id not in [post["id"] for post in body["posts"]]
     assert client.get("/api/telegram/posts").json()["posts"] == []
@@ -140,9 +134,7 @@ def test_first_message_drafts_for_same_contact_keep_each_post(tmp_path):
     assert set(store.all()) == {first, second}
 
 
-def test_many_starter_drafts_do_not_overwrite_on_code_collision(
-    tmp_path, monkeypatch
-):
+def test_many_starter_drafts_do_not_overwrite_on_code_collision(tmp_path, monkeypatch):
     import src.job_sources.hr_replies as hr_replies
     from src.job_sources.hr_replies import DraftStore
 
@@ -181,9 +173,7 @@ def test_explicit_ai_rewrite_requires_key_and_preserves_starter_draft(
 ):
     ctx = api.get_ctx()
     post_id = _post(ctx)
-    starter = client.get("/api/telegram/posts?scope=all").json()["posts"][0][
-        "draft"
-    ]
+    starter = client.get("/api/telegram/posts?scope=all").json()["posts"][0]["draft"]
     monkeypatch.setattr(ctx, "llm_api_key", "")
     response = client.post(
         f"/api/telegram/posts/{post_id}/draft",
@@ -201,9 +191,7 @@ def test_explicit_ai_rewrite_failure_preserves_previous_draft(
 ):
     ctx = api.get_ctx()
     post_id = _post(ctx)
-    starter = client.get("/api/telegram/posts?scope=all").json()["posts"][0][
-        "draft"
-    ]
+    starter = client.get("/api/telegram/posts?scope=all").json()["posts"][0]["draft"]
     monkeypatch.setattr(ctx, "llm_api_key", "test-key")
 
     def unavailable(*args, **kwargs):
@@ -250,9 +238,7 @@ def test_manual_post_contact_is_validated_and_not_duplicated(
     client,  # noqa: F811
 ):
     ctx = api.get_ctx()
-    post_id = _post(
-        ctx, post={"contacts": [], "text": "Ищем разработчика без адреса"}
-    )
+    post_id = _post(ctx, post={"contacts": [], "text": "Ищем разработчика без адреса"})
     endpoint = f"/api/telegram/posts/{post_id}/contacts"
 
     invalid = client.post(endpoint, json={"kind": "telegram", "value": "@bad"})
@@ -261,15 +247,11 @@ def test_manual_post_contact_is_validated_and_not_duplicated(
         endpoint, json={"kind": "email", "value": "not-an-email"}
     )
     assert invalid_email.status_code == 400
-    invalid_kind = client.post(
-        endpoint, json={"kind": "phone", "value": "1234567890"}
-    )
+    invalid_kind = client.post(endpoint, json={"kind": "phone", "value": "1234567890"})
     assert invalid_kind.status_code == 400
     assert get_watch_post(ctx.output_folder, post_id)["contacts"] == []
 
-    first = client.post(
-        endpoint, json={"kind": "telegram", "value": "@nextbit_hr"}
-    )
+    first = client.post(endpoint, json={"kind": "telegram", "value": "@nextbit_hr"})
     assert first.status_code == 200, first.text
     assert first.json()["contacts"] == [
         {"kind": "telegram", "value": "nextbit_hr", "source": "manual"}
@@ -286,14 +268,10 @@ def test_manual_post_contact_is_validated_and_not_duplicated(
         TelegramPostSend(contact="@nextbit_hr", text="Привет"),
     )
     assert (contact, text, resume) == ("nextbit_hr", "Привет", None)
-    repeated = client.post(
-        endpoint, json={"kind": "telegram", "value": "NEXTBIT_HR"}
-    )
+    repeated = client.post(endpoint, json={"kind": "telegram", "value": "NEXTBIT_HR"})
     assert repeated.status_code == 200
     assert repeated.json()["contacts"] == first.json()["contacts"]
-    email = client.post(
-        endpoint, json={"kind": "email", "value": "Jobs@Example.COM"}
-    )
+    email = client.post(endpoint, json={"kind": "email", "value": "Jobs@Example.COM"})
     assert email.status_code == 200, email.text
     assert [item["kind"] for item in email.json()["contacts"]] == [
         "telegram",
@@ -320,8 +298,7 @@ def test_manual_contact_rejects_deleted_post(client):  # noqa: F811
         )
         assert response.status_code == 409
         assert (
-            get_watch_post(ctx.output_folder, post_id)["contacts"]
-            == POST["contacts"]
+            get_watch_post(ctx.output_folder, post_id)["contacts"] == POST["contacts"]
         )
 
 
@@ -355,10 +332,7 @@ def test_ambiguous_post_requires_explicit_safe_recipient(
     post = get_watch_post(ctx.output_folder, post_id)
     assert post["recipient_options"] == []
     assert (
-        client.post(
-            f"/api/telegram/posts/{post_id}/draft", json={}
-        ).status_code
-        == 409
+        client.post(f"/api/telegram/posts/{post_id}/draft", json={}).status_code == 409
     )
     response = client.post(
         f"/api/telegram/posts/{post_id}/draft",
@@ -366,8 +340,7 @@ def test_ambiguous_post_requires_explicit_safe_recipient(
     )
     assert response.status_code == 400
     assert (
-        client.get("/api/telegram/posts?scope=all").json()["posts"][0]["draft"]
-        is None
+        client.get("/api/telegram/posts?scope=all").json()["posts"][0]["draft"] is None
     )
     send = client.post(
         f"/api/telegram/posts/{post_id}/send",
@@ -432,9 +405,7 @@ def test_removed_contact_cannot_be_selected_when_other_recipient_remains(
     )
     _conversations(ctx).dismiss_local("anna_hr")
     posts = client.get("/api/telegram/posts?scope=all").json()["posts"]
-    assert [item["value"] for item in posts[0]["recipient_options"]] == [
-        "other_hr"
-    ]
+    assert [item["value"] for item in posts[0]["recipient_options"]] == ["other_hr"]
     draft = client.post(
         f"/api/telegram/posts/{post_id}/draft",
         json={"contact": "anna_hr"},
@@ -782,14 +753,9 @@ def test_later_queues_and_cancel_unqueues(client):  # noqa: F811
     queue_file = ctx.output_folder / PENDING_SENDS_FILE
     queue = json.loads(queue_file.read_text(encoding="utf-8"))
     assert [e["contact"] for e in queue.values()] == ["anna_hr"]
-    assert (
-        client.get("/api/telegram/posts").json()["posts"][0]["status"]
-        == "later"
-    )
+    assert client.get("/api/telegram/posts").json()["posts"][0]["status"] == "later"
 
-    client.post(
-        f"/api/telegram/posts/{post_id}/status", json={"status": "new"}
-    )
+    client.post(f"/api/telegram/posts/{post_id}/status", json={"status": "new"})
     assert json.loads(queue_file.read_text(encoding="utf-8")) == {}
 
 
@@ -805,11 +771,7 @@ def test_blocked_scheduled_post_does_not_send_later(client):  # noqa: F811
     )
     assert blocked.status_code == 200
     assert (
-        json.loads(
-            (ctx.output_folder / PENDING_SENDS_FILE).read_text(
-                encoding="utf-8"
-            )
-        )
+        json.loads((ctx.output_folder / PENDING_SENDS_FILE).read_text(encoding="utf-8"))
         == {}
     )
 
@@ -855,11 +817,7 @@ def test_remove_post_locally_survives_resync_and_cancels_pending_send(
     assert get_watch_post(ctx.output_folder, post_id)["status"] == "removed"
     assert client.get("/api/telegram/posts?scope=all").json()["posts"] == []
     assert (
-        json.loads(
-            (ctx.output_folder / PENDING_SENDS_FILE).read_text(
-                encoding="utf-8"
-            )
-        )
+        json.loads((ctx.output_folder / PENDING_SENDS_FILE).read_text(encoding="utf-8"))
         == {}
     )
 
@@ -914,9 +872,7 @@ def test_remove_contact_locally_hides_its_posts_and_remote_dialog(
             ]
 
         def delete_dialog(self, contact):
-            raise AssertionError(
-                "Local removal must not delete Telegram dialog"
-            )
+            raise AssertionError("Local removal must not delete Telegram dialog")
 
     monkeypatch.setattr(api, "TelegramSourceClient", DialogClient)
     removed = client.delete("/api/telegram/contacts/anna_hr/local")
@@ -937,8 +893,7 @@ def test_remove_contact_locally_hides_its_posts_and_remote_dialog(
     assert remote_calls == [{"other_hr"}]
     assert client.get("/api/telegram/conversations/anna_hr").status_code == 404
     assert not any(
-        row.get("contact") == "anna_hr"
-        for row in client.get("/api/inbox").json()
+        row.get("contact") == "anna_hr" for row in client.get("/api/inbox").json()
     )
 
 
@@ -1008,9 +963,7 @@ def test_remove_contact_does_not_match_email_with_same_value(
 ):  # noqa: F811
     ctx = api.get_ctx()
     book = ContactBook(ctx.output_folder)
-    book.add(
-        "Acme", [{"kind": "email", "value": "anna_hr", "source": "manual"}]
-    )
+    book.add("Acme", [{"kind": "email", "value": "anna_hr", "source": "manual"}])
 
     removed = client.delete("/api/telegram/contacts/anna_hr/local")
     assert removed.status_code == 404

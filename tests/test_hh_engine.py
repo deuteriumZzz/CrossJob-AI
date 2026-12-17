@@ -1,5 +1,6 @@
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -250,13 +251,9 @@ def test_every_tool_command_is_in_ui():
     schema = commands.schema()
     names = {c["name"] for c in schema["commands"]}
     assert {"apply-vacancies", "reply-chats", "clear-negotiations"} <= names
-    apply = next(
-        c for c in schema["commands"] if c["name"] == "apply-vacancies"
-    )
+    apply = next(c for c in schema["commands"] if c["name"] == "apply-vacancies")
     assert len(apply["args"]) >= 40
-    assert not {"config_dir", "manual_captcha"} & {
-        a["dest"] for a in schema["common"]
-    }
+    assert not {"config_dir", "manual_captcha"} & {a["dest"] for a in schema["common"]}
 
 
 def test_command_values_become_argv():
@@ -269,9 +266,7 @@ def test_command_values_become_argv():
     assert flags[flags.index("--area") + 1 :][:2] == ["1", "2"]
     assert "--y" not in flags and positional == []
     with pytest.raises(ValueError):
-        commands._argv(
-            parsers["apply-vacancies"]._actions, {"area": "1 --send-email"}
-        )
+        commands._argv(parsers["apply-vacancies"]._actions, {"area": "1 --send-email"})
 
 
 def test_command_output_reaches_ui(tmp_path):
@@ -351,3 +346,23 @@ def test_chats_list_and_send():
     )
     assert calls[-1][1].endswith("/chatik/api/send")
     assert calls[-1][2]["text"] == "Да"
+
+
+def test_stats_counts_recent_negotiations():
+    now = datetime.now(timezone.utc)
+
+    def item(days, state):
+        created = (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S%z")
+        return {"created_at": created, "state": {"id": state}}
+
+    class Api:
+        def get(self, path, params):
+            assert path == "/negotiations"
+            items = [
+                item(0, "response"),
+                item(3, "invitation"),
+                item(30, "discard_by_employer"),
+            ]
+            return {"items": items, "pages": 1}
+
+    assert chats._stats(Api()) == {"today": 1, "week": 2, "invitations": 1}

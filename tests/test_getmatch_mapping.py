@@ -33,10 +33,7 @@ def test_parse_search_results_maps_fields():
     assert first.role == "Senior NLP Specialist"
     assert first.company == "Сбер"
     assert first.location == "📍 Москва Гибрид"
-    assert (
-        first.link
-        == "https://getmatch.ru/vacancies/31449-senior-nlp-specialist"
-    )
+    assert first.link == "https://getmatch.ru/vacancies/31449-senior-nlp-specialist"
     assert first.source == "getmatch"
     assert first.external_id == "31449"
     assert first.apply_method == "getmatch_manual"

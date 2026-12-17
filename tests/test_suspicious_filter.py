@@ -6,9 +6,7 @@ from src.job_sources.blacklist_filter import (
 
 
 def _job(role: str, description: str = "") -> Job:
-    return Job(
-        role=role, company="Acme", description=description, source="geekjob"
-    )
+    return Job(role=role, company="Acme", description=description, source="geekjob")
 
 
 def test_scam_like_vacancy_is_filtered():

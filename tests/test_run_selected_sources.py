@@ -36,9 +36,7 @@ def test_run_selected_sources_calls_on_source_start_in_order():
     with patch.object(
         main, "ALL_SOURCES", [("a", fake_a), ("b", fake_b)]
     ), patch.object(main, "wait_between_sources"):
-        main.run_selected_sources(
-            ["b", "a"], {}, "key", on_source_start=started.append
-        )
+        main.run_selected_sources(["b", "a"], {}, "key", on_source_start=started.append)
 
     assert started == ["b", "a"]
 
@@ -64,9 +62,9 @@ def test_run_selected_sources_notifies_on_failure():
     def fake_fail(parameters, llm_api_key, stop_event=None):
         raise RuntimeError("boom")
 
-    with patch.object(
-        main, "ALL_SOURCES", [("fail", fake_fail)]
-    ), patch.object(main, "notify") as mock_notify:
+    with patch.object(main, "ALL_SOURCES", [("fail", fake_fail)]), patch.object(
+        main, "notify"
+    ) as mock_notify:
         main.run_selected_sources(["fail"], {}, "key")
 
     mock_notify.assert_called_once()
@@ -74,18 +72,6 @@ def test_run_selected_sources_notifies_on_failure():
     assert args[0] == {}
     assert "fail" in args[1]
     assert "boom" in args[1]
-
-
-def test_scheduler_sources_includes_check_hh_replies():
-    """check_hh_replies — не в ALL_SOURCES (не поиск+отклик, а отдельная
-    проверка чата), но должен быть в словаре, который демон/веб-планировщик
-    передаёт в Scheduler — иначе headhunter.auto_reply никогда не
-    срабатывает сам по себе в фоне."""
-    assert "check_hh_replies" not in dict(main.ALL_SOURCES)
-    assert main.SCHEDULER_SOURCES["check_hh_replies"] is (
-        main.check_headhunter_replies
-    )
-    assert dict(main.ALL_SOURCES).items() <= main.SCHEDULER_SOURCES.items()
 
 
 def test_run_selected_sources_dry_run_forces_auto_apply_off():
@@ -144,9 +130,9 @@ def test_run_selected_sources_records_scheduler_state_on_success():
 
     with tempfile.TemporaryDirectory() as tmp:
         output_folder = Path(tmp)
-        with patch.object(
-            main, "ALL_SOURCES", [("ok", fake_ok)]
-        ), patch.object(main, "wait_between_sources"):
+        with patch.object(main, "ALL_SOURCES", [("ok", fake_ok)]), patch.object(
+            main, "wait_between_sources"
+        ):
             main.run_selected_sources(
                 ["ok"], {"outputFileDirectory": output_folder}, "key"
             )
@@ -163,9 +149,9 @@ def test_run_selected_sources_records_scheduler_state_on_failure():
 
     with tempfile.TemporaryDirectory() as tmp:
         output_folder = Path(tmp)
-        with patch.object(
-            main, "ALL_SOURCES", [("fail", fake_fail)]
-        ), patch.object(main, "notify"):
+        with patch.object(main, "ALL_SOURCES", [("fail", fake_fail)]), patch.object(
+            main, "notify"
+        ):
             main.run_selected_sources(
                 ["fail"], {"outputFileDirectory": output_folder}, "key"
             )

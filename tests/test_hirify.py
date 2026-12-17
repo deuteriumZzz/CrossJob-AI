@@ -93,9 +93,7 @@ def test_contacts_block_reads_english_dialog():
         "Job description. Links to apply: Telegram @hiring_team, "
         "email hr@example.org. Be careful: never send passwords."
     )
-    assert contacts_block(page) == (
-        "Telegram @hiring_team, email hr@example.org."
-    )
+    assert contacts_block(page) == ("Telegram @hiring_team, email hr@example.org.")
 
 
 def test_hirify_client_clicks_english_show_contacts(monkeypatch, tmp_path):
@@ -123,9 +121,7 @@ def test_hirify_client_clicks_english_show_contacts(monkeypatch, tmp_path):
         def execute_script(self, script, *args):
             if args:
                 self.clicked = True
-            if script.startswith(
-                "return [...document.querySelectorAll('a[href]')]"
-            ):
+            if script.startswith("return [...document.querySelectorAll('a[href]')]"):
                 return []
             return None
 
@@ -237,9 +233,7 @@ def test_refresh_hirify_contacts_rejects_login_and_wrong_source(tmp_path):
         refresh_hirify_post_contacts(tmp_path, post_id, Client())
 
 
-def test_hirify_contact_refresh_api_uses_saved_browser_profile(
-    monkeypatch, tmp_path
-):
+def test_hirify_contact_refresh_api_uses_saved_browser_profile(monkeypatch, tmp_path):
     from fastapi import HTTPException
 
     from src.job_sources.hirify import client as hirify_client
@@ -348,9 +342,7 @@ def test_existing_hirify_vacancy_backfills_only_its_own_contacts(tmp_path):
     assert post["contacts"][0]["source"] == "Hirify: контакты"
 
 
-def test_search_hirify_bridges_vacancy_and_keeps_channel_routing(
-    tmp_path, monkeypatch
-):
+def test_search_hirify_bridges_vacancy_and_keeps_channel_routing(tmp_path, monkeypatch):
     import main
 
     job, _ = parse_job(JOB_HTML, "7")
@@ -419,9 +411,7 @@ def test_search_hirify_bridges_vacancy_and_keeps_channel_routing(
     assert not list(output_dir.glob("*pending*"))
 
 
-def test_search_hirify_rechecks_saved_vacancy_missing_contacts(
-    tmp_path, monkeypatch
-):
+def test_search_hirify_rechecks_saved_vacancy_missing_contacts(tmp_path, monkeypatch):
     import main
 
     job, _ = parse_job(JOB_HTML, "7")
@@ -468,9 +458,9 @@ def test_search_hirify_rechecks_saved_vacancy_missing_contacts(
         {"dataFolder": data_dir, "outputFileDirectory": output_dir},
         "unused",
     )
-    assert [
-        c["value"] for c in get_watch_post(output_dir, post_id)["contacts"]
-    ] == ["hr@example.org"]
+    assert [c["value"] for c in get_watch_post(output_dir, post_id)["contacts"]] == [
+        "hr@example.org"
+    ]
     assert "source_jobs" in routed
 
 
@@ -504,9 +494,7 @@ def test_source_returns_filtered_jobs():
     assert [j.external_id for j in jobs] == ["7"]
     assert jobs[0].link == "https://hirify.me/jobs/7-python-dev"
     assert (
-        HirifySource(_FakeClient()).search(
-            {"positions": ["python"], "onsite": True}
-        )
+        HirifySource(_FakeClient()).search({"positions": ["python"], "onsite": True})
         == []
     )
 
@@ -526,9 +514,7 @@ def test_office_text_overrides_telecommute_label():
             "description": desc,
             "hiringOrganization": {"name": "Bank"},
         }
-        return (
-            f'<script type="application/ld+json">{_json.dumps(data)}</script>'
-        )
+        return f'<script type="application/ld+json">{_json.dumps(data)}</script>'
 
     _, office = parse_job(page("Локация: Новосибирск, офисный формат"), "1")
     _, remote = parse_job(page("Локация: удалённо, гибкий график"), "2")

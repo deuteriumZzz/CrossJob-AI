@@ -21,6 +21,12 @@ BACKUP_FILES = (
     ".telegram_backfilled_channels.json",
     ".night_posts.json",
     ".hr_reply_drafts.json",
+    # hh: анкета, стадии, расписание, отсеянное, настройки нейросети
+    "../hh/profile.json",
+    "../hh/stages.json",
+    "../hh/schedule.json",
+    "../hh/skipped.jsonl",
+    "../hh/config.toml",
 )
 KEEP_DAYS = 7
 # Копии «Сделать копию сейчас» (Настройки → Резервные копии) — в папках
@@ -35,18 +41,14 @@ def is_backup_name(name: str) -> bool:
     return bool(_DAILY_NAME.match(name) or _MANUAL_NAME.match(name))
 
 
-def daily_backup(
-    output_folder: Path, today: date | None = None
-) -> Path | None:
+def daily_backup(output_folder: Path, today: date | None = None) -> Path | None:
     """Копия за сегодня, если её ещё нет. Возвращает папку копии или None."""
     root = output_folder.parent / "backups"
     target = root / (today or date.today()).isoformat()
     if target.exists():
         return None
     files = [
-        output_folder / name
-        for name in BACKUP_FILES
-        if (output_folder / name).exists()
+        output_folder / name for name in BACKUP_FILES if (output_folder / name).exists()
     ]
     if not files:
         return None
@@ -67,9 +69,7 @@ def daily_backup(
             shutil.copy2(f, target / f.name)
         # Старше недели — удаляем, папки названы датой, сортируются сами.
         for old in sorted(
-            p
-            for p in root.iterdir()
-            if p.is_dir() and not _MANUAL_NAME.match(p.name)
+            p for p in root.iterdir() if p.is_dir() and not _MANUAL_NAME.match(p.name)
         )[:-KEEP_DAYS]:
             shutil.rmtree(old, ignore_errors=True)
     except OSError as e:
@@ -84,9 +84,7 @@ def backup_now(output_folder: Path, now: datetime | None = None) -> Path:
     нечего — кнопка в настройках должна честно сказать, что вышло."""
     root = output_folder.parent / "backups"
     files = [
-        output_folder / name
-        for name in BACKUP_FILES
-        if (output_folder / name).exists()
+        output_folder / name for name in BACKUP_FILES if (output_folder / name).exists()
     ]
     if not files:
         raise FileNotFoundError("Пока нечего копировать — данных ещё нет")

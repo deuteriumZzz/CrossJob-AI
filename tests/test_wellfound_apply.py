@@ -23,9 +23,7 @@ class Driver:
 def test_submit_beats_page_apply_button():
     apply_btn, submit = El("Apply"), El("Submit application")
     d = Driver([apply_btn, submit])  # "Apply" раньше в DOM
-    assert (
-        wf._find_button_by_visible_text(d, wf._SUBMIT_TEXT_MARKERS) is submit
-    )
+    assert wf._find_button_by_visible_text(d, wf._SUBMIT_TEXT_MARKERS) is submit
 
 
 def test_bare_apply_is_not_a_submit_button():

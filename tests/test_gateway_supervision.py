@@ -41,9 +41,7 @@ def test_supervisor_ignores_a_gateway_turned_off_in_the_dashboard():
     with tempfile.TemporaryDirectory() as tmp:
         scheduler = _scheduler(tmp, {"watch_enabled": False})
         scheduler._telegram_watcher = None
-        with patch(
-            "src.job_sources.telegram.watcher.start_telegram_watcher"
-        ) as start:
+        with patch("src.job_sources.telegram.watcher.start_telegram_watcher") as start:
             scheduler._supervise_gateway()
         start.assert_not_called()
 
@@ -116,9 +114,7 @@ def test_djinni_and_talanto_salary_and_experience():
         }
         if base:
             item["baseSalary"] = base
-        return (
-            f'<script type="application/ld+json">{json.dumps(item)}</script>'
-        )
+        return f'<script type="application/ld+json">{json.dumps(item)}</script>'
 
     salary = {
         "currency": "USD",

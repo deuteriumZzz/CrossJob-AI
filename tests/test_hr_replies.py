@@ -18,9 +18,7 @@ def _setup(tmp: str):
     data.mkdir()
     out.mkdir()
     secrets = data / "secrets.yaml"
-    secrets.write_text(
-        "telegram:\n  api_id: 1\n  api_hash: h\n", encoding="utf-8"
-    )
+    secrets.write_text("telegram:\n  api_id: 1\n  api_hash: h\n", encoding="utf-8")
     (data / main.RESUME_PDF).write_bytes(b"%PDF fake")
     params = {
         "dataFolder": data,
@@ -45,21 +43,15 @@ def test_question_gets_draft_and_stage(monkeypatch):
     with tempfile.TemporaryDirectory() as tmp:
         params, log, conversations = _setup(tmp)
         sent: list[str] = []
-        monkeypatch.setattr(
-            main, "notify", lambda p, text, *a, **k: sent.append(text)
-        )
+        monkeypatch.setattr(main, "notify", lambda p, text, *a, **k: sent.append(text))
         monkeypatch.setattr(main, "classify_reply", lambda t, k: "question")
-        monkeypatch.setattr(
-            main, "generate_reply", lambda *a, **k: "От 250 000 ₽."
-        )
+        monkeypatch.setattr(main, "generate_reply", lambda *a, **k: "От 250 000 ₽.")
 
         main._react_to_hr_reply(
             params, "key", conversations.get("hr_anna"), "Ваши ожидания?"
         )
 
-        drafts = DraftStore(
-            params["outputFileDirectory"] / main.HR_DRAFTS_FILE
-        )
+        drafts = DraftStore(params["outputFileDirectory"] / main.HR_DRAFTS_FILE)
         [(code, draft)] = drafts.all().items()
         assert draft["contact"] == "hr_anna"
         assert draft["text"] == "От 250 000 ₽."
@@ -75,9 +67,7 @@ def test_interest_marks_interview_without_draft(monkeypatch):
     with tempfile.TemporaryDirectory() as tmp:
         params, log, conversations = _setup(tmp)
         sent: list[str] = []
-        monkeypatch.setattr(
-            main, "notify", lambda p, text, *a, **k: sent.append(text)
-        )
+        monkeypatch.setattr(main, "notify", lambda p, text, *a, **k: sent.append(text))
         monkeypatch.setattr(main, "classify_reply", lambda t, k: "interest")
 
         main._react_to_hr_reply(
@@ -87,17 +77,13 @@ def test_interest_marks_interview_without_draft(monkeypatch):
         entry = log.find_by_source_and_external_id("telegram", "1")
         assert effective_stage(entry) == "interview"
         assert sent and sent[0].startswith("🟢")
-        assert not DraftStore(
-            params["outputFileDirectory"] / main.HR_DRAFTS_FILE
-        ).all()
+        assert not DraftStore(params["outputFileDirectory"] / main.HR_DRAFTS_FILE).all()
 
 
 def test_send_hr_draft_sends_and_records(monkeypatch):
     with tempfile.TemporaryDirectory() as tmp:
         params, _, conversations = _setup(tmp)
-        drafts = DraftStore(
-            params["outputFileDirectory"] / main.HR_DRAFTS_FILE
-        )
+        drafts = DraftStore(params["outputFileDirectory"] / main.HR_DRAFTS_FILE)
         code = drafts.add("hr_anna", "Черновик", "reply", "")
         delivered: list[tuple] = []
 
@@ -122,9 +108,7 @@ def test_send_hr_draft_sends_and_records(monkeypatch):
         assert delivered == [("hr_anna", "Исправленный текст")]
         assert drafts.all() == {}
         reloaded = TelegramConversations(conversations.path)
-        assert reloaded.get("hr_anna")["messages"][-1]["text"] == (
-            "Исправленный текст"
-        )
+        assert reloaded.get("hr_anna")["messages"][-1]["text"] == ("Исправленный текст")
         assert "не найден" in main.send_hr_draft(params, code)
 
 
@@ -163,9 +147,7 @@ def test_due_follow_ups():
 def test_digest_counts_last_day():
     with tempfile.TemporaryDirectory() as tmp:
         log = AppliedLog(Path(tmp) / "applied_log.json")
-        job = Job(
-            role="Dev", company="Co", source="headhunter", external_id="1"
-        )
+        job = Job(role="Dev", company="Co", source="headhunter", external_id="1")
         log.record(job, "", "", "applied", 8, [])
         log.update_reply_state("headhunter", "1", "Приглашение на интервью")
         text = build_digest(log, [], {"ab12": {}})
@@ -189,10 +171,7 @@ def test_daily_digest_sent_once_per_day(monkeypatch):
         main._maybe_send_daily_digest(params, "t", "c")
         assert len(sent) == 1
         state = json.loads((out / ".digest_state.json").read_text())
-        assert (
-            state["last_sent"]
-            == datetime.now().astimezone().date().isoformat()
-        )
+        assert state["last_sent"] == datetime.now().astimezone().date().isoformat()
         main._maybe_send_daily_digest(
             {
                 "outputFileDirectory": Path(tmp) / "x",
@@ -294,20 +273,14 @@ def test_hr_drafts_queue_endpoint(client):  # noqa: F811
     )
     drafts = DraftStore(ctx.output_folder / main.HR_DRAFTS_FILE)
     drafts.add("hr_anna", "Ответ", "reply", "https://t.me/jobs/9")
-    drafts.add(
-        "hr@acme.io", "Письмо", "email", "https://t.me/jobs/9", channel="email"
-    )
+    drafts.add("hr@acme.io", "Письмо", "email", "https://t.me/jobs/9", channel="email")
     items = client.get("/api/hr-drafts").json()
     assert {(i["channel"], i["company"]) for i in items} == {
         ("telegram", "Acme"),
         ("email", "Acme"),
     }
-    names = [
-        c["name"] for c in client.get("/api/status").json()["chat_checks"]
-    ]
-    assert (
-        "check_email_replies" in names and "check_telegram_commands" in names
-    )
+    names = [c["name"] for c in client.get("/api/status").json()["chat_checks"]]
+    assert "check_email_replies" in names and "check_telegram_commands" in names
 
 
 def test_company_email_language_by_domain_and_text():
@@ -340,8 +313,7 @@ def test_build_contact_footer_prefers_resume_over_manual_override():
         data = Path(tmp)
         secrets = data / "secrets.yaml"
         secrets.write_text(
-            "email:\n  address: me@gmail.com\n"
-            "github:\n  username: deuteriumZzz\n",
+            "email:\n  address: me@gmail.com\n" "github:\n  username: deuteriumZzz\n",
             encoding="utf-8",
         )
         resume_yaml = data / "plain_text_resume.yaml"
@@ -381,9 +353,7 @@ def test_personal_info_ignores_unfilled_template_placeholders():
     with tempfile.TemporaryDirectory() as tmp:
         data = Path(tmp)
         secrets = data / "secrets.yaml"
-        secrets.write_text(
-            "email:\n  address: me@gmail.com\n", encoding="utf-8"
-        )
+        secrets.write_text("email:\n  address: me@gmail.com\n", encoding="utf-8")
         resume_yaml = data / "plain_text_resume.yaml"
         resume_yaml.write_text(
             "personal_information:\n"
@@ -483,25 +453,16 @@ def test_greeting_time_phrase_follows_moscow_hour():
     from src.job_sources.hr_replies import greeting_time_phrase
 
     tz = ZoneInfo("Europe/Moscow")
+    assert greeting_time_phrase(datetime(2026, 1, 1, 8, 0, tzinfo=tz)) == "доброе утро"
+    assert greeting_time_phrase(datetime(2026, 1, 1, 14, 0, tzinfo=tz)) == "добрый день"
     assert (
-        greeting_time_phrase(datetime(2026, 1, 1, 8, 0, tzinfo=tz))
-        == "доброе утро"
-    )
-    assert (
-        greeting_time_phrase(datetime(2026, 1, 1, 14, 0, tzinfo=tz))
-        == "добрый день"
-    )
-    assert (
-        greeting_time_phrase(datetime(2026, 1, 1, 20, 0, tzinfo=tz))
-        == "добрый вечер"
+        greeting_time_phrase(datetime(2026, 1, 1, 20, 0, tzinfo=tz)) == "добрый вечер"
     )
     assert greeting_time_phrase(datetime(2026, 1, 1, 3, 0, tzinfo=tz)) == ""
     # UTC-момент, который в Москве уже день (+3ч: 11:30 -> 14:30) —
     # считается по Москве, а не по UTC/локальному времени сервера.
     assert (
-        greeting_time_phrase(
-            datetime(2026, 1, 1, 11, 30, tzinfo=ZoneInfo("UTC"))
-        )
+        greeting_time_phrase(datetime(2026, 1, 1, 11, 30, tzinfo=ZoneInfo("UTC")))
         == "добрый день"
     )
 
@@ -548,9 +509,7 @@ def test_company_email_uses_vacancy_text_and_adds_link(monkeypatch):
 
     monkeypatch.setattr(hr_replies, "get_chat_llm", lambda *a, **k: FakeLLM())
     monkeypatch.setattr(hr_replies, "humanize", lambda text, key: text)
-    monkeypatch.setattr(
-        hr_replies, "build_contact_footer", lambda *a: "me@gmail.com"
-    )
+    monkeypatch.setattr(hr_replies, "build_contact_footer", lambda *a: "me@gmail.com")
     monkeypatch.setattr(hr_replies, "_candidate_own_contacts", lambda p: [])
     monkeypatch.setattr(pdfminer.high_level, "extract_text", lambda p: "CV")
 
@@ -609,9 +568,7 @@ def test_company_email_does_not_leak_hashtags_from_telegram_title(monkeypatch):
     card = {
         "company": "Мой Офис",
         "contacts": [],
-        "vacancies": [
-            {"title": "#junior #middle #удаленка", "text": "Нужен Python"}
-        ],
+        "vacancies": [{"title": "#junior #middle #удаленка", "text": "Нужен Python"}],
     }
 
     hr_replies.generate_company_email(

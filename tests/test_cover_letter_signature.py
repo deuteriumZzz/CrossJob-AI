@@ -11,7 +11,5 @@ def test_strips_english_sign_off_on_separate_lines():
 
 
 def test_keeps_letter_without_sign_off():
-    letter = (
-        "С уважением к вашему продукту я хочу в команду.\n\nГотов к интервью."
-    )
+    letter = "С уважением к вашему продукту я хочу в команду.\n\nГотов к интервью."
     assert strip_signature(letter) == letter

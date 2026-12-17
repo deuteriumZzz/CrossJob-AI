@@ -45,9 +45,7 @@ def error_kind(raw: str | None) -> str:
     return "error"
 
 
-def platform_state(
-    status: str | None, paused: bool, raw_error: str | None
-) -> str:
+def platform_state(status: str | None, paused: bool, raw_error: str | None) -> str:
     """Ключ STATUS_WORDS по состоянию площадки из scheduler_state."""
     if paused:
         return "paused"

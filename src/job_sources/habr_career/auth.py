@@ -33,9 +33,7 @@ class HabrCareerSession:
 
     def _is_logged_in(self, driver) -> bool:
         return bool(
-            driver.find_elements(
-                By.CSS_SELECTOR, 'a[href$="/profile/notifications"]'
-            )
+            driver.find_elements(By.CSS_SELECTOR, 'a[href$="/profile/notifications"]')
         )
 
     def ensure_logged_in(self, parameters: dict) -> None:
@@ -57,9 +55,7 @@ class HabrCareerSession:
             deadline = time.monotonic() + LOGIN_TIMEOUT_SECONDS
             while not self._is_logged_in(driver):
                 if time.monotonic() > deadline:
-                    raise RuntimeError(
-                        "Timed out waiting for career.habr.com login."
-                    )
+                    raise RuntimeError("Timed out waiting for career.habr.com login.")
                 time.sleep(2)
         finally:
             driver.quit()

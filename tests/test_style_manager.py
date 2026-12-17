@@ -31,13 +31,7 @@ def test_finds_styles_from_source_layout():
 def test_finds_styles_from_simulated_frozen_bundle(monkeypatch):
     with tempfile.TemporaryDirectory() as tmp:
         bundle = Path(tmp) / "bundle"
-        dest = (
-            bundle
-            / "src"
-            / "libs"
-            / "resume_and_cover_builder"
-            / "resume_style"
-        )
+        dest = bundle / "src" / "libs" / "resume_and_cover_builder" / "resume_style"
         dest.mkdir(parents=True)
         for css_file in REAL_STYLES_DIR.glob("*.css"):
             shutil.copy(css_file, dest / css_file.name)

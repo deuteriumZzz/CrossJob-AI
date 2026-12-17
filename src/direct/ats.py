@@ -17,8 +17,7 @@ _HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; CrossJob-AI)"}
 
 API_URLS = {
     "greenhouse": (
-        "https://boards-api.greenhouse.io/v1/boards/{slug}/jobs"
-        "?content=true"
+        "https://boards-api.greenhouse.io/v1/boards/{slug}/jobs" "?content=true"
     ),
     "lever": "https://api.lever.co/v0/postings/{slug}?mode=json",
     "ashby": "https://api.ashbyhq.com/posting-api/job-board/{slug}",
@@ -44,15 +43,11 @@ _TAG_RE = re.compile(r"<[^>]+>")
 
 
 def _strip_html(html: str) -> str:
-    return re.sub(
-        r"\s+", " ", unescape(_TAG_RE.sub(" ", unescape(html)))
-    ).strip()
+    return re.sub(r"\s+", " ", unescape(_TAG_RE.sub(" ", unescape(html)))).strip()
 
 
 def _get(url: str) -> httpx.Response:
-    return httpx.get(
-        url, timeout=TIMEOUT, headers=_HEADERS, follow_redirects=True
-    )
+    return httpx.get(url, timeout=TIMEOUT, headers=_HEADERS, follow_redirects=True)
 
 
 def find_ats_in_html(html: str) -> tuple[str, str] | None:
@@ -156,9 +151,7 @@ def fetch_jobs(company: dict) -> list[Job]:
     return [  # workable
         job(
             role=j["title"],
-            location=", ".join(
-                filter(None, [j.get("city"), j.get("country")])
-            ),
+            location=", ".join(filter(None, [j.get("city"), j.get("country")])),
             link=j.get("url") or j.get("application_url", ""),
             description=_strip_html(j.get("description", "")),
             external_id=f"wk-{slug}-{j.get('shortcode') or j.get('id')}",

@@ -135,9 +135,7 @@ def notify_from_secrets(
         return
     output = parameters.get("outputFileDirectory")
     pending = Path(output) / _PENDING_FILE if output else None
-    queue = _take_pending(pending) + [
-        {"text": text, "category": category, "at": ""}
-    ]
+    queue = _take_pending(pending) + [{"text": text, "category": category, "at": ""}]
     sent = 0
     for item in queue:
         body = (
@@ -297,9 +295,7 @@ def _put_pending(path: Path, items: list[dict]) -> None:
         except (OSError, json.JSONDecodeError):
             current = []
         path.write_text(
-            json.dumps(
-                (current + items)[-_PENDING_LIMIT:], ensure_ascii=False
-            ),
+            json.dumps((current + items)[-_PENDING_LIMIT:], ensure_ascii=False),
             encoding="utf-8",
         )
 
@@ -322,9 +318,7 @@ def send_document_from_secrets(
         chat_id = notifications.get("telegram_chat_id")
         if not bot_token or not chat_id:
             return
-        thread_id = (
-            get_or_create_topic(parameters, category) if category else None
-        )
+        thread_id = get_or_create_topic(parameters, category) if category else None
         data = {"chat_id": chat_id, "caption": caption}
         if thread_id is not None:
             data["message_thread_id"] = thread_id

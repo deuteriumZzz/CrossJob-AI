@@ -7,7 +7,6 @@ import sys
 import threading
 import time
 import traceback
-from collections import Counter
 from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -18,7 +17,6 @@ import inquirer
 import yaml
 from filelock import Timeout as FileLockTimeout
 from pdfminer.high_level import extract_text as extract_pdf_text
-from selenium.webdriver.common.by import By
 
 from config import (
     DAILY_APPLICATION_LIMIT,
@@ -53,7 +51,6 @@ from src.job import Job
 from src.job_sources.applied_log import (
     EASY_APPLY_MAX_ATTEMPTS,
     AppliedLog,
-    effective_stage,
 )
 from src.job_sources.apply_pacing import (
     randomized_daily_limit,
@@ -94,47 +91,9 @@ from src.job_sources.geekjob.source import GeekjobSource
 from src.job_sources.getmatch.auth import GetMatchSession
 from src.job_sources.getmatch.client import GetMatchClient
 from src.job_sources.getmatch.source import GetMatchSource
-from src.job_sources.github_context import fetch_github_summary
 from src.job_sources.habr_career.auth import HabrCareerSession
 from src.job_sources.habr_career.client import HabrCareerClient
 from src.job_sources.habr_career.source import HabrCareerSource
-from src.job_sources.headhunter.browser_client import HeadHunterBrowserClient
-from src.job_sources.headhunter.browser_mapping import hh_html_vacancy_to_job
-from src.job_sources.headhunter.browser_negotiation_states import (
-    list_negotiation_states,
-)
-from src.job_sources.headhunter.browser_negotiations import (
-    list_withdrawable_negotiations,
-    withdraw_negotiation,
-)
-from src.job_sources.headhunter.browser_replies import (
-    ChatSendResult,
-    block_employer,
-    fetch_new_employer_messages,
-    find_external_link,
-    send_chat_cover_letter_result,
-    send_reply,
-)
-from src.job_sources.headhunter.browser_session import HeadHunterSession
-from src.job_sources.headhunter.browser_source import HeadHunterBrowserSource
-from src.job_sources.headhunter.form_fill import (
-    answers_to_dicts,
-    dicts_to_answers,
-    dicts_to_questions,
-    draft_form_answers,
-    fill_form,
-    format_questions_and_answers,
-    questions_to_dicts,
-    scrape_form_questions,
-)
-from src.job_sources.headhunter.telegram_approval import (
-    get_pending_form,
-    notify_pending_form,
-    parse_form_commands,
-    remove_pending_form,
-    save_pending_form,
-    update_pending_form_answers,
-)
 from src.job_sources.himalayas.apply import (
     apply_to_job as apply_to_himalayas_job,
 )
@@ -160,12 +119,10 @@ from src.job_sources.hr_replies import (
     classify_reply,
     company_uses_russian,
     due_follow_ups,
-    due_hh_reminders,
     format_draft_notification,
     generate_company_email,
     generate_first_message,
     hh_reminder_text,
-    is_reminder_hour,
     looks_like_opt_out,
 )
 from src.job_sources.interview_calendar import (
@@ -220,7 +177,6 @@ from src.job_sources.preferences import effective_list
 from src.job_sources.reply_answerer import (
     build_preferences_summary,
     generate_reply,
-    message_needs_reply,
 )
 from src.job_sources.resume_audit import run_full_resume_audit
 from src.job_sources.resume_profile import (
@@ -291,7 +247,7 @@ from src.libs.resume_and_cover_builder import (
 from src.logging import logger
 from src.resume_schemas.job_application_profile import JobApplicationProfile
 from src.resume_schemas.resume import Resume
-from src.scheduler import DEFAULT_INTERVAL_HOURS, DEFER_TO_NEXT_TURN, Scheduler
+from src.scheduler import DEFAULT_INTERVAL_HOURS, Scheduler
 from src.scheduler_state import load_state, record_run_result
 from src.utils.chrome_utils import HTML_to_PDF, init_browser
 from src.utils.constants import (
@@ -303,7 +259,6 @@ from src.utils.constants import (
 )
 from src.utils.file_lock import state_file_lock
 from src.utils.pause_all import is_paused, set_paused
-from src.utils.shared_browser import reveal_shared_browser
 from src.utils.vocabulary import STATUS_WORDS, platform_name, platform_state
 
 # Профиль HH нельзя открывать двумя WebDriver одновременно: Chrome оставляет
@@ -1533,19 +1488,6 @@ def _record_last_run_summary(
         path.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
 
 
-def _notify_hh_blocked(parameters: dict, error: Exception) -> None:
-    """Капча/блокировка HH — в Telegram, откуда бы её ни поймали (поиск,
-    отклик, проверка чата). Не дошло — notify_from_secrets отложит и
-    дошлёт, когда Telegram снова доступен."""
-    notify(
-        parameters,
-        f"hh.ru: похоже на блокировку ({error}). Площадка поставлена на "
-        "паузу на час. Решите капчу вручную в открытом Chrome-профиле и "
-        "пришлите /resume headhunter — попробуем снова раньше.",
-        category="headhunter",
-    )
-
-
 HH_CAPTCHA_WAIT_SECONDS = 180
 # Сколько оценок подряд «ИИ недоступен», прежде чем бросить ход площадки.
 AI_DOWN_STREAK = 3
@@ -1572,400 +1514,6 @@ def _is_hh_manual_captcha(error: PlatformBlockedError) -> bool:
             "проверка безопасности",
         )
     )
-
-
-def _run_hh_action_with_captcha_wait(
-    action: Callable[[], Any],
-    client: HeadHunterBrowserClient,
-    parameters: dict,
-    stop_event: Optional[threading.Event],
-    deadline: Optional[float],
-) -> tuple[Any, Optional[float]]:
-    """Retry the interrupted HH action if the user clears its open captcha."""
-    while True:
-        try:
-            return action(), deadline
-        except PlatformBlockedError as error:
-            if not _is_hh_manual_captcha(error):
-                raise
-            if deadline is None:
-                deadline = time.monotonic() + HH_CAPTCHA_WAIT_SECONDS
-                # Общий Chrome свёрнут — без этого капчу некуда вводить.
-                reveal_shared_browser()
-                notify(
-                    parameters,
-                    f"hh.ru: нужна ручная капча ({error}). У вас есть "
-                    "3 минуты в открытом браузере. Если успеете, "
-                    "продолжу HH; иначе перейду к следующей площадке.",
-                    category="headhunter",
-                )
-            while time.monotonic() < deadline:
-                if stop_event is not None and stop_event.is_set():
-                    raise HhCaptchaDeferred() from error
-                if client.captcha_cleared():
-                    logger.info("Капча hh.ru пройдена; продолжаю этот ход.")
-                    break
-                remaining = deadline - time.monotonic()
-                delay = min(HH_CAPTCHA_POLL_SECONDS, max(0, remaining))
-                if stop_event is not None:
-                    stop_event.wait(delay)
-                else:
-                    time.sleep(delay)
-            else:
-                logger.warning("Капча hh.ru не пройдена за 3 минуты.")
-                notify(
-                    parameters,
-                    "hh.ru: капча пока не пройдена. Перехожу к следующей "
-                    "площадке; HH повторю на его следующем ходе в круге.",
-                    category="headhunter",
-                )
-                raise HhCaptchaDeferred() from error
-
-
-def _search_and_apply_headhunter_with_session(
-    parameters: dict,
-    llm_api_key: str,
-    stop_event: Optional[threading.Event] = None,
-):
-    """
-    Ищет на HeadHunter вакансии по work_preferences.yaml через
-    настоящую браузерную сессию hh.ru (вход по номеру телефона + SMS —
-    см. HeadHunterSession, официальный OAuth API требует регистрации
-    отдельного приложения, которое HH одобряет не сразу и не
-    гарантированно), пишет под каждую подходящую вакансию персональное
-    сопроводительное письмо на основе data_folder/resume.pdf и либо
-    откликается кликом (при headhunter.auto_apply: true), либо просто
-    логирует и записывает как dry-run. Поиск всегда идёт по всей
-    России без фильтра по городу (area=113 в HeadHunterBrowserClient) —
-    кандидат работает удалённо, конкретный регион не нужен.
-    """
-    data_folder: Path = parameters["dataFolder"]
-    resume_pdf_path = data_folder / RESUME_PDF
-    if not resume_pdf_path.exists():
-        raise FileNotFoundError(
-            f"Resume PDF not found: {resume_pdf_path}. Place your "
-            f"resume as '{RESUME_PDF}' in {data_folder}."
-        )
-
-    hh_preferences = parameters.get("headhunter") or {}
-    auto_apply = bool(hh_preferences.get("auto_apply", False))
-
-    output_folder: Path = parameters["outputFileDirectory"]
-    profile_dir = output_folder / ".chrome_profile_headhunter"
-    applied_log = AppliedLog(output_folder / "applied_log.json")
-
-    if is_still_blocked(output_folder, "headhunter"):
-        logger.warning("hh.ru is cooling down after a block — skipping.")
-        return
-
-    HeadHunterSession(profile_dir).ensure_logged_in(parameters)
-
-    with HeadHunterBrowserClient(profile_dir) as client:
-
-        # ponytail: opt-in, как auto_apply/auto_reply — см. docstring
-        # HeadHunterBrowserClient.bump_resume про непроверенный селектор.
-        # Best-effort: сбой поднятия резюме не должен останавливать поиск
-        # и отклики ниже.
-        # Без resume_id поднимаем все резюме аккаунта — раньше пустой
-        # resume_id (значение по умолчанию) молча отключал поднятие.
-        if hh_preferences.get("auto_bump_resume"):
-            try:
-                resume_ids = (
-                    [hh_preferences["resume_id"]]
-                    if hh_preferences.get("resume_id")
-                    else client.resume_ids()
-                )
-                if not resume_ids:
-                    logger.warning(
-                        "auto_bump_resume: не нашли ни одного резюме на "
-                        "hh.ru/applicant/resumes — поднимать нечего."
-                    )
-                for resume_id in resume_ids:
-                    bumped = client.bump_resume(resume_id)
-                    logger.info(
-                        f"Резюме {resume_id[:8]}… поднято в поиске HH."
-                        if bumped
-                        else f"Резюме {resume_id[:8]}…: поднять пока нельзя "
-                        "(недавно уже поднимали) или кнопка не найдена."
-                    )
-            except Exception as e:
-                logger.warning(f"Не удалось поднять резюме на HH: {e}")
-
-        source = HeadHunterBrowserSource(client)
-        captcha_deadline = None
-        try:
-            jobs, captcha_deadline = _run_hh_action_with_captcha_wait(
-                lambda: source.search(parameters),
-                client,
-                parameters,
-                stop_event,
-                captcha_deadline,
-            )
-        except HhCaptchaDeferred:
-            return DEFER_TO_NEXT_TURN
-        except PlatformBlockedError as e:
-            logger.error(f"hh.ru appears to have blocked us: {e}")
-            mark_blocked(output_folder, "headhunter")
-            _notify_hh_blocked(parameters, e)
-            return
-        logger.info(f"Found {len(jobs)} matching HeadHunter vacancies.")
-        already_seen = sum(
-            1 for job in jobs if applied_log.already_applied(job)
-        )
-        run_start = datetime.now().astimezone()
-
-        daily_limit = randomized_daily_limit(
-            _daily_limit(parameters, "headhunter")
-        )
-        sent_count = 0
-        job_max_applications = _job_max_applications(parameters, "headhunter")
-        processed_all = True
-        for job in jobs:
-            if stop_event is not None and stop_event.is_set():
-                processed_all = False
-                logger.info(
-                    "Stop requested — прерываю перед следующей вакансией."
-                )
-                break
-            if sent_count >= job_max_applications:
-                processed_all = False
-                logger.info(
-                    f"Reached JOB_MAX_APPLICATIONS "
-                    f"({job_max_applications}) for this run."
-                )
-                break
-            if _total_daily_limit_reached(parameters, applied_log):
-                processed_all = False
-                break
-            if applied_log.already_applied(job):
-                continue
-            if (
-                auto_apply
-                and parameters.get("apply_once_at_company")
-                and applied_log.already_applied_to_company(job)
-            ):
-                logger.info(
-                    f"Skipping {job.company} - already applied there "
-                    f"(apply_once_at_company)."
-                )
-                continue
-            if (
-                auto_apply
-                and applied_log.applied_today_count(job.source) >= daily_limit
-            ):
-                processed_all = False
-                logger.info(
-                    f"Reached daily application limit "
-                    f"({daily_limit}) for {job.source} today."
-                )
-                notify_routine(
-                    parameters,
-                    f"Дневной лимит откликов ({daily_limit}) достигнут "
-                    f"для {job.source}.",
-                    category=job.source,
-                )
-                break
-
-            fit = score_job_fit(
-                resume_pdf_path,
-                job,
-                llm_api_key,
-                salary_expectations=_job_salary_expectations(parameters),
-            )
-            tier = classify_fit(
-                fit.score,
-                _job_min_score(parameters),
-                _job_suitability_score(parameters),
-            )
-            if tier == "skip":
-                logger.info(
-                    f"Skipping {job.role} at {job.company}: fit score "
-                    f"{fit.score}/10 below minimum."
-                )
-                applied_log.record(
-                    job, "", "", "skipped_low_fit", fit.score, fit.gaps
-                )
-                continue
-            if tier == "weak":
-                logger.info(
-                    f"{job.role} at {job.company}: weak fit "
-                    f"({fit.score}/10, gaps: {', '.join(fit.gaps)})."
-                )
-
-            letter_in_form = letter_in_chat = False
-            if auto_apply:
-                wait_before_apply()
-
-                def _cover_letter_fn() -> str:
-                    return generate_cover_letter_for_job(
-                        resume_pdf_path, job, llm_api_key
-                    )
-
-                def _ai_answer_fn(question_text: str) -> str:
-                    # Переиспользуем ту же генерацию, что и у автоответов
-                    # в чате (reply_answerer.py) — вопрос теста вакансии
-                    # семантически то же самое, что "сообщение работодателя,
-                    # на которое нужно кратко ответить от лица кандидата".
-                    return generate_reply(
-                        resume_pdf_path,
-                        question_text,
-                        job.role,
-                        job.company,
-                        build_preferences_summary(parameters),
-                        llm_api_key,
-                    )
-
-                try:
-                    (applied, cover_letter), captcha_deadline = (
-                        _run_hh_action_with_captcha_wait(
-                            lambda: client.apply(
-                                job.link, _cover_letter_fn, _ai_answer_fn
-                            ),
-                            client,
-                            parameters,
-                            stop_event,
-                            captcha_deadline,
-                        )
-                    )
-                except HhCaptchaDeferred:
-                    processed_all = False
-                    return DEFER_TO_NEXT_TURN
-                except PlatformBlockedError as e:
-                    processed_all = False
-                    # ponytail: раньше это ловилось общим except ниже и
-                    # просто continue'ило на следующую вакансию — бот
-                    # долбил driver.get() по всем оставшимся вакансиям в
-                    # уже заблокированной сессии вместо остановки (см.
-                    # инцидент — капча на HH, бот продолжал обновлять
-                    # сайт). Как и в блоке search() выше — сразу
-                    # mark_blocked и стоп для этого прогона.
-                    logger.error(f"hh.ru appears to have blocked us: {e}")
-                    mark_blocked(output_folder, "headhunter")
-                    _notify_hh_blocked(parameters, e)
-                    break
-                except Exception as e:
-                    processed_all = False
-                    logger.exception(
-                        "Failed to apply/generate cover letter for "
-                        f"{job.role} at {job.company}, skipping this "
-                        f"vacancy: {e}"
-                    )
-                    continue
-                if applied:
-                    status: Literal["applied", "dry_run"] = "applied"
-                    logger.info(
-                        f"Applied to {job.role} at {job.company} ({job.link})"
-                    )
-                    notify_routine(
-                        parameters,
-                        f"✅ Applied to {job.role} at {job.company} "
-                        f"({job.link})",
-                        category=job.source,
-                    )
-                    letter_in_form = bool(cover_letter)
-                    if not cover_letter and hh_preferences.get(
-                        "chat_cover_letter_followup"
-                    ):
-                        # Форма отклика не приняла письмо (быстрый отклик,
-                        # анкета) — сразу, в этом же Chrome, письмо первым
-                        # сообщением в чат вакансии. Не вышло — оно
-                        # остаётся в applied_log, и в течение суток его
-                        # дошлёт проверка чата (check_headhunter_replies →
-                        # _send_missing_cover_letters).
-                        try:
-                            cover_letter = generate_cover_letter_for_job(
-                                resume_pdf_path, job, llm_api_key
-                            )
-                            # Сначала родная кнопка «Приложить
-                            # сопроводительное письмо» на странице
-                            # вакансии — письмо идёт к самому отклику;
-                            # нет кнопки — первым сообщением в чат.
-                            attached = client.attach_cover_letter(
-                                job.link, cover_letter
-                            )
-                            logger.info(
-                                f"Письмо к отклику {job.company}: "
-                                f"{attached} ({len(cover_letter)} симв.)"
-                            )
-                            if attached == "sent":
-                                letter_in_form = True
-                            else:
-                                letter_in_chat = client.send_letter_in_chat(
-                                    job.link, job.external_id, cover_letter
-                                )
-                        except Exception as e:
-                            logger.warning(
-                                f"Письмо в чат {job.company} сразу не "
-                                f"ушло, дошлёт проверка чата: {e}"
-                            )
-                else:
-                    status = "dry_run"
-                    logger.warning(
-                        f"Отклик на {job.link} не подтверждён HH (нет "
-                        "кнопки или форма не отправилась) — записано как "
-                        "dry-run."
-                    )
-            else:
-                try:
-                    cover_letter = generate_cover_letter_for_job(
-                        resume_pdf_path, job, llm_api_key
-                    )
-                except Exception as e:
-                    processed_all = False
-                    logger.exception(
-                        f"Failed to generate cover letter for {job.role} at "
-                        f"{job.company}, skipping this vacancy: {e}"
-                    )
-                    continue
-                status = "dry_run"
-                logger.info(
-                    f"[dry run] Would apply to {job.role} at {job.company} "
-                    f"({job.link})"
-                )
-
-            applied_log.record(
-                job, cover_letter, "", status, fit.score, fit.gaps
-            )
-            if letter_in_form:
-                # Письмо ушло в форме — проверка чата его не дублирует.
-                applied_log.update_fields(
-                    job.source, job.external_id, cover_letter_in_form=True
-                )
-            elif letter_in_chat:
-                logger.info(f"Письмо отправлено в чат: {job.company}")
-                applied_log.mark_cover_letter_sent_via_chat(
-                    job.source, job.external_id
-                )
-            sent_count += 1
-
-        if processed_all:
-            source.commit_scan_cursor()
-
-        _log_funnel_summary(
-            "headhunter",
-            applied_log,
-            len(jobs),
-            already_seen,
-            run_start,
-            parameters,
-        )
-
-
-def search_and_apply_headhunter(
-    parameters: dict,
-    llm_api_key: str,
-    stop_event: Optional[threading.Event] = None,
-):
-    """Запускает поиск HH, только когда его Chrome-профиль свободен."""
-    if not _HEADHUNTER_BROWSER_SESSION_LOCK.acquire(blocking=False):
-        logger.info("Пропускаю поиск HH: профиль занят другой операцией")
-        return
-    try:
-        return _search_and_apply_headhunter_with_session(
-            parameters, llm_api_key, stop_event
-        )
-    finally:
-        _HEADHUNTER_BROWSER_SESSION_LOCK.release()
 
 
 def search_geekjob(
@@ -4406,24 +3954,72 @@ def prefill_direct_application(
     ).find_by_source_and_external_id(source, external_id)
     if entry is None:
         raise ValueError("Заявка не найдена")
-    resume_yaml = parameters.get("plainTextResumeFile") or (
-        parameters["dataFolder"] / PLAIN_TEXT_RESUME_YAML
+    return open_direct_form(
+        parameters, entry["link"], entry.get("cover_letter", "")
     )
-    person = (
-        yaml.safe_load(Path(resume_yaml).read_text(encoding="utf-8")) or {}
-    ).get("personal_information") or {}
+
+
+def _direct_applicant(parameters: dict) -> tuple[dict, Path, str]:
+    """Кто откликается: личные данные, PDF резюме и текст резюме."""
+    resume_yaml = Path(
+        parameters.get("plainTextResumeFile")
+        or parameters["dataFolder"] / PLAIN_TEXT_RESUME_YAML
+    )
+    text = resume_yaml.read_text(encoding="utf-8")
+    person = (yaml.safe_load(text) or {}).get("personal_information") or {}
     resume_pdf = parameters["dataFolder"] / RESUME_PDF_LINKEDIN
     if not resume_pdf.exists():
         resume_pdf = parameters["dataFolder"] / RESUME_PDF
-    driver = init_browser(output_folder / ".chrome_profile_direct")
-    _PREFILL_BROWSERS.append(driver)
-    return prefill_application(
-        driver,
-        entry["link"],
-        person,
-        resume_pdf,
-        entry.get("cover_letter", ""),
+    return person, resume_pdf, text
+
+
+def open_direct_form(parameters: dict, link: str, cover_letter: str = "") -> list[str]:
+    """Окно Chrome с предзаполненной анкетой: дозаполняет и жмёт
+    «Отправить» человек. Окно живёт, пока его не закроют."""
+    person, resume_pdf, _ = _direct_applicant(parameters)
+    driver = init_browser(
+        parameters["outputFileDirectory"] / ".chrome_profile_direct"
     )
+    _PREFILL_BROWSERS.append(driver)
+    return prefill_application(driver, link, person, resume_pdf, cover_letter)
+
+
+def run_direct_forms(parameters: dict, stop_event=None) -> dict[str, int]:
+    """Агент анкет: проходит вакансии «Сайтов компаний» из Базы с формой
+    на Greenhouse/Lever и по режиму direct.form_mode отправляет сам или
+    оставляет человеку (src/direct/forms_agent.py)."""
+    from src.direct import forms_agent
+    from src.hh_engine import ai_config
+
+    output_folder: Path = parameters["outputFileDirectory"]
+    store = forms_agent.FormStore(output_folder)
+    items = forms_agent.queue(ContactBook(output_folder).all(), store)
+    if not items:
+        return {}
+    person, resume_pdf, resume_text = _direct_applicant(parameters)
+    hh_dir = parameters["dataFolder"] / "hh"
+    facts = f"Резюме:\n{resume_text[:6000]}{ai_config.profile_text(hh_dir)}"
+    prefs = forms_agent.settings(parameters)
+    counts = forms_agent.run(
+        items,
+        prefs,
+        store,
+        new_driver=lambda: init_browser(output_folder / ".chrome_profile_direct"),
+        prefill=lambda driver, link: prefill_application(
+            driver, link, person, resume_pdf, ""
+        ),
+        ask=lambda system, user: ai_config.ask(hh_dir, system, user),
+        facts=facts,
+        stop=(lambda: stop_event.is_set()) if stop_event is not None else None,
+    )
+    if prefs["form_notify"] and counts:
+        notify_routine(
+            parameters,
+            f"📝 Анкеты: ушли — {counts.get('gone', 0)}, "
+            f"ждут вас — {counts.get('need', 0) + counts.get('check', 0)}.",
+            category="Анкеты",
+        )
+    return counts
 
 
 _EMAILED = "уже писали вручную"
@@ -5490,7 +5086,6 @@ def search_and_apply_djinni(
 
 
 ALL_SOURCES: list[Tuple[str, Callable[..., Any]]] = [
-    ("headhunter", search_and_apply_headhunter),
     ("geekjob", search_geekjob),
     ("telegram", search_telegram),
     ("getmatch", search_getmatch),
@@ -5679,268 +5274,6 @@ def notify_routine(
         )
 
 
-def _prepare_external_form(
-    parameters: dict,
-    entry: dict,
-    external_id: str,
-    form_url: str,
-    resume_pdf_path: Path,
-    llm_api_key: str,
-) -> None:
-    """Открывает ссылку на внешнюю форму (Google Forms, подтверждено
-    на живой форме — см. form_fill.py), читает вопросы, готовит
-    черновик ответов через LLM и присылает в Telegram на
-    подтверждение. Ничего не вводит и не отправляет сама — заполнение
-    и submit ждут ответа "да <id>" (см. check_headhunter_replies →
-    poll_approved_form_ids). Отдельный driver, а не тот, что держит
-    чат hh.ru открытым — иначе переход на сторонний домен посреди
-    цикла ответов на сообщения сломал бы остальные send_reply()."""
-    output_folder: Path = parameters["outputFileDirectory"]
-    profile_dir = output_folder / ".chrome_profile_headhunter_forms"
-    driver = init_browser(profile_dir)
-    try:
-        driver.get(form_url)
-        time.sleep(3)
-        questions = scrape_form_questions(driver)
-        if not questions:
-            logger.warning(
-                f"No recognizable questions on {form_url} (not a Google "
-                "Form, or a different layout) — falling back to a plain "
-                "link notification."
-            )
-            notify(
-                parameters,
-                "Работодатель просит заполнить анкету — не смог "
-                f"прочитать вопросы автоматически: {entry['company']} — "
-                f"{entry['title']}\n{form_url}",
-                category="Анкеты",
-            )
-            return
-        resume_text = extract_pdf_text(str(resume_pdf_path))
-        job = Job(
-            role=entry["title"], company=entry["company"], description=""
-        )
-        answers = draft_form_answers(questions, job, resume_text, llm_api_key)
-    except Exception as e:
-        logger.exception(f"Failed to prepare external form {form_url}: {e}")
-        notify(
-            parameters,
-            "Работодатель просит заполнить анкету — не смог обработать "
-            f"её автоматически: {entry['company']} — {entry['title']}\n"
-            f"{form_url}",
-            category="Анкеты",
-        )
-        return
-    finally:
-        driver.quit()
-
-    form_id = save_pending_form(
-        output_folder,
-        entry["company"],
-        entry["title"],
-        form_url,
-        external_id,
-        questions_to_dicts(questions),
-        answers_to_dicts(answers),
-    )
-    notify_pending_form(
-        parameters,
-        form_id,
-        entry["company"],
-        entry["title"],
-        form_url,
-        format_questions_and_answers(questions, answers),
-    )
-
-
-def _process_pending_form_approvals(
-    parameters: dict, llm_api_key: str
-) -> None:
-    """Раз за прогон проверяет Telegram на команды по анкетам (см.
-    telegram_approval.poll_form_commands: подтвердить/перегенерировать
-    /поправить пункт). Реальное заполнение и submit на стороннем
-    сайте происходит только для action=="approve" — единственное
-    место всего HH-конвейера, которое жмёт submit не на hh.ru, и
-    делает это только после явного ответа пользователя в Telegram."""
-    secrets = ConfigValidator.load_yaml(parameters["secretsFile"])
-    notifications = secrets.get("notifications") or {}
-    bot_token = notifications.get("telegram_bot_token")
-    chat_id = notifications.get("telegram_chat_id")
-    if not bot_token or not chat_id:
-        return
-
-    output_folder: Path = parameters["outputFileDirectory"]
-    if gateway_state()["alive"]:
-        return  # бота читает постоянный шлюз
-    try:
-        updates = poll_bot_updates(bot_token, output_folder)
-    except FileLockTimeout:
-        logger.debug("Telegram bot updates are being polled elsewhere")
-        return
-    except Exception as e:
-        logger.warning(f"Failed to poll Telegram for form commands: {e}")
-        return
-    handle_bot_updates(parameters, llm_api_key, updates)
-
-
-def _run_form_commands(
-    parameters: dict, llm_api_key: str, commands: list[dict]
-) -> None:
-    output_folder: Path = parameters["outputFileDirectory"]
-    for cmd in commands:
-        form_id = cmd["form_id"]
-        record = get_pending_form(output_folder, form_id)
-        if record is None:
-            continue
-
-        if cmd["action"] == "approve":
-            _submit_approved_form(parameters, output_folder, form_id, record)
-        elif cmd["action"] == "regenerate":
-            _regenerate_form_draft(
-                parameters, output_folder, form_id, record, llm_api_key
-            )
-        elif cmd["action"] == "edit":
-            _edit_form_answer(
-                parameters,
-                output_folder,
-                form_id,
-                record,
-                cmd["question_index"],
-                cmd["new_text"],
-            )
-
-
-def _submit_approved_form(
-    parameters: dict, output_folder: Path, form_id: str, record: dict
-) -> None:
-    profile_dir = output_folder / ".chrome_profile_headhunter_forms"
-    driver = init_browser(profile_dir)
-    try:
-        driver.get(record["form_url"])
-        time.sleep(3)
-        fill_form(
-            driver,
-            dicts_to_questions(record["questions"]),
-            dicts_to_answers(record["answers"]),
-        )
-        submit_buttons = driver.find_elements(
-            By.XPATH, '//span[text()="Submit" or text()="Отправить"]'
-        )
-        if submit_buttons:
-            submit_buttons[0].click()
-            time.sleep(2)
-            logger.info(
-                f"Submitted external form for {record['company']} — "
-                f"{record['title']} after Telegram approval."
-            )
-            notify_routine(
-                parameters,
-                f"Анкета отправлена: {record['company']} — "
-                f"{record['title']}",
-                category="Анкеты",
-            )
-        else:
-            logger.warning(
-                f"Filled form for {record['company']} but no Submit "
-                "button found — form left open, not submitted."
-            )
-    except Exception as e:
-        logger.exception(f"Failed to fill/submit approved form {form_id}: {e}")
-    finally:
-        driver.quit()
-        remove_pending_form(output_folder, form_id)
-
-
-def _regenerate_form_draft(
-    parameters: dict,
-    output_folder: Path,
-    form_id: str,
-    record: dict,
-    llm_api_key: str,
-) -> None:
-    questions = dicts_to_questions(record["questions"])
-    job = Job(role=record["title"], company=record["company"], description="")
-    resume_pdf_path = parameters["dataFolder"] / RESUME_PDF
-    try:
-        resume_text = extract_pdf_text(str(resume_pdf_path))
-        answers = draft_form_answers(questions, job, resume_text, llm_api_key)
-    except Exception as e:
-        logger.exception(f"Failed to regenerate form draft {form_id}: {e}")
-        return
-    updated = update_pending_form_answers(
-        output_folder, form_id, answers_to_dicts(answers)
-    )
-    if updated is None:
-        return
-    notify_pending_form(
-        parameters,
-        form_id,
-        updated["company"],
-        updated["title"],
-        updated["form_url"],
-        format_questions_and_answers(questions, answers),
-        is_update=True,
-    )
-
-
-def _edit_form_answer(
-    parameters: dict,
-    output_folder: Path,
-    form_id: str,
-    record: dict,
-    question_index: int,
-    new_text: str,
-) -> None:
-    question = next(
-        (q for q in record["questions"] if q["index"] == question_index), None
-    )
-    if question is None:
-        logger.warning(
-            f"Form {form_id}: no question with index {question_index}."
-        )
-        return
-
-    if question["kind"] == "text":
-        new_answer = {
-            "index": question_index,
-            "text_answer": new_text,
-            "selected_options": None,
-        }
-    else:
-        matched = next(
-            (
-                o
-                for o in question["options"]
-                if new_text.lower() in o.lower()
-                or o.lower() in new_text.lower()
-            ),
-            None,
-        )
-        new_answer = {
-            "index": question_index,
-            "text_answer": None,
-            "selected_options": [matched or new_text],
-        }
-
-    answers = [a for a in record["answers"] if a["index"] != question_index]
-    answers.append(new_answer)
-    updated = update_pending_form_answers(output_folder, form_id, answers)
-    if updated is None:
-        return
-    notify_pending_form(
-        parameters,
-        form_id,
-        updated["company"],
-        updated["title"],
-        updated["form_url"],
-        format_questions_and_answers(
-            dicts_to_questions(updated["questions"]),
-            dicts_to_answers(updated["answers"]),
-        ),
-        is_update=True,
-    )
-
-
 def _is_own_hh_message(entry: dict, text: str) -> bool:
     """fetch_new_employer_messages берёт последний элемент чата с
     data-qa*="chat-message" — им бывает кусок нашего же письма (8.10, ТД
@@ -5955,228 +5288,6 @@ def _is_own_hh_message(entry: dict, text: str) -> bool:
     return bool(sample) and any(
         sample in " ".join(own.split()) for own in ours if own
     )
-
-
-def _answer_headhunter_messages(
-    parameters: dict,
-    driver,
-    applied_log: AppliedLog,
-    llm_api_key: str,
-) -> None:
-    """Автоответ на сообщения работодателя в чате hh.ru — через ту же
-    браузерную сессию, что и поиск/отклик (см. HeadHunterSession и
-    browser_replies.py, НЕ проверено на живом аккаунте, как и
-    остальные best-effort браузерные места этого источника).
-    Выключено по умолчанию: включается через headhunter.auto_reply в
-    work_preferences.yaml, как и остальные auto_*-флаги в проекте.
-    Если работодатель прислал ссылку на внешнюю форму — сюда мы не
-    заходим и ничего не заполняем, только уведомляем пользователя
-    (см. find_external_link): вводить его личные данные на незнакомом
-    сайте без явного подтверждения нельзя."""
-    hh_preferences = parameters.get("headhunter") or {}
-    if not hh_preferences.get("auto_reply"):
-        return
-
-    data_folder: Path = parameters["dataFolder"]
-    resume_pdf_path = data_folder / RESUME_PDF
-    if not resume_pdf_path.exists():
-        return
-
-    secrets = ConfigValidator.load_yaml(parameters["secretsFile"])
-    github_config = secrets.get("github") or {}
-    github_summary = ""
-    if github_config.get("username"):
-        github_summary = fetch_github_summary(
-            github_config["username"], github_config.get("token")
-        )
-        if github_summary:
-            github_summary = f"GitHub-профиль кандидата:\n{github_summary}"
-
-    preferences_summary = build_preferences_summary(parameters)
-
-    try:
-        messages = fetch_new_employer_messages(driver)
-    except Exception as e:
-        # ponytail: один retry через паузу — покрывает транзиентный
-        # "Timed out receiving message from renderer" (рендерер не
-        # успел ответить, а не сама страница/разметка сломана), как и
-        # launch_chrome_with_retry для запуска Chrome. Не крашит
-        # прогон в любом случае — просто пропускает автоответ на этот
-        # цикл, если не помогло и со второй попытки.
-        logger.warning(
-            f"Failed to fetch hh.ru chat messages, retrying once: {e}"
-        )
-        time.sleep(5)
-        try:
-            messages = fetch_new_employer_messages(driver)
-        except Exception as e2:
-            logger.warning(
-                f"Retry also failed to fetch hh.ru chat messages: {e2}"
-            )
-            return
-
-    for message in messages:
-        external_id = message["external_id"]
-        message_id = message["message_id"]
-
-        entry = applied_log.find_by_source_and_external_id(
-            "headhunter", external_id
-        )
-        if entry is None or entry["status"] != "applied":
-            continue
-        if message_id == entry.get("last_replied_message_id"):
-            continue
-        if _is_own_hh_message(entry, message["text"]):
-            # Своё же письмо/напоминание, а не ответ работодателя.
-            applied_log.mark_replied("headhunter", external_id, message_id)
-            continue
-
-        external_link = find_external_link(message["text"])
-        if external_link:
-            logger.info(
-                f"{entry['company']} — {entry['title']}: работодатель "
-                f"прислал ссылку на внешнюю форму ({external_link}) — "
-                "готовлю черновик и жду подтверждения в Telegram."
-            )
-            _prepare_external_form(
-                parameters,
-                entry,
-                external_id,
-                external_link,
-                resume_pdf_path,
-                llm_api_key,
-            )
-            applied_log.mark_replied("headhunter", external_id, message_id)
-            continue
-
-        try:
-            if not message_needs_reply(message["text"], llm_api_key):
-                logger.info(
-                    f"{entry['company']} — {entry['title']}: сообщение не "
-                    "требует ответа (статус/автоматика) — молча "
-                    "помечаем прочитанным, не отвечаем."
-                )
-                applied_log.mark_replied("headhunter", external_id, message_id)
-                continue
-        except Exception as e:
-            logger.warning(
-                f"Failed to classify message for {entry['company']}, "
-                f"replying anyway to be safe: {e}"
-            )
-
-        try:
-            reply_text = generate_reply(
-                resume_pdf_path,
-                message["text"],
-                entry["title"],
-                entry["company"],
-                preferences_summary,
-                llm_api_key,
-                github_summary=github_summary,
-            )
-            if not send_reply(driver, reply_text):
-                logger.warning(
-                    "Не нашли поле ввода чата на hh.ru для ответа "
-                    f"{entry['company']} — разметка могла измениться."
-                )
-                continue
-        except Exception as e:
-            logger.exception(
-                f"Failed to auto-reply to {entry['company']}: {e}"
-            )
-            continue
-
-        applied_log.mark_replied("headhunter", external_id, message_id)
-        logger.info(f"Auto-replied to {entry['company']} — {entry['title']}")
-        notify_routine(
-            parameters,
-            f"Автоответ отправлен: {entry['company']} — {entry['title']}",
-            category="headhunter",
-        )
-
-
-def _check_headhunter_replies_with_session(parameters: dict, llm_api_key: str):
-    """
-    Если headhunter.auto_reply: true — автоматически отвечает на новые
-    сообщения работодателя в чате hh.ru через браузерную сессию (см.
-    _answer_headhunter_messages/HeadHunterSession). В отличие от
-    остальных check_*_replies в проекте, здесь нет отдельной сверки
-    статусов переговоров (viewed/invited/...) — это требует парсинга
-    ещё и списка /applicant/negotiations поверх чатов, не запрошено
-    явно и не проверено на живом аккаунте; добавить при необходимости.
-    Статусы переговоров (просмотрен / приглашение / отказ) теперь
-    сверяются всегда — отдельно от auto_reply: без них "Входящие" и
-    воронка в дашборде пустые при сотнях реальных откликов.
-    """
-    hh_preferences = parameters.get("headhunter") or {}
-    output_folder: Path = parameters["outputFileDirectory"]
-    if is_still_blocked(output_folder, "headhunter"):
-        return
-    profile_dir = output_folder / ".chrome_profile_headhunter"
-    applied_log = AppliedLog(output_folder / "applied_log.json")
-
-    driver = init_browser(profile_dir)
-    try:
-        try:
-            _sync_headhunter_negotiation_states(
-                parameters, driver, applied_log, llm_api_key
-            )
-        except PlatformBlockedError as e:
-            logger.error(f"hh.ru appears to have blocked us: {e}")
-            mark_blocked(output_folder, "headhunter")
-            # Раньше здесь не уведомляли: капчу почти всегда первым ловил
-            # ход поиска HH. Теперь проверка чата — свой ход в круге и
-            # может наткнуться на капчу первой.
-            _notify_hh_blocked(parameters, e)
-            return
-        except Exception as e:
-            logger.warning(f"Не удалось сверить статусы откликов hh: {e}")
-        if hh_preferences.get("auto_reply"):
-            _answer_headhunter_messages(
-                parameters, driver, applied_log, llm_api_key
-            )
-        if hh_preferences.get("chat_cover_letter_followup"):
-            _send_missing_cover_letters(
-                driver,
-                applied_log,
-                lambda entry: _generate_letter_for_entry(
-                    driver, entry, parameters, llm_api_key
-                ),
-            )
-        if hh_preferences.get("auto_reminder"):
-            _send_due_hh_reminders(parameters, driver, applied_log)
-    finally:
-        driver.quit()
-
-    if hh_preferences.get("auto_reply"):
-        _process_pending_form_approvals(parameters, llm_api_key)
-
-
-def check_headhunter_replies(parameters: dict, llm_api_key: str):
-    """Запускает плановую HH-проверку, только когда профиль свободен."""
-    if not _HEADHUNTER_BROWSER_SESSION_LOCK.acquire(blocking=False):
-        logger.info(
-            "Пропускаю плановую проверку HH: профиль занят ручной отправкой"
-        )
-        return
-    try:
-        _check_headhunter_replies_with_session(parameters, llm_api_key)
-    finally:
-        _HEADHUNTER_BROWSER_SESSION_LOCK.release()
-
-
-def send_headhunter_reminder(
-    parameters: dict, external_id: str, text: str
-) -> bool:
-    """Ручная отправка напоминания "молчите долго" в чат конкретного
-    отклика (кнопка «🔔 Напомнить о себе» во «Входящих») — открывает
-    свою браузерную сессию, как и остальные ручные HH-действия
-    (prefill_direct_application и т.п.), а не переиспользует сессию
-    демона, чтобы не мешать плановому прогону, если он идёт параллельно."""
-    results = send_headhunter_reminders(
-        parameters, [{"external_id": external_id, "text": text}]
-    )
-    return bool(results and results[0]["sent"])
 
 
 def _stored_hh_vacancy_url(
@@ -6194,116 +5305,6 @@ def _stored_hh_vacancy_url(
     return None
 
 
-def send_headhunter_reminders(
-    parameters: dict, reminders: list[dict[str, str]]
-) -> list[dict[str, Any]]:
-    """Отправляет пачку ручных HH-напоминаний в одной сессии Chrome.
-
-    Каждый результат возвращается отдельно: ошибка одного чата не
-    останавливает остальные, а успешное напоминание сразу помечается в
-    журнале, чтобы не попасть в следующую очередь.
-    """
-    if not reminders:
-        return []
-
-    if not _HEADHUNTER_BROWSER_SESSION_LOCK.acquire(blocking=False):
-        return [
-            {
-                "external_id": reminder["external_id"],
-                "sent": False,
-                "error": "Сессия HH уже выполняет другую операцию",
-            }
-            for reminder in reminders
-        ]
-
-    try:
-        output_folder: Path = parameters["outputFileDirectory"]
-        applied_log = AppliedLog(output_folder / "applied_log.json")
-        results: list[dict[str, Any]] = []
-        try:
-            driver = init_browser(output_folder / ".chrome_profile_headhunter")
-        except Exception:
-            logger.exception(
-                "Не удалось запустить браузер для ручных HH-напоминаний"
-            )
-            return [
-                {
-                    "external_id": reminder["external_id"],
-                    "sent": False,
-                    "error": "Не удалось запустить браузер HH",
-                }
-                for reminder in reminders
-            ]
-
-        try:
-            for reminder in reminders:
-                external_id = reminder["external_id"]
-                vacancy_url = _stored_hh_vacancy_url(applied_log, external_id)
-                try:
-                    chat_result = send_chat_cover_letter_result(
-                        driver, external_id, reminder["text"], vacancy_url
-                    )
-                except Exception as e:
-                    logger.warning(
-                        "Не удалось отправить напоминание в чат HH %s: %s",
-                        external_id,
-                        e,
-                    )
-                    results.append(
-                        {
-                            "external_id": external_id,
-                            "sent": False,
-                            "error": "Не удалось открыть чат на HH",
-                        }
-                    )
-                    continue
-
-                if chat_result.archived:
-                    applied_log.update_reply_state(
-                        "headhunter", external_id, "Вакансия в архиве"
-                    )
-                    results.append(
-                        {
-                            "external_id": external_id,
-                            "sent": False,
-                            "error": "Вакансия в архиве",
-                        }
-                    )
-                    continue
-
-                if chat_result.unavailable:
-                    applied_log.update_reply_state(
-                        "headhunter",
-                        external_id,
-                        "Вакансия недоступна для текущего аккаунта",
-                    )
-                    results.append(
-                        {
-                            "external_id": external_id,
-                            "sent": False,
-                            "error": (
-                                "Вакансия недоступна для текущего " "аккаунта"
-                            ),
-                        }
-                    )
-                    continue
-
-                sent = chat_result.sent
-                if sent:
-                    applied_log.mark_reminder_sent("headhunter", external_id)
-                results.append({"external_id": external_id, "sent": sent})
-        finally:
-            try:
-                driver.quit()
-            except Exception:
-                logger.warning(
-                    "Не удалось корректно закрыть браузер HH", exc_info=True
-                )
-        return results
-    finally:
-        _HEADHUNTER_BROWSER_SESSION_LOCK.release()
-
-
 HH_REMINDERS_PER_RUN = 5
 
 
@@ -6319,101 +5320,6 @@ def _hh_chat_allowed(entry: dict) -> bool:
     )
 
 
-def _hh_chat_send(driver, applied_log: AppliedLog, entry: dict, text: str):
-    """Письмо/напоминание в чат отклика из плановой проверки — с памятью
-    о неудачах. Раньше неудачные отклики повторялись на каждом заходе
-    на HH (в постоянном цикле — каждые несколько минут): лишние загрузки
-    страниц и риск капчи. Архив/недоступна — больше не пытаемся; чат не
-    открылся — следующая попытка не раньше чем через сутки."""
-    external_id = entry["external_id"]
-    try:
-        result = send_chat_cover_letter_result(
-            driver,
-            external_id,
-            text,
-            _stored_hh_vacancy_url(applied_log, external_id),
-        )
-    except Exception as e:  # сбой страницы — та же суточная пауза
-        logger.warning(f"{entry['company']}: ошибка при отправке в чат: {e}")
-        result = ChatSendResult(sent=False)
-    if result.sent:
-        return True
-    if result.archived or result.unavailable:
-        reason = (
-            "вакансия в архиве"
-            if result.archived
-            else "вакансия недоступна для аккаунта"
-        )
-        applied_log.update_fields(
-            "headhunter",
-            external_id,
-            chat_closed=reason,
-            cover_letter_undeliverable=reason,
-        )
-    else:
-        reason = "чат не открылся, повторю через сутки"
-        retry_after = datetime.now().astimezone() + timedelta(days=1)
-        applied_log.update_fields(
-            "headhunter", external_id, chat_retry_after=retry_after.isoformat()
-        )
-    logger.info(f"{entry['company']}: в чат не отправлено — {reason}")
-    return False
-
-
-def _send_due_hh_reminders(
-    parameters: dict, driver, applied_log: AppliedLog
-) -> None:
-    """headhunter.auto_reminder: досылает "напоминание о себе" молчащим
-    работодателям без ручного подтверждения на каждый — тот же текст и
-    та же защита от повтора (reminder_sent_at), что у кнопки «🔔
-    Напомнить о себе» во «Входящих» (см. due_hh_reminders/
-    hh_reminder_text) — ровно одно напоминание на отклик, никогда не
-    спамит. Выключено по умолчанию, как и остальные auto_*-флаги.
-
-    Не больше HH_REMINDERS_PER_RUN попыток (открытых чатов) за заход, с
-    паузой после отправленных: 20 накопившихся подряд за минуту выглядят
-    для HH как бот, а неудачные чаты без счёта держали планировщик
-    часами (8.10: круг площадок стоял ~5 ч)."""
-    days = int(
-        (parameters.get("headhunter") or {}).get("reminder_follow_up_days", 7)
-    )
-    if not is_reminder_hour():
-        return
-    entries = applied_log.entries_by_source_and_status("headhunter", "applied")
-    tried = sent_count = 0
-    for entry in due_hh_reminders(entries, days):
-        if tried >= HH_REMINDERS_PER_RUN:
-            break
-        if not _hh_chat_allowed(entry):
-            continue
-        if sent_count:
-            wait_before_apply()
-        tried += 1
-        try:
-            sent = _hh_chat_send(
-                driver, applied_log, entry, hh_reminder_text(entry)
-            )
-        except Exception as e:
-            logger.warning(
-                f"Не удалось отправить напоминание в чат "
-                f"{entry['company']}: {e}"
-            )
-            continue
-        if sent:
-            sent_count += 1
-            applied_log.mark_reminder_sent("headhunter", entry["external_id"])
-            logger.info(
-                f"Напоминание отправлено: {entry['company']} — "
-                f"{entry['title']}"
-            )
-            notify_routine(
-                parameters,
-                f"🔔 Напоминание отправлено: {entry['company']} — "
-                f"{entry['title']}",
-                category="headhunter",
-            )
-
-
 # Досылка письма — только к откликам последних суток (форма не открылась,
 # вышло время, ИИ не ответил): к старым вакансиям письмо через дни не к
 # месту, а 8.10 досылка по ~140 старым откликам держала круг площадок
@@ -6421,192 +5327,6 @@ def _send_due_hh_reminders(
 # _MAX_LETTER_FOLLOWUPS_PER_CHECK.
 HH_LETTER_FOLLOWUP_HOURS = 24
 _MAX_LETTER_FOLLOWUPS_PER_CHECK = 5
-
-
-def _generate_letter_for_entry(
-    driver, entry: dict, parameters: dict, llm_api_key: str
-) -> str:
-    """Письмо для отклика, у которого его нет в журнале (генерация тогда
-    упала): открываем страницу вакансии, читаем описание и пишем письмо."""
-    link = entry.get("link") or f"https://hh.ru/vacancy/{entry['external_id']}"
-    driver.get(link)
-    time.sleep(4)
-    job = hh_html_vacancy_to_job(driver.page_source, entry["external_id"])
-    if not job.role:
-        job = Job(role=entry["title"], company=entry["company"])
-    job.link = link
-    return generate_cover_letter_for_job(
-        parameters["dataFolder"] / RESUME_PDF, job, llm_api_key
-    )
-
-
-def _send_missing_cover_letters(
-    driver,
-    applied_log: AppliedLog,
-    generate: Optional[Callable[[dict], str]] = None,
-) -> None:
-    """headhunter.chat_cover_letter_followup: отклики последних
-    HH_LETTER_FOLLOWUP_HOURS часов, ушедшие без сопроводительного письма
-    (форма его не приняла, и сразу после отклика письмо не удалось
-    приложить), досылаются кнопкой «Приложить письмо» или первым
-    сообщением в чат. Старые отклики не трогаем. Нет письма в журнале
-    (генерация упала) — пишем заново через generate. Отказ работодателя,
-    архив и закрытый чат — cover_letter_undeliverable: письмо больше не
-    пытаемся доставить."""
-    since = datetime.now().astimezone() - timedelta(
-        hours=HH_LETTER_FOLLOWUP_HOURS
-    )
-    tried = sent_count = 0
-    for entry in applied_log.entries_by_source_and_status(
-        "headhunter", "applied"
-    ):
-        if tried >= _MAX_LETTER_FOLLOWUPS_PER_CHECK:
-            break
-        if (
-            datetime.fromisoformat(entry["applied_at"]) < since
-            or entry.get("cover_letter_sent_via_chat")
-            or entry.get("cover_letter_in_form")  # уже ушло в форме отклика
-            or entry.get("cover_letter_undeliverable")
-            or not _hh_chat_allowed(entry)
-        ):
-            continue
-        if "отказ" in (entry.get("last_known_state") or "").casefold():
-            applied_log.update_fields(
-                "headhunter",
-                entry["external_id"],
-                cover_letter_undeliverable="работодатель отказал",
-            )
-            logger.info(
-                f"Письмо не доставить (отказ): {entry['company']} — "
-                f"{entry['title']}"
-            )
-            continue
-        letter = entry.get("cover_letter")
-        if not letter and generate is None:
-            continue
-        if sent_count:
-            # Как у напоминаний: письма в чаты подряд за минуту — бот.
-            wait_before_apply()
-        tried += 1
-        if not letter:
-            assert generate is not None  # пустое письмо без генератора — выше
-            try:
-                letter = generate(entry)
-            except Exception as e:
-                logger.warning(
-                    f"Не удалось написать письмо для {entry['company']}: {e}"
-                )
-                continue
-            if not letter:
-                continue
-            applied_log.update_fields(
-                "headhunter", entry["external_id"], cover_letter=letter
-            )
-        try:
-            sent = _hh_chat_send(driver, applied_log, entry, letter)
-        except Exception as e:
-            logger.warning(
-                f"Не удалось отправить письмо в чат {entry['company']}: {e}"
-            )
-            continue
-        if sent:
-            sent_count += 1
-            applied_log.mark_cover_letter_sent_via_chat(
-                "headhunter", entry["external_id"]
-            )
-            logger.info(
-                f"Письмо досослано: {entry['company']} — {entry['title']}"
-            )
-
-
-def _sync_headhunter_negotiation_states(
-    parameters: dict, driver, applied_log: AppliedLog, llm_api_key: str = ""
-) -> None:
-    """Пишет статус каждого отклика hh в applied_log (last_known_state)
-    и шлёт в Telegram только новые настоящие ответы — отказ,
-    приглашение и т.п., а не "просмотрен"."""
-    states = list_negotiation_states(driver)
-    entries = applied_log.entries_by_source_and_status("headhunter", "applied")
-    # Первая сверка подтягивает всю историю разом — вместо десятков
-    # уведомлений о давних ответах одна сводка в конце.
-    backfill = not any(e.get("last_known_state") for e in entries)
-    updated = 0
-    backfilled: Counter[str] = Counter()
-    for entry in entries:
-        state = states.get(entry["external_id"])
-        if not state:
-            continue
-        if not applied_log.update_reply_state(
-            "headhunter", entry["external_id"], state
-        ):
-            continue
-        updated += 1
-        stage = effective_stage({"last_known_state": state})
-        if stage is None:
-            continue
-        if backfill:
-            backfilled[state] += 1
-        else:
-            notify(
-                parameters,
-                f"hh: {entry['company']} — {entry['title']}: {state}\n"
-                f"{entry['link']}",
-                category="headhunter",
-            )
-            if stage == "interview":
-                prepare_interview(parameters, llm_api_key, entry)
-    if backfilled:
-        summary = ", ".join(f"{s} — {n}" for s, n in backfilled.items())
-        notify_routine(
-            parameters,
-            f"hh: подтянул статусы прошлых откликов ({summary}). "
-            "Дальше буду присылать только новые ответы.",
-            category="headhunter",
-        )
-    _alert_hh_responses_missing(parameters, entries, states, applied_log)
-    logger.info(
-        f"Статусы откликов hh: {len(states)} на площадке, "
-        f"обновлено {updated}."
-    )
-
-
-def _alert_hh_responses_missing(
-    parameters: dict, entries: list, states: dict, applied_log: AppliedLog
-) -> None:
-    """Сторож (6.11): ~60 «applied» на HH так и не дошли — бот кликал, HH
-    отклик не принимал, и это заметил только пользователь руками. Отклик
-    записан 3 ч – 3 дня назад, а в «Моих откликах» его нет — одно
-    уведомление со ссылками."""
-    now = datetime.now().astimezone()
-
-    def recent(entry: dict) -> bool:
-        try:
-            age = now - datetime.fromisoformat(entry["applied_at"])
-        except (KeyError, TypeError, ValueError):
-            return False
-        return timedelta(hours=3) < age < timedelta(days=3)
-
-    missing = [
-        e
-        for e in entries
-        if e["external_id"] not in states
-        and not e.get("last_known_state")
-        and not e.get("missing_on_hh_alerted")
-        and recent(e)
-    ]
-    if not missing:
-        return
-    links = "\n".join(f"{e['company']}: {e['link']}" for e in missing[:20])
-    notify(
-        parameters,
-        f"hh: ⚠️ {len(missing)} откликов записаны как отправленные, но их "
-        f"нет в «Моих откликах» на HH — проверьте:\n{links}",
-        category="headhunter",
-    )
-    for e in missing:
-        applied_log.update_fields(
-            "headhunter", e["external_id"], missing_on_hh_alerted=True
-        )
 
 
 def _format_telegram_status(parameters: dict, applied_log: AppliedLog) -> str:
@@ -6706,9 +5426,6 @@ def handle_bot_updates(
                         "show_alert": True,
                     },
                 )
-    _run_form_commands(
-        parameters, llm_api_key, parse_form_commands(updates, chat_id)
-    )
     _run_control_commands(
         parameters,
         parse_control_commands(updates, chat_id),
@@ -6797,107 +5514,6 @@ def _run_control_commands(
                 "возобновлена" if action == "resume" else "поставлена на паузу"
             )
             send_notification(bot_token, chat_id, f"{source}: {verb}.")
-
-
-def cleanup_headhunter_negotiations(parameters: dict) -> None:
-    """Отменяет зависшие отклики на hh.ru (аналог
-    hh-applicant-tool/operations/clear_negotiations.py) — деструктивно
-    (реальные отклики на аккаунте), поэтому вызывается ТОЛЬКО вручную
-    (пункт меню / --auto cleanup_hh_negotiations), никогда не входит в
-    ALL_SOURCES/SCHEDULER_SOURCES и не запускается автоматически из
-    основного цикла. Единственный gate — headhunter.auto_cleanup_negotiations
-    (по умолчанию false, как и остальные auto_*-флаги этого источника):
-    при false ничего не делает даже если запущено вручную; при true
-    реально кликает "Отменить отклик" для каждого найденного
-    отклика — под cleanup_older_than_days (по умолчанию 30) или в
-    статусе "отказ", если возраст не задан отдельно (см.
-    list_withdrawable_negotiations)."""
-    hh_preferences = parameters.get("headhunter") or {}
-    if not hh_preferences.get("auto_cleanup_negotiations"):
-        logger.info(
-            "headhunter.auto_cleanup_negotiations выключен — ничего не "
-            "отменяем (это опциональное обслуживающее действие, не "
-            "часть основного цикла)."
-        )
-        return
-
-    older_than_days = hh_preferences.get("cleanup_older_than_days", 30)
-    output_folder: Path = parameters["outputFileDirectory"]
-    profile_dir = output_folder / ".chrome_profile_headhunter"
-
-    if not _HEADHUNTER_BROWSER_SESSION_LOCK.acquire(blocking=False):
-        logger.info("Не запускаю очистку HH: профиль занят другой операцией")
-        return
-    try:
-        driver = init_browser(profile_dir)
-        withdrawn = 0
-        try:
-            entries = list_withdrawable_negotiations(driver, older_than_days)
-            logger.info(f"Найдено {len(entries)} отклик(ов) для отмены.")
-            for entry in entries:
-                ok = withdraw_negotiation(driver, entry)
-                logger.info(
-                    f"{'Отменён' if ok else 'Не удалось отменить'} отклик "
-                    f"{entry['vacancy_url']} (отказ={entry['is_discard']}, "
-                    f"дней без обновления={entry['days_old']})"
-                )
-                if ok:
-                    withdrawn += 1
-        finally:
-            driver.quit()
-
-        notify_routine(
-            parameters,
-            f"HeadHunter: отменено {withdrawn} зависших отклик(ов).",
-            category="headhunter",
-        )
-    finally:
-        _HEADHUNTER_BROWSER_SESSION_LOCK.release()
-
-
-def block_headhunter_employer(parameters: dict, company: str) -> bool:
-    """Блокирует работодателя на стороне hh.ru (серверный бан, жёстче
-    локального company_blacklist) — вызывается ТОЛЬКО вручную из
-    дашборда (POST /api/headhunter/block-employer), никогда
-    автоматически. Резолвит company в ссылку через уже существующий
-    AppliedLog.find_by_company; если ни одной подходящей записи нет —
-    возвращает False, не открывая браузер зря."""
-    output_folder: Path = parameters["outputFileDirectory"]
-    applied_log = AppliedLog(output_folder / "applied_log.json")
-    matches = [
-        e
-        for e in applied_log.find_by_company(company)
-        if e["source"] == "headhunter"
-    ]
-    if not matches:
-        logger.warning(
-            f"Не нашли отклик на HeadHunter для компании '{company}' — "
-            "нечего блокировать."
-        )
-        return False
-
-    profile_dir = output_folder / ".chrome_profile_headhunter"
-    if not _HEADHUNTER_BROWSER_SESSION_LOCK.acquire(blocking=False):
-        logger.info(
-            "Не блокирую работодателя на HH: профиль занят другой операцией"
-        )
-        return False
-    try:
-        driver = init_browser(profile_dir)
-        try:
-            ok = block_employer(driver, matches[0]["link"])
-        finally:
-            driver.quit()
-
-        if ok:
-            notify(
-                parameters,
-                f"HeadHunter: работодатель '{company}' заблокирован.",
-                category="headhunter",
-            )
-        return ok
-    finally:
-        _HEADHUNTER_BROWSER_SESSION_LOCK.release()
 
 
 def check_telegram_replies(parameters: dict, llm_api_key: str) -> None:
@@ -7846,7 +6462,6 @@ def _maybe_send_daily_digest(
 # т.к. Scheduler матчит по имени ключа словаря.
 SCHEDULER_SOURCES: dict[str, Callable[..., Any]] = {
     **dict(ALL_SOURCES),
-    "check_hh_replies": check_headhunter_replies,
     "check_telegram_replies": check_telegram_replies,
     "check_telegram_commands": check_telegram_commands,
     "check_email_replies": check_email_replies,
@@ -8018,12 +6633,6 @@ def handle_inquiries(
                 )
                 create_cover_letter(parameters, llm_api_key)
 
-            if "Search & Apply on HeadHunter" == selected_actions:
-                logger.info(
-                    "Searching HeadHunter and preparing applications..."
-                )
-                search_and_apply_headhunter(parameters, llm_api_key)
-
             if "Search & Apply on geekjob.ru" == selected_actions:
                 logger.info("Searching geekjob.ru...")
                 search_geekjob(parameters, llm_api_key)
@@ -8067,12 +6676,6 @@ def handle_inquiries(
                 else:
                     logger.warning("No sources selected.")
 
-            if "Check HeadHunter replies" == selected_actions:
-                check_headhunter_replies(parameters, llm_api_key)
-
-            if "Clean up stale HeadHunter negotiations" == selected_actions:
-                cleanup_headhunter_negotiations(parameters)
-
             if "Show sent applications" == selected_actions:
                 show_application_history(parameters)
 
@@ -8101,7 +6704,6 @@ def prompt_user_action() -> str:
                     "Generate Resume",
                     "Generate Resume Tailored for Job Description",
                     "Generate Tailored Cover Letter for Job Description",
-                    "Search & Apply on HeadHunter",
                     "Search & Apply on geekjob.ru",
                     "Search Telegram channels (manual reply)",
                     "Search & Apply on GetMatch",
@@ -8112,8 +6714,6 @@ def prompt_user_action() -> str:
                     "Search & Apply on Djinni",
                     "Search & Apply on Avito",
                     "Search selected sources",
-                    "Check HeadHunter replies",
-                    "Clean up stale HeadHunter negotiations",
                     "Show sent applications",
                     "Export application history (TXT/PDF)",
                 ],
@@ -8206,10 +6806,8 @@ def main(auto: Optional[str], daemon: bool):
     """Точка входа CrossJob-AI."""
     non_source_auto_values = {
         "all",
-        "check_hh_replies",
         "check_sj_replies",
         "check_telegram_replies",
-        "cleanup_hh_negotiations",
     }
     if auto is not None and not (
         auto in non_source_auto_values
@@ -8285,10 +6883,6 @@ def main(auto: Optional[str], daemon: bool):
                 f"{config['positions']}"
             )
 
-        if auto == "headhunter":
-            search_and_apply_headhunter(config, llm_api_key)
-            return
-
         if auto == "geekjob":
             search_geekjob(config, llm_api_key)
             return
@@ -8336,14 +6930,6 @@ def main(auto: Optional[str], daemon: bool):
                 if name.strip()
             ]
             run_selected_sources(names, config, llm_api_key)
-            return
-
-        if auto == "check_hh_replies":
-            check_headhunter_replies(config, llm_api_key)
-            return
-
-        if auto == "cleanup_hh_negotiations":
-            cleanup_headhunter_negotiations(config)
             return
 
         if auto == "check_telegram_replies":

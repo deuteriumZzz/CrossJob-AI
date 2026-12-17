@@ -25,9 +25,7 @@ _LEGAL_FORMS_RE = re.compile(
 )
 _NON_WORD_RE = re.compile(r"[\W_]+")
 # @username — но не "@acme" внутри адреса anna@acme.io.
-_TELEGRAM_RE = re.compile(
-    r"(?:t\.me/|(?<![\w.])@)([a-zA-Z][a-zA-Z0-9_]{4,31})\b"
-)
+_TELEGRAM_RE = re.compile(r"(?:t\.me/|(?<![\w.])@)([a-zA-Z][a-zA-Z0-9_]{4,31})\b")
 _TELEGRAM_LINK_RE = re.compile(r"t\.me/([a-zA-Z][a-zA-Z0-9_]{4,31})\b")
 _LINKEDIN_RE = re.compile(r"https?://(?:[\w-]+\.)?linkedin\.com/in/[\w%-]+/?")
 
@@ -90,9 +88,7 @@ def contacts_from_text(
     bare_mentions=False — только ссылки t.me (для веб-страниц, где "@"
     чаще CSS-правило или соцсеть, чем Telegram)."""
     skip = {e.lower() for e in exclude}
-    found: list[dict] = [
-        {"kind": "email", "value": e} for e in extract_emails(text)
-    ]
+    found: list[dict] = [{"kind": "email", "value": e} for e in extract_emails(text)]
     telegram_re = _TELEGRAM_RE if bare_mentions else _TELEGRAM_LINK_RE
     usernames = {u for u in telegram_re.findall(text) if u.lower() not in skip}
     found += [{"kind": "telegram", "value": u} for u in sorted(usernames)]
@@ -161,9 +157,7 @@ class ContactBook:
             if key not in data["companies"]:
                 # «Acme», «ACME LLC» и acme.io — одна компания: ищем по домену
                 # сайта/почты, иначе одной компании ушло бы два письма.
-                incoming = _card_domains(
-                    {"website": website, "contacts": contacts}
-                )
+                incoming = _card_domains({"website": website, "contacts": contacts})
                 key = next(
                     (
                         k
@@ -192,9 +186,7 @@ class ContactBook:
             if (
                 vacancy
                 and vacancy.get("link")
-                and all(
-                    v["link"] != vacancy["link"] for v in card["vacancies"]
-                )
+                and all(v["link"] != vacancy["link"] for v in card["vacancies"])
             ):
                 card["vacancies"].append({**vacancy, "found_at": now})
             known = {(c["kind"], c["value"].lower()) for c in card["contacts"]}

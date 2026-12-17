@@ -65,9 +65,7 @@ _INTERESTING_LINK_RE = re.compile(
     re.IGNORECASE,
 )
 _TAG_RE = re.compile(r"<[^>]+>")
-_CODE_BLOCK_RE = re.compile(
-    r"<(script|style)\b.*?</\1>", re.IGNORECASE | re.DOTALL
-)
+_CODE_BLOCK_RE = re.compile(r"<(script|style)\b.*?</\1>", re.IGNORECASE | re.DOTALL)
 
 
 def candidate_websites(card: dict) -> list[str]:
@@ -129,9 +127,7 @@ def collect_dossier(card: dict, hunter_key: str = "") -> dict:
             html = _CODE_BLOCK_RE.sub(" ", page.text)
             text = _TAG_RE.sub(" ", html)
             hrefs = " ".join(_HREF_RE.findall(html))
-            for contact in contacts_from_text(
-                f"{text} {hrefs}", bare_mentions=False
-            ):
+            for contact in contacts_from_text(f"{text} {hrefs}", bare_mentions=False):
                 contacts.append(
                     {
                         **contact,
@@ -168,8 +164,7 @@ def collect_dossier(card: dict, hunter_key: str = "") -> dict:
                 )
             elif status == 429:
                 hunter_error = (
-                    "Hunter: исчерпан бесплатный лимит запросов на "
-                    "этот месяц."
+                    "Hunter: исчерпан бесплатный лимит запросов на " "этот месяц."
                 )
             else:
                 hunter_error = f"Hunter временно недоступен (код {status})."

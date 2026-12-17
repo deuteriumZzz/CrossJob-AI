@@ -13,9 +13,7 @@ def _driver(html: str, heading_text: str = ""):
 
 def test_description_from_known_selector():
     job = Job(link="https://www.linkedin.com/jobs/view/1/")
-    driver = _driver(
-        '<div class="jobs-description__content">Python role</div>'
-    )
+    driver = _driver('<div class="jobs-description__content">Python role</div>')
     with patch.object(search.time, "sleep"):
         search.load_job_description(driver, job)
     assert job.description == "Python role"
@@ -59,9 +57,7 @@ def test_description_from_guest_page_without_opening_it_in_account():
 
 def test_falls_back_to_account_page_when_guest_fails():
     job = Job(link="https://www.linkedin.com/jobs/view/42/", external_id="42")
-    driver = _driver(
-        '<div class="jobs-description__content">Python role</div>'
-    )
+    driver = _driver('<div class="jobs-description__content">Python role</div>')
     with patch.object(
         search.httpx, "get", return_value=MagicMock(status_code=429)
     ), patch.object(search.time, "sleep"):

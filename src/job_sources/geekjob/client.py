@@ -140,8 +140,7 @@ class GeekjobClient:
                 boxes[0].send_keys(letter)
                 if not (boxes[0].get_attribute("value") or "").strip():
                     raise RuntimeError(
-                        "geekjob: письмо не вставилось в поле — отклик не "
-                        "отправлен"
+                        "geekjob: письмо не вставилось в поле — отклик не " "отправлен"
                     )
             buttons[0].click()
             time.sleep(1)

@@ -55,9 +55,7 @@ def _wait_for_vacancies_page(driver) -> None:
 
 
 def _close_modal(driver) -> None:
-    close_buttons = driver.find_elements(
-        By.XPATH, '//button[@aria-label="Закрыть"]'
-    )
+    close_buttons = driver.find_elements(By.XPATH, '//button[@aria-label="Закрыть"]')
     if close_buttons:
         close_buttons[0].click()
 
@@ -247,9 +245,7 @@ class GetMatchClient:
             # (+30% к шансам, по словам самого GetMatch). Исключение, а не
             # False, — вызывающий код тогда пропускает вакансию без записи
             # в журнал, и следующий прогон попробует её снова.
-            letter = (
-                html_letter_to_plain_text(cover_letter) if cover_letter else ""
-            )
+            letter = html_letter_to_plain_text(cover_letter) if cover_letter else ""
             if not letter_boxes or not letter:
                 _close_modal(driver)
                 raise RuntimeError(
@@ -261,8 +257,7 @@ class GetMatchClient:
             if not (letter_boxes[0].get_attribute("value") or "").strip():
                 _close_modal(driver)
                 raise RuntimeError(
-                    "GetMatch: письмо не вставилось в поле — отклик не "
-                    "отправлен"
+                    "GetMatch: письмо не вставилось в поле — отклик не " "отправлен"
                 )
 
             submit_buttons = driver.find_elements(

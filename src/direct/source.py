@@ -40,9 +40,7 @@ def matches_positions(job: Job, positions: list[str]) -> bool:
     title = job.role.casefold()
     for position in positions:
         words = [
-            w
-            for w in _WORD_RE.findall(position.casefold())
-            if w not in _GENERIC_WORDS
+            w for w in _WORD_RE.findall(position.casefold()) if w not in _GENERIC_WORDS
         ]
         if words and all(w in title for w in words):
             return True
@@ -90,6 +88,5 @@ class DirectSource:
         return [
             job
             for job in jobs
-            if matches_positions(job, positions)
-            and passes_blacklists(job, preferences)
+            if matches_positions(job, positions) and passes_blacklists(job, preferences)
         ]

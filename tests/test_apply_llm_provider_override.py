@@ -11,9 +11,7 @@ def _reset_provider_override():
 
 
 def test_apply_override_from_llm_block():
-    main.apply_llm_provider_override(
-        {"llm": {"provider": "openai", "model": "gpt-4o"}}
-    )
+    main.apply_llm_provider_override({"llm": {"provider": "openai", "model": "gpt-4o"}})
     llm = get_chat_llm("sk-test")
     assert llm.model_name == "gpt-4o"
 

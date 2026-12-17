@@ -91,11 +91,8 @@ def route_telegram_handles(
 
     added = [n for n in fresh if cache.get(n) == "channel"]
     if added:
-        set_source_list_field(
-            config_file, "telegram", "channels", existing + added
-        )
+        set_source_list_field(config_file, "telegram", "channels", existing + added)
         logger.info(
-            "Talanto: каналы добавлены в парсер: "
-            + ", ".join(f"@{n}" for n in added)
+            "Talanto: каналы добавлены в парсер: " + ", ".join(f"@{n}" for n in added)
         )
     return added

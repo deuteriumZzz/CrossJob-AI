@@ -96,9 +96,7 @@ def init_linkedin_browser(profile_dir: Path) -> uc.Chrome:
         # поэтому на русском UI кнопок "нет" и вакансия уходит в скип
         # (no_button/stuck/exceeded_steps — по-разному от запуска к запуску).
         options.add_argument("--lang=en-US")
-        options.add_experimental_option(
-            "prefs", {"intl.accept_languages": "en-US,en"}
-        )
+        options.add_experimental_option("prefs", {"intl.accept_languages": "en-US,en"})
         # ponytail: 2026-11-04 каждый ход LinkedIn висел 17+10 мин и падал с
         # "Timed out receiving message from renderer: 300" — у uc.Chrome
         # таймаут загрузки по умолчанию 300 с, а LinkedIn никогда не

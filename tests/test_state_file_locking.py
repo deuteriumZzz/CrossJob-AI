@@ -26,9 +26,7 @@ def _run_concurrently(target, count: int = THREAD_COUNT) -> None:
         barrier.wait(timeout=5)
         target(i)
 
-    threads = [
-        threading.Thread(target=_wrapped, args=(i,)) for i in range(count)
-    ]
+    threads = [threading.Thread(target=_wrapped, args=(i,)) for i in range(count)]
     for t in threads:
         t.start()
     for t in threads:
@@ -71,9 +69,7 @@ def test_scheduler_state_record_run_result_survives_concurrent_writers():
 
         state = load_state(output_folder)
         assert len(state) == THREAD_COUNT
-        assert set(state.keys()) == {
-            f"source-{i}" for i in range(THREAD_COUNT)
-        }
+        assert set(state.keys()) == {f"source-{i}" for i in range(THREAD_COUNT)}
 
 
 def test_block_detection_mark_blocked_survives_concurrent_writers():

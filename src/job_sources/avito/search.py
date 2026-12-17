@@ -21,8 +21,7 @@ SEARCH_URL = "https://www.avito.ru/all/vakansii"
 # несовместимый f=). Поэтому опыт работы/занятость ниже применяются
 # кликами по живой странице (как dismiss_vpn_notice), а не URL.
 REMOTE_SEARCH_URL = (
-    "https://www.avito.ru/all/vakansii/format_raboty/"
-    "udalenno-ASgBAgICAUSejBW~lZED"
+    "https://www.avito.ru/all/vakansii/format_raboty/" "udalenno-ASgBAgICAUSejBW~lZED"
 )
 REMOTE_FILTER_PARAM = "f=ASgBAgICAkSUzQ_S6vQCnowVvpWRAw"
 PAGE_LOAD_WAIT_SECONDS = 4
@@ -86,9 +85,7 @@ def _apply_work_format(driver, work_format: str) -> bool:
     if not marker:
         return False
     for _ in range(2):
-        radios = driver.find_elements(
-            By.CSS_SELECTOR, f'[data-marker="{marker}"]'
-        )
+        radios = driver.find_elements(By.CSS_SELECTOR, f'[data-marker="{marker}"]')
         submit = driver.find_elements(By.CSS_SELECTOR, SUBMIT_MARKER)
         if not radios or not submit:
             return False
@@ -106,9 +103,7 @@ def _apply_work_format(driver, work_format: str) -> bool:
     return False
 
 
-def _apply_click_filters(
-    driver, experience_level: str, employment_type: str
-) -> bool:
+def _apply_click_filters(driver, experience_level: str, employment_type: str) -> bool:
     """Опыт работы/занятость — не URL (см. модульный докстринг), а
     реальные клики по живой странице поиска. Возвращает True, если
     что-то реально применили (значит нужен повторный парсинг страницы
@@ -116,9 +111,7 @@ def _apply_click_filters(
     applied = False
     value_id = EXPERIENCE_LEVEL_VALUES.get(experience_level)
     if value_id:
-        combos = driver.find_elements(
-            By.CSS_SELECTOR, EXPERIENCE_COMBOBOX_MARKER
-        )
+        combos = driver.find_elements(By.CSS_SELECTOR, EXPERIENCE_COMBOBOX_MARKER)
         if combos:
             combos[0].click()
             time.sleep(FILTER_CLICK_WAIT_SECONDS)
@@ -132,9 +125,7 @@ def _apply_click_filters(
                 applied = True
     marker = EMPLOYMENT_TYPE_CHECKBOX_MARKERS.get(employment_type)
     if marker:
-        elements = driver.find_elements(
-            By.CSS_SELECTOR, f'[data-marker="{marker}"]'
-        )
+        elements = driver.find_elements(By.CSS_SELECTOR, f'[data-marker="{marker}"]')
         if elements:
             elements[0].click()
             applied = True

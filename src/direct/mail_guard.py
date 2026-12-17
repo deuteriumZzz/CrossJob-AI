@@ -42,14 +42,10 @@ def _events(output_folder: Path) -> tuple[list[datetime], list[datetime]]:
         for item in campaign.get("items", {}).values():
             sent.append(item.get("sent_at") or "")
             bounced.append(item.get("bounced_at") or "")
-    for entry in _load(output_folder / "applied_log.json").get(
-        "applications", []
-    ):
+    for entry in _load(output_folder / "applied_log.json").get("applications", []):
         sent.append(entry.get("outreach_sent_at") or "")
     for card in (
-        _load(output_folder / "contact_book.json")
-        .get("companies", {})
-        .values()
+        _load(output_folder / "contact_book.json").get("companies", {}).values()
     ):
         for contact in card.get("contacts", []):
             sent.append(contact.get("sent_at") or "")
@@ -68,8 +64,7 @@ def settings(parameters: dict) -> dict:
         "warmup": direct.get("warmup", True) is not False,
         "send_from": int(direct.get("send_from", 9)),
         "send_to": int(direct.get("send_to", 19)),
-        "send_hours_enabled": direct.get("send_hours_enabled", True)
-        is not False,
+        "send_hours_enabled": direct.get("send_hours_enabled", True) is not False,
         "weekdays_only": direct.get("weekdays_only", True) is not False,
         # Возвратов за сутки до стопа — настраивается (Защита почты), но не
         # выключается: волна возвратов уводит в спам письма и живым HR.
@@ -97,9 +92,7 @@ def next_window(moment: datetime, s: dict) -> datetime:
         while s["weekdays_only"] and day.weekday() >= 5:
             day += timedelta(days=1)
         return day
-    day = moment.replace(
-        hour=s["send_from"], minute=0, second=0, microsecond=0
-    )
+    day = moment.replace(hour=s["send_from"], minute=0, second=0, microsecond=0)
     if moment.hour >= s["send_from"]:
         day += timedelta(days=1)
     while s["weekdays_only"] and day.weekday() >= 5:
@@ -107,9 +100,7 @@ def next_window(moment: datetime, s: dict) -> datetime:
     return day
 
 
-def plan(
-    parameters: dict, output_folder: Path, now: datetime | None = None
-) -> dict:
+def plan(parameters: dict, output_folder: Path, now: datetime | None = None) -> dict:
     """Сколько писем можно сегодня и можно ли прямо сейчас."""
     now = now or datetime.now().astimezone()
     s = settings(parameters)

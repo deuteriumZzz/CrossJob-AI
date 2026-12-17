@@ -64,11 +64,9 @@ def test_run_easy_apply_recognizes_closed_posting():
     driver = MagicMock()
     driver.find_elements.return_value = [MagicMock()]  # "No longer accepting"
 
-    with patch(
-        "src.job_sources.linkedin.easy_apply._click", return_value=False
-    ), patch("src.job_sources.linkedin.easy_apply.time.sleep"), patch(
-        "src.job_sources.linkedin.easy_apply.logger"
-    ) as fake_logger:
+    with patch("src.job_sources.linkedin.easy_apply._click", return_value=False), patch(
+        "src.job_sources.linkedin.easy_apply.time.sleep"
+    ), patch("src.job_sources.linkedin.easy_apply.logger") as fake_logger:
         submitted, reason = run_easy_apply(
             driver,
             job,

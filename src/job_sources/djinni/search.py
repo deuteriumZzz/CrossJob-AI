@@ -36,9 +36,7 @@ USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/126 Safari/537.36"
 )
-_LD_RE = re.compile(
-    r'<script type="application/ld\+json">(.*?)</script>', re.S
-)
+_LD_RE = re.compile(r'<script type="application/ld\+json">(.*?)</script>', re.S)
 
 # Слово в должности → категория Djinni. ponytail: подтверждена вживую
 # только «Python»; остальные — по названиям категорий сайта. Неизвестная
@@ -82,9 +80,7 @@ def search_params(
     if category:
         params["primary_keyword"] = category
     else:
-        latin = " ".join(
-            w for w in words if re.fullmatch(r"[A-Za-z0-9+#.-]+", w)
-        )
+        latin = " ".join(w for w in words if re.fullmatch(r"[A-Za-z0-9+#.-]+", w))
         if latin:
             params.update(all_keywords=latin, search_type="full-text")
     employment = djinni_employment(preferences or {})
@@ -106,9 +102,7 @@ def _countries(item: dict) -> list[str]:
     for r in raw if isinstance(raw, list) else [raw]:
         address = r.get("address", "") if isinstance(r, dict) else r
         code = (
-            address.get("addressCountry", "")
-            if isinstance(address, dict)
-            else address
+            address.get("addressCountry", "") if isinstance(address, dict) else address
         )
         if isinstance(code, str) and code:
             result.append(code)
@@ -171,9 +165,7 @@ def parse_jobs(
             remote = item.get("jobLocationType") == "TELECOMMUTE"
             org = item.get("hiringOrganization") or ""
             # Компания бывает объектом Organization, а бывает просто строкой.
-            company = (
-                org.get("name", "") if isinstance(org, dict) else str(org)
-            )
+            company = org.get("name", "") if isinstance(org, dict) else str(org)
             jobs.append(
                 Job(
                     role=unescape(item.get("title", "")),
@@ -192,9 +184,7 @@ def parse_jobs(
     return jobs
 
 
-def search(
-    preferences: dict, client: Optional[httpx.Client] = None
-) -> list[Job]:
+def search(preferences: dict, client: Optional[httpx.Client] = None) -> list[Job]:
     """Все должности из «Что ищу» (или свои у Djinni), по
     PAGES_PER_POSITION страниц, без повторов и с чёрными списками."""
     own = client is None
@@ -229,9 +219,7 @@ def search(
                 # слово «captcha» само по себе не блокировка. Блок — это
                 # 403/429
                 # или страница без единой вакансии.
-                if response.status_code in (403, 429) or (
-                    not page_jobs and page == 1
-                ):
+                if response.status_code in (403, 429) or (not page_jobs and page == 1):
                     raise_if_blocked(response)
                 for job in found:
                     if job.external_id not in seen and passes_blacklists(

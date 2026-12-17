@@ -88,11 +88,7 @@ def default_keywords(positions: list[str]) -> list[str]:
     words: list[str] = []
     for position in positions:
         for word in re.findall(r"[\w+#.]+", position.casefold()):
-            if (
-                word not in _GENERIC_WORDS
-                and len(word) > 2
-                and word not in words
-            ):
+            if word not in _GENERIC_WORDS and len(word) > 2 and word not in words:
                 words.append(word)
     return words
 
@@ -137,18 +133,14 @@ CANDIDATE_SELF_POST_MARKERS = (
 )
 
 
-def match_keywords(
-    text: str, keywords: list[str], stop_words: list[str]
-) -> list[str]:
+def match_keywords(text: str, keywords: list[str], stop_words: list[str]) -> list[str]:
     """Совпавшие ключевые слова (по вхождению, без учёта регистра) или
     пустой список, если совпадений нет или есть стоп-слово (свои из
     watch_stop_words + встроенные CANDIDATE_SELF_POST_MARKERS —
     последние нельзя выключить, см. их докстринг)."""
     lowered = text.casefold()
     all_stop_words = (*stop_words, *CANDIDATE_SELF_POST_MARKERS)
-    if any(
-        stop.casefold() in lowered for stop in all_stop_words if stop.strip()
-    ):
+    if any(stop.casefold() in lowered for stop in all_stop_words if stop.strip()):
         return []
     return [k for k in keywords if k.strip() and k.casefold() in lowered]
 
@@ -225,9 +217,7 @@ def _llm_check_post(
     target_roles: Optional[Sequence[str]] = None,
     role_bonus: str = "",
     allowed_formats: Optional[Sequence[str]] = None,
-) -> Optional[
-    tuple[bool, bool, bool, str] | tuple[bool, bool, str] | tuple[bool, str]
-]:
+) -> Optional[tuple[bool, bool, bool, str] | tuple[bool, bool, str] | tuple[bool, str]]:
     """Короткий LLM-классификатор поверх стоп-слов (telegram.
     llm_vacancy_filter) — вызывается только для
     постов, уже прошедших match_keywords, не на весь поток каналов.
@@ -242,22 +232,17 @@ def _llm_check_post(
     разом, а лимит провайдера обычно сбрасывается за минуты — ждём и
     пробуем снова (см. RATE_LIMIT_RETRY_DELAYS_SECONDS)."""
     if not llm_api_key:
-        logger.warning(
-            "Telegram-парсер: ИИ-проверка включена, но ключ не настроен"
-        )
+        logger.warning("Telegram-парсер: ИИ-проверка включена, но ключ не настроен")
         return None
     from src.job_sources.llm_provider import get_chat_llm
 
-    legacy_call = (
-        target_roles is None and not role_bonus and allowed_formats is None
-    )
+    legacy_call = target_roles is None and not role_bonus and allowed_formats is None
     if legacy_call:
         prompt = _LEGACY_VACANCY_CLASSIFIER_PROMPT.format(text=text[:600])
     else:
         roles = target_roles or ()
         allowed = [
-            "office" if item == "onsite" else item
-            for item in (allowed_formats or ())
+            "office" if item == "onsite" else item for item in (allowed_formats or ())
         ]
         prompt = _VACANCY_CLASSIFIER_PROMPT.format(
             roles=", ".join(role.strip() for role in roles if role.strip())
@@ -273,17 +258,11 @@ def _llm_check_post(
             answer = llm.invoke(prompt)
             # «**VACANCY:** ДА» — разметка ломала разбор ниже.
             content = (
-                str(getattr(answer, "content", answer))
-                .casefold()
-                .replace("*", "")
+                str(getattr(answer, "content", answer)).casefold().replace("*", "")
             )
             if legacy_call:
-                is_vacancy = (
-                    not content.replace("*", "").strip().startswith("нет")
-                )
-                return is_vacancy, (
-                    _apply_email(text, emails) if is_vacancy else ""
-                )
+                is_vacancy = not content.replace("*", "").strip().startswith("нет")
+                return is_vacancy, (_apply_email(text, emails) if is_vacancy else "")
             vacancy = re.search(r"\bvacancy\s*:\s*(да|нет)\b", content)
             role = re.search(r"\brole\s*:\s*(да|нет)\b", content)
             work_format = re.search(
@@ -313,9 +292,7 @@ def _llm_check_post(
             )
             return is_vacancy, role_matches, formats_match, apply_email
         except Exception as e:
-            is_rate_limit = any(
-                m in str(e).lower() for m in RATE_LIMIT_MARKERS
-            )
+            is_rate_limit = any(m in str(e).lower() for m in RATE_LIMIT_MARKERS)
             if not is_rate_limit or attempt == attempts - 1:
                 logger.warning(
                     f"Telegram-парсер: LLM-классификатор недоступен "
@@ -411,9 +388,7 @@ class TelegramWatcher(threading.Thread):
                 try:
                     self.loop.run_until_complete(self._serve())
                 except Exception as e:
-                    logger.warning(
-                        f"Telegram-шлюз: обрыв ({e}), переподключаюсь…"
-                    )
+                    logger.warning(f"Telegram-шлюз: обрыв ({e}), переподключаюсь…")
                 self.connected = False
                 if self._stopping.wait(RECONNECT_DELAY_SECONDS):
                     break
@@ -474,21 +449,15 @@ class TelegramWatcher(threading.Thread):
         token = self.bot[0]
         while not self._stopping.is_set():
             try:
-                updates = poll_bot_updates(
-                    token, self.output_folder, timeout=25
-                )
+                updates = poll_bot_updates(token, self.output_folder, timeout=25)
                 if updates:
                     from main import handle_bot_updates
 
-                    handle_bot_updates(
-                        self.parameters, self.llm_api_key, updates
-                    )
+                    handle_bot_updates(self.parameters, self.llm_api_key, updates)
                 self._flush_pending_sends()
                 self._deliver_night_posts()
             except Exception as e:
-                logger.warning(
-                    f"Telegram-бот: не удалось прочитать обновления: {e}"
-                )
+                logger.warning(f"Telegram-бот: не удалось прочитать обновления: {e}")
                 self._stopping.wait(5)
 
     def _flush_pending_sends(self) -> None:
@@ -498,13 +467,9 @@ class TelegramWatcher(threading.Thread):
         start, end = tg_prefs.get("active_hours_start"), tg_prefs.get(
             "active_hours_end"
         )
-        active_hours = (
-            (start, end) if start is not None and end is not None else None
-        )
+        active_hours = (start, end) if start is not None and end is not None else None
         flush_pending_telegram_sends(
-            lambda contact, text: self.call(
-                lambda c: c.send_message(contact, text)
-            ),
+            lambda contact, text: self.call(lambda c: c.send_message(contact, text)),
             self.output_folder,
             active_hours,
             send_file_fn=lambda contact, path: self.call(
@@ -593,17 +558,14 @@ class TelegramWatcher(threading.Thread):
         backfilled = _load_backfilled_channels(self.output_folder)
         chats = []
         self._channel_names_by_chat_id = {}
-        reconcile_deleted = (
-            time.monotonic() - self._last_deleted_reconcile_at > 300
-        )
+        reconcile_deleted = time.monotonic() - self._last_deleted_reconcile_at > 300
         for channel in self.channels:
             try:
                 entity = await self.client.get_entity(channel)
                 if getattr(entity, "left", False):
                     await self.client(JoinChannelRequest(entity))
                     logger.info(
-                        f"Telegram-шлюз: вступил в @{channel}, чтобы "
-                        "получать посты"
+                        f"Telegram-шлюз: вступил в @{channel}, чтобы " "получать посты"
                     )
                 chats.append(entity)
                 try:
@@ -626,22 +588,16 @@ class TelegramWatcher(threading.Thread):
                     and channel not in self._backfills_in_progress
                 ):
                     self._backfills_in_progress.add(channel)
-                    asyncio.ensure_future(
-                        self._backfill_channel(entity, channel)
-                    )
+                    asyncio.ensure_future(self._backfill_channel(entity, channel))
                 elif (
                     channel in backfilled
                     and channel not in self._polls_in_progress
                     and channel not in self._unreadable_channels
                 ):
                     self._polls_in_progress.add(channel)
-                    asyncio.ensure_future(
-                        self._poll_missed_posts(entity, channel)
-                    )
+                    asyncio.ensure_future(self._poll_missed_posts(entity, channel))
             except Exception as e:
-                logger.warning(
-                    f"Telegram-шлюз: канал @{channel} недоступен: {e}"
-                )
+                logger.warning(f"Telegram-шлюз: канал @{channel} недоступен: {e}")
         self.client.remove_event_handler(self._on_channel_post)
         self.client.add_event_handler(
             self._on_channel_post, events.NewMessage(chats=chats)
@@ -654,9 +610,7 @@ class TelegramWatcher(threading.Thread):
         )
 
     async def _backfill_channel(self, entity, channel: str) -> None:
-        days = (self.parameters.get("telegram") or {}).get(
-            "channel_backfill_days", 14
-        )
+        days = (self.parameters.get("telegram") or {}).get("channel_backfill_days", 14)
         try:
             if not days:
                 return
@@ -698,9 +652,7 @@ class TelegramWatcher(threading.Thread):
                 # просто запоминаем, откуда считать дальше.
                 latest = await self.client.get_messages(entity, limit=1)
                 if latest:
-                    _remember_last_post_id(
-                        self.output_folder, channel, latest[0].id
-                    )
+                    _remember_last_post_id(self.output_folder, channel, latest[0].id)
                 return
             missed = [
                 m
@@ -716,9 +668,7 @@ class TelegramWatcher(threading.Thread):
                     "пропущенных постов"
                 )
         except Exception as e:
-            logger.warning(
-                f"Telegram-шлюз: не удалось дочитать @{channel}: {e}"
-            )
+            logger.warning(f"Telegram-шлюз: не удалось дочитать @{channel}: {e}")
         finally:
             self._polls_in_progress.discard(channel)
 
@@ -743,9 +693,7 @@ class TelegramWatcher(threading.Thread):
                 continue
             telegram = prefs.get("telegram") or {}
             if "llm_vacancy_filter" in telegram:
-                self.update_llm_vacancy_filter(
-                    bool(telegram["llm_vacancy_filter"])
-                )
+                self.update_llm_vacancy_filter(bool(telegram["llm_vacancy_filter"]))
             self.parameters = {
                 **self.parameters,
                 "positions": list(prefs.get("positions") or []),
@@ -823,9 +771,7 @@ class TelegramWatcher(threading.Thread):
                 if post.get("status") == "source_deleted":
                     continue
                 try:
-                    message_id = int(
-                        post["link"].rstrip("/").rsplit("/", 1)[-1]
-                    )
+                    message_id = int(post["link"].rstrip("/").rsplit("/", 1)[-1])
                 except (KeyError, ValueError):
                     continue
                 by_message_id[message_id] = post_id
@@ -833,9 +779,7 @@ class TelegramWatcher(threading.Thread):
             for start in range(0, len(ids), 100):
                 batch = ids[start : start + 100]
                 try:
-                    messages = await self.client.get_messages(
-                        entity, ids=batch
-                    )
+                    messages = await self.client.get_messages(entity, ids=batch)
                 except Exception as exc:
                     self._unreadable_channels.add(channel)
                     logger.warning(
@@ -850,9 +794,7 @@ class TelegramWatcher(threading.Thread):
                     post_id = by_message_id[message_id]
                     post = get_watch_post(self.output_folder, post_id) or {}
                     if post.get("send_id"):
-                        cancel_telegram_send(
-                            self.output_folder, post["send_id"]
-                        )
+                        cancel_telegram_send(self.output_folder, post["send_id"])
                     update_watch_post(
                         self.output_folder,
                         post_id,
@@ -946,9 +888,7 @@ class TelegramWatcher(threading.Thread):
                     )
         self.matched_count += 1
 
-        telegram_contacts = [
-            c for c in recipient_options if c["kind"] == "telegram"
-        ]
+        telegram_contacts = [c for c in recipient_options if c["kind"] == "telegram"]
         if (
             tg_prefs.get("auto_message")
             and not unverified
@@ -992,8 +932,7 @@ class TelegramWatcher(threading.Thread):
                 delivered = {
                     **post,
                     "contacts": [
-                        {"kind": c["kind"], "value": c["value"]}
-                        for c in contacts
+                        {"kind": c["kind"], "value": c["value"]} for c in contacts
                     ],
                     "unverified": False,
                 }
@@ -1013,9 +952,9 @@ class TelegramWatcher(threading.Thread):
                     resume_path,
                     post=delivered,
                 )
-                send_after = pending_telegram_sends(self.output_folder)[
-                    entry_id
-                ]["send_after"]
+                send_after = pending_telegram_sends(self.output_folder)[entry_id][
+                    "send_after"
+                ]
                 save_watch_post(
                     self.output_folder,
                     {
@@ -1026,16 +965,12 @@ class TelegramWatcher(threading.Thread):
                         "send_after": send_after,
                     },
                 )
-                logger.info(
-                    f"Telegram auto_message: в очередь для @{contact_value}"
-                )
+                logger.info(f"Telegram auto_message: в очередь для @{contact_value}")
                 return
 
         delivered = {
             **post,
-            "contacts": [
-                {"kind": c["kind"], "value": c["value"]} for c in contacts
-            ],
+            "contacts": [{"kind": c["kind"], "value": c["value"]} for c in contacts],
             "unverified": unverified,
         }
         # Всегда — для «Общения» в приложении, даже без бота: там пост ждёт
@@ -1055,9 +990,7 @@ class TelegramWatcher(threading.Thread):
             )
             return
         try:
-            forwarded = await self.client.forward_messages(
-                self.forward_to, message
-            )
+            forwarded = await self.client.forward_messages(self.forward_to, message)
             header = [
                 f"🎯 {', '.join(matched)} · @{channel}"
                 + (_UNVERIFIED_MARK if unverified else "")
@@ -1066,11 +999,7 @@ class TelegramWatcher(threading.Thread):
                 header.append(
                     "Контакты: "
                     + ", ".join(
-                        (
-                            f"@{c['value']}"
-                            if c["kind"] == "telegram"
-                            else c["value"]
-                        )
+                        (f"@{c['value']}" if c["kind"] == "telegram" else c["value"])
                         for c in contacts
                     )
                 )
@@ -1094,11 +1023,7 @@ class TelegramWatcher(threading.Thread):
             )
             or "не найдены — откройте пост"
         )
-        body = (
-            post["text"]
-            if len(post["text"]) <= 3000
-            else post["text"][:3000] + "…"
-        )
+        body = post["text"] if len(post["text"]) <= 3000 else post["text"][:3000] + "…"
         russian = _looks_russian(post.get("text") or post.get("title", ""))
         routed_resume = resolve_resume(self.parameters, "telegram", russian)
         thread_id = get_or_create_topic(self.parameters, "Telegram-каналы")
@@ -1209,8 +1134,7 @@ class TelegramWatcher(threading.Thread):
 
         tg_prefs = self.parameters.get("telegram") or {}
         template = (
-            tg_prefs.get("intro_message_template")
-            or TELEGRAM_INTRO_TEMPLATE_DEFAULT
+            tg_prefs.get("intro_message_template") or TELEGRAM_INTRO_TEMPLATE_DEFAULT
         )
         fallback = template.format(role=title, link=link)
         if not self.llm_api_key:
@@ -1232,8 +1156,7 @@ class TelegramWatcher(threading.Thread):
             return message["text"] or fallback, str(resume_pdf)
         except Exception as e:
             logger.warning(
-                f"Telegram auto_message: LLM недоступна, "
-                f"шаблон как есть: {e}"
+                f"Telegram auto_message: LLM недоступна, " f"шаблон как есть: {e}"
             )
             return fallback, ""
 
@@ -1273,18 +1196,14 @@ def start_telegram_watcher(
         return None
     try:
         secrets = (
-            yaml.safe_load(
-                Path(parameters["secretsFile"]).read_text(encoding="utf-8")
-            )
+            yaml.safe_load(Path(parameters["secretsFile"]).read_text(encoding="utf-8"))
             or {}
         )
     except OSError:
         return None
     tg = secrets.get("telegram") or {}
     if not tg.get("api_id") or not tg.get("api_hash"):
-        logger.warning(
-            "Telegram-шлюз: нет telegram.api_id/api_hash в secrets.yaml."
-        )
+        logger.warning("Telegram-шлюз: нет telegram.api_id/api_hash в secrets.yaml.")
         return None
     keywords = telegram.get("watch_keywords") or default_keywords(
         telegram.get("positions") or parameters.get("positions") or []
@@ -1325,9 +1244,7 @@ def _load_last_post_ids(output_folder: Path) -> dict[str, int]:
     return _load_json_file(output_folder / LAST_POST_IDS_FILE, {})
 
 
-def _remember_last_post_id(
-    output_folder: Path, channel: str, message_id: int
-) -> None:
+def _remember_last_post_id(output_folder: Path, channel: str, message_id: int) -> None:
     import json
 
     with _BACKFILLED_CHANNELS_LOCK:
@@ -1346,9 +1263,7 @@ def _load_backfilled_channels(output_folder: Path) -> set[str]:
     try:
         return set(
             json.loads(
-                (output_folder / BACKFILLED_CHANNELS_FILE).read_text(
-                    encoding="utf-8"
-                )
+                (output_folder / BACKFILLED_CHANNELS_FILE).read_text(encoding="utf-8")
             )
         )
     except (OSError, ValueError):
@@ -1395,9 +1310,7 @@ def queue_telegram_send(
     send_after = send_at or datetime.now().astimezone() + timedelta(
         seconds=random.uniform(delay_min_seconds, delay_max_seconds)
     )
-    seed = f"{contact}:{job_link}" + (
-        f":{send_after.isoformat()}" if send_at else ""
-    )
+    seed = f"{contact}:{job_link}" + (f":{send_after.isoformat()}" if send_at else "")
     entry_id = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:10]
     entry: dict[str, Any] = {
         "contact": contact,
@@ -1442,9 +1355,7 @@ def cancel_telegram_send(output_folder: Path, entry_id: str) -> Optional[dict]:
         data = pending_telegram_sends(output_folder)
         entry = data.pop(entry_id, None)
         if entry is not None:
-            path.write_text(
-                json.dumps(data, ensure_ascii=False), encoding="utf-8"
-            )
+            path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     return entry
 
 
@@ -1482,9 +1393,7 @@ def flush_pending_telegram_sends(
 
     path = output_folder / PENDING_SENDS_FILE
     now = datetime.now().astimezone()
-    if active_hours is not None and not (
-        active_hours[0] <= now.hour < active_hours[1]
-    ):
+    if active_hours is not None and not (active_hours[0] <= now.hour < active_hours[1]):
         return  # вне рабочих часов — вся очередь ждёт следующего тика
     # Забираем подошедшие под замком и сразу убираем из файла, отправляем
     # уже без него: две очереди (шлюз и проверка ответов, окно и бот в
@@ -1509,16 +1418,10 @@ def flush_pending_telegram_sends(
                 due_entries[entry_id] = entry
         if not due_entries:
             return
-        path.write_text(
-            json.dumps(remaining, ensure_ascii=False), encoding="utf-8"
-        )
-    conversations = TelegramConversations(
-        output_folder / "telegram_conversations.json"
-    )
+        path.write_text(json.dumps(remaining, ensure_ascii=False), encoding="utf-8")
+    conversations = TelegramConversations(output_folder / "telegram_conversations.json")
     for entry_id, entry in due_entries.items():
-        post_id = hashlib.sha1(entry["job_link"].encode("utf-8")).hexdigest()[
-            :10
-        ]
+        post_id = hashlib.sha1(entry["job_link"].encode("utf-8")).hexdigest()[:10]
         if not entry.get("scheduled") and conversations.already_contacted(
             entry["contact"]
         ):
@@ -1569,9 +1472,7 @@ def flush_pending_telegram_sends(
                         f"@{entry['contact']}: {e}"
                     )
         except Exception as e:
-            update_watch_post(
-                output_folder, post_id, status="send_unknown", send_id=""
-            )
+            update_watch_post(output_folder, post_id, status="send_unknown", send_id="")
             logger.warning(
                 f"Не удалось отправить отложенное сообщение "
                 f"@{entry['contact']}: {e}"
@@ -1596,14 +1497,11 @@ def remember_telegram_post_contact(
         if str(c.get("value") or "").strip()
         and c.get("kind") in {"telegram", "email", "linkedin"}
     ]
-    dismissed = TelegramConversations(
-        output_folder / "telegram_conversations.json"
-    )
+    dismissed = TelegramConversations(output_folder / "telegram_conversations.json")
     contacts = [
         contact
         for contact in contacts
-        if contact["kind"] != "telegram"
-        or not dismissed.is_dismissed(contact["value"])
+        if contact["kind"] != "telegram" or not dismissed.is_dismissed(contact["value"])
     ]
     if not contacts:
         return
@@ -1636,9 +1534,7 @@ def contact_notes(output_folder: Path, contacts: list[dict]) -> dict[str, str]:
     одному HR дважды незаметно для вас. Ключ — value в нижнем регистре."""
     from src.direct.campaign import CampaignStore
 
-    conversations = TelegramConversations(
-        output_folder / "telegram_conversations.json"
-    )
+    conversations = TelegramConversations(output_folder / "telegram_conversations.json")
     emailed = {
         c["value"].lower(): c["sent_at"]
         for card in ContactBook(output_folder).all().values()
@@ -1676,9 +1572,7 @@ def contact_notes(output_folder: Path, contacts: list[dict]) -> dict[str, str]:
 # --- Кнопки под вакансией: посты, резюме и письма для Telegram ----------
 
 WATCH_POSTS_FILE = ".watch_posts.json"
-TELEGRAM_FOLDER = (
-    "telegram"  # data_folder/telegram — резюме и письма для Telegram
-)
+TELEGRAM_FOLDER = "telegram"  # data_folder/telegram — резюме и письма для Telegram
 
 
 def save_watch_post(output_folder: Path, post: dict) -> str:
@@ -1734,9 +1628,7 @@ def save_watch_post(output_folder: Path, post: dict) -> str:
             if key not in seen_contacts
         )
         saved = {
-            "found_at": datetime.now()
-            .astimezone()
-            .isoformat(timespec="seconds"),
+            "found_at": datetime.now().astimezone().isoformat(timespec="seconds"),
             **previous,
             **post,
             "contacts": merged_contacts,
@@ -1770,9 +1662,7 @@ def list_watch_posts(output_folder: Path) -> dict[str, dict]:
         return {}
 
 
-def update_watch_post(
-    output_folder: Path, post_id: str, **fields
-) -> Optional[dict]:
+def update_watch_post(output_folder: Path, post_id: str, **fields) -> Optional[dict]:
     """Статус поста для чата в приложении: new / sent / later / hidden /
     blocked (+ contact, send_after). None — поста нет (вытеснен лимитом)."""
     import json
@@ -1798,9 +1688,7 @@ def cancel_pending_telegram_send(
     import json
 
     path = output_folder / PENDING_SENDS_FILE
-    entry_id = hashlib.sha1(
-        f"{contact}:{job_link}".encode("utf-8")
-    ).hexdigest()[:10]
+    entry_id = hashlib.sha1(f"{contact}:{job_link}".encode("utf-8")).hexdigest()[:10]
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -1811,17 +1699,13 @@ def cancel_pending_telegram_send(
     return True
 
 
-def block_post_contacts(
-    output_folder: Path, contacts: list[dict], post: dict
-) -> bool:
+def block_post_contacts(output_folder: Path, contacts: list[dict], post: dict) -> bool:
     """«Не писать компании»: карточка в Базе с пометкой «не писать», из
     рассылок выпадает. True — нашлась хотя бы одна карточка."""
     if post:
         # Контакты постов в Базу до отправки не попадают — «не писать»
         # единственный повод завести карточку без письма.
-        remember_telegram_post_contact(
-            output_folder, contacts, post, sent=False
-        )
+        remember_telegram_post_contact(output_folder, contacts, post, sent=False)
     book = ContactBook(output_folder)
     keys = sorted({k for c in contacts for k in book.keys_with(c["value"])})
     book.update(keys, do_not_contact=True)
@@ -1903,8 +1787,7 @@ def vacancy_keyboard(
             rows.append(
                 [
                     {
-                        "text": f"✍️ Письмо на {contact['value']} (LLM)"
-                        f"{suffix}",
+                        "text": f"✍️ Письмо на {contact['value']} (LLM)" f"{suffix}",
                         "callback_data": f"l:{post_id}:{index}",
                     }
                 ]
@@ -1937,17 +1820,13 @@ def night_hold(tg_prefs: dict, now: Optional[datetime] = None) -> bool:
     if not tg_prefs.get("night_to_morning"):
         return False
     hour = (now or datetime.now().astimezone()).hour
-    start, end = tg_prefs.get("active_hours_start"), tg_prefs.get(
-        "active_hours_end"
-    )
+    start, end = tg_prefs.get("active_hours_start"), tg_prefs.get("active_hours_end")
     if start is not None and end is not None:
         return not (int(start) <= hour < int(end))
     return hour >= DEFAULT_NIGHT[0] or hour < DEFAULT_NIGHT[1]
 
 
-def next_morning(
-    now: Optional[datetime] = None, hour: int = MORNING_HOUR
-) -> datetime:
+def next_morning(now: Optional[datetime] = None, hour: int = MORNING_HOUR) -> datetime:
     """Ближайшие 10:00: сегодня, если ещё не наступило, иначе завтра."""
     from datetime import datetime, timedelta
 
@@ -1966,9 +1845,7 @@ def _load_json_file(path: Path, default):
     return data if isinstance(data, type(default)) else default
 
 
-def queue_night_post(
-    output_folder: Path, post_id: str, matched: list[str]
-) -> None:
+def queue_night_post(output_folder: Path, post_id: str, matched: list[str]) -> None:
     import json
 
     path = output_folder / NIGHT_POSTS_FILE

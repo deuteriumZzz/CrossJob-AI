@@ -16,9 +16,7 @@ from src.utils.constants import RESUME_PDF, RESUME_PDF_LINKEDIN
 
 ResumeChannel = Literal["email", "telegram"]
 ROUTE_KEYS = ("email_ru", "email_en", "telegram_ru", "telegram_en")
-_RU_MARKER = re.compile(
-    r"(?:^|[_\-.\s])(ru|rus|russian|рус)(?:$|[_\-.\s])", re.I
-)
+_RU_MARKER = re.compile(r"(?:^|[_\-.\s])(ru|rus|russian|рус)(?:$|[_\-.\s])", re.I)
 
 
 def available_resumes(parameters: dict) -> list[dict]:

@@ -9,8 +9,7 @@ def _card(company_slug, job_slug, title, company_name, location=None):
     DOM) и отдельная ссылка на заголовок с реальным текстом вакансии."""
     href = f"/companies/{company_slug}/jobs/{job_slug}"
     flag_html = (
-        f'<div><img data-testid="circle-country-flag"><span>'
-        f"{location}</span></div>"
+        f'<div><img data-testid="circle-country-flag"><span>' f"{location}</span></div>"
         if location
         else ""
     )
@@ -70,9 +69,7 @@ def test_parse_search_html_dedupes_repeated_cards():
 
 
 def test_parse_search_html_ignores_articles_without_job_links():
-    jobs = parse_search_html(
-        '<article><a href="/companies/acme">Acme</a></article>'
-    )
+    jobs = parse_search_html('<article><a href="/companies/acme">Acme</a></article>')
     assert jobs == []
 
 

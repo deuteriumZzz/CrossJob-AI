@@ -67,13 +67,9 @@ def parse_search_html(html: str) -> list[Job]:
             continue
         seen_ids.add(item_id)
 
-        specific_params_el = item.select_one(
-            '[data-marker="item-specific-params"]'
-        )
+        specific_params_el = item.select_one('[data-marker="item-specific-params"]')
         specific_params = (
-            specific_params_el.get_text(" ", strip=True)
-            if specific_params_el
-            else ""
+            specific_params_el.get_text(" ", strip=True) if specific_params_el else ""
         )
         location_el = item.select_one('[data-marker="item-location"]')
         price_el = item.select_one('[data-marker="item-price-value"]')
@@ -82,9 +78,7 @@ def parse_search_html(html: str) -> list[Job]:
             Job(
                 role=title_el.get_text(strip=True),
                 company=_company_name(item),
-                location=(
-                    location_el.get_text(strip=True) if location_el else ""
-                ),
+                location=(location_el.get_text(strip=True) if location_el else ""),
                 link=urljoin(AVITO_BASE_URL, str(href)),
                 description=_description_snippet(item, specific_params),
                 source="avito",

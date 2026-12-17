@@ -176,9 +176,7 @@ def test_already_applied_to_company_ignores_dry_runs():
             source="getmatch",
             external_id="3",
         )
-        assert (
-            applied_log.already_applied_to_company(other_source_job) is False
-        )
+        assert applied_log.already_applied_to_company(other_source_job) is False
 
 
 def test_applied_today_count_only_counts_applied_status_for_source():
@@ -281,9 +279,7 @@ def test_entries_by_source_and_status_filters_correctly():
             gaps=[],
         )
 
-        hh_applied = applied_log.entries_by_source_and_status(
-            "headhunter", "applied"
-        )
+        hh_applied = applied_log.entries_by_source_and_status("headhunter", "applied")
         assert len(hh_applied) == 1
         assert hh_applied[0]["external_id"] == "1"
 
@@ -307,20 +303,10 @@ def test_update_reply_state_reports_change_only_once():
             gaps=[],
         )
 
-        assert (
-            applied_log.update_reply_state("headhunter", "1", "приглашение")
-            is True
-        )
-        assert (
-            applied_log.update_reply_state("headhunter", "1", "приглашение")
-            is False
-        )
-        assert (
-            applied_log.update_reply_state("headhunter", "1", "отказ") is True
-        )
-        assert applied_log.update_reply_state("headhunter", "999", "x") is (
-            False
-        )
+        assert applied_log.update_reply_state("headhunter", "1", "приглашение") is True
+        assert applied_log.update_reply_state("headhunter", "1", "приглашение") is False
+        assert applied_log.update_reply_state("headhunter", "1", "отказ") is True
+        assert applied_log.update_reply_state("headhunter", "999", "x") is (False)
 
 
 def test_find_by_source_and_external_id_and_mark_replied():
@@ -342,10 +328,7 @@ def test_find_by_source_and_external_id_and_mark_replied():
             gaps=[],
         )
 
-        assert (
-            applied_log.find_by_source_and_external_id("headhunter", "999")
-            is None
-        )
+        assert applied_log.find_by_source_and_external_id("headhunter", "999") is None
         entry = applied_log.find_by_source_and_external_id("headhunter", "1")
         assert entry is not None
         assert entry["company"] == "Acme"
@@ -420,9 +403,7 @@ def test_suggest_blacklist_candidates_needs_min_attempts_and_no_reply():
         assert applied_log.suggest_blacklist_candidates() == ["Ghosted Inc"]
 
 
-def _backdate_cover_letter(
-    log_path: Path, external_id: str, days_ago: int
-) -> None:
+def _backdate_cover_letter(log_path: Path, external_id: str, days_ago: int) -> None:
     data = json.loads(log_path.read_text(encoding="utf-8"))
     for entry in data["applications"]:
         if entry["external_id"] == external_id:
@@ -511,9 +492,7 @@ def test_count_in_period_week_never_exceeds_month():
         assert reloaded.count_in_period("day") == 1
         assert reloaded.count_in_period("week") == 2
         assert reloaded.count_in_period("month") == 3
-        assert reloaded.count_in_period("month") >= reloaded.count_in_period(
-            "week"
-        )
+        assert reloaded.count_in_period("month") >= reloaded.count_in_period("week")
 
 
 def test_purge_old_applications_removes_entire_entry():
@@ -548,13 +527,9 @@ def test_purge_old_applications_removes_entire_entry():
         removed = reloaded.purge_old_applications(retention_days=30)
         assert removed == 1
         assert (
-            reloaded.find_by_source_and_external_id("headhunter", "fresh")
-            is not None
+            reloaded.find_by_source_and_external_id("headhunter", "fresh") is not None
         )
-        assert (
-            reloaded.find_by_source_and_external_id("headhunter", "stale")
-            is None
-        )
+        assert reloaded.find_by_source_and_external_id("headhunter", "stale") is None
 
         # повторный вызов — уже нечего удалять
         assert reloaded.purge_old_applications(retention_days=30) == 0

@@ -60,11 +60,7 @@ def record_usage(
         return
     path = _usage_path(output_folder)
     with state_file_lock(path):
-        data = (
-            json.loads(path.read_text(encoding="utf-8"))
-            if path.exists()
-            else {}
-        )
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         day = datetime.now(timezone.utc).date().isoformat()
         key = f"{provider}:{model}"
         entry = data.setdefault(day, {}).setdefault(
@@ -86,8 +82,7 @@ def estimate_cost_usd(
         return None
     in_price, out_price = pricing
     return (
-        prompt_tokens / 1_000_000 * in_price
-        + completion_tokens / 1_000_000 * out_price
+        prompt_tokens / 1_000_000 * in_price + completion_tokens / 1_000_000 * out_price
     )
 
 
@@ -168,11 +163,7 @@ def check_and_mark_alert(output_folder: Path, threshold_usd: float) -> bool:
     path = _alert_state_path(output_folder)
     today = datetime.now(timezone.utc).date().isoformat()
     with state_file_lock(path):
-        data = (
-            json.loads(path.read_text(encoding="utf-8"))
-            if path.exists()
-            else {}
-        )
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         if data.get("last_alert_date") == today:
             return False
         data["last_alert_date"] = today
@@ -193,11 +184,7 @@ def record_llm_result(output_folder: Path, ok: bool) -> None:
     chain.invoke(), здесь важен только итог всей цепочки."""
     path = _health_path(output_folder)
     with state_file_lock(path):
-        data = (
-            json.loads(path.read_text(encoding="utf-8"))
-            if path.exists()
-            else {}
-        )
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         day = datetime.now(timezone.utc).date().isoformat()
         entry = data.setdefault(day, {"ok": 0, "error": 0})
         entry["ok" if ok else "error"] += 1
@@ -242,9 +229,7 @@ _cooldown_lock = threading.Lock()
 
 def mark_provider_rate_limited(provider: str) -> None:
     with _cooldown_lock:
-        _cooldown_until[provider] = time.monotonic() + (
-            RATE_LIMIT_COOLDOWN_SECONDS
-        )
+        _cooldown_until[provider] = time.monotonic() + (RATE_LIMIT_COOLDOWN_SECONDS)
 
 
 def provider_in_cooldown(provider: str) -> bool:
@@ -277,11 +262,7 @@ def record_provider_status(
     сейчас."""
     path = _provider_status_path(output_folder)
     with state_file_lock(path):
-        data = (
-            json.loads(path.read_text(encoding="utf-8"))
-            if path.exists()
-            else {}
-        )
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         entry = data.setdefault(provider, {})
         now = datetime.now(timezone.utc).isoformat()
         if ok:
@@ -290,9 +271,7 @@ def record_provider_status(
         else:
             entry["last_error_at"] = now
             entry["last_error_model"] = model
-            entry["last_error_kind"] = (
-                _classify_error(error) if error else "error"
-            )
+            entry["last_error_kind"] = _classify_error(error) if error else "error"
         # Последние 20 звонков этого провайдера — для мини-спарклайна
         # на дашборде, не для аналитики: тот же JSON, что уже пишется
         # на каждый вызов, без отдельного файла.
@@ -329,11 +308,7 @@ def check_and_mark_llm_exhausted_alert(output_folder: Path) -> bool:
     path = _alert_state_path(output_folder)
     today = datetime.now(timezone.utc).date().isoformat()
     with state_file_lock(path):
-        data = (
-            json.loads(path.read_text(encoding="utf-8"))
-            if path.exists()
-            else {}
-        )
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         if data.get("last_llm_exhausted_alert_date") == today:
             return False
         data["last_llm_exhausted_alert_date"] = today
@@ -361,9 +336,7 @@ class UsageCallback(BaseCallbackHandler):
         **kwargs,
     ) -> None:
         record_llm_result(self.output_folder, ok=True)
-        record_provider_status(
-            self.output_folder, self.provider, self.model, ok=True
-        )
+        record_provider_status(self.output_folder, self.provider, self.model, ok=True)
         usage = (response.llm_output or {}).get("token_usage") or {}
         prompt = usage.get("prompt_tokens", 0)
         completion = usage.get("completion_tokens", 0)

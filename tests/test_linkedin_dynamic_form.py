@@ -31,9 +31,7 @@ def test_closest_option_partial_match():
 
 def test_closest_option_falls_back_to_first_option():
     assert (
-        _closest_option(
-            "something completely unrelated", ["Option A", "Option B"]
-        )
+        _closest_option("something completely unrelated", ["Option A", "Option B"])
         == "Option A"
     )
 
@@ -118,9 +116,7 @@ def test_radio_label_uses_inner_paragraph_when_aria_is_wrong():
 def test_radio_label_falls_back_to_aria_label_without_labelledby():
     driver = MagicMock()
     radio = MagicMock()
-    radio.get_attribute.side_effect = lambda name: {"aria-label": "Yes"}.get(
-        name
-    )
+    radio.get_attribute.side_effect = lambda name: {"aria-label": "Yes"}.get(name)
     radio.find_element.side_effect = Exception("no inner <p>")
 
     assert _radio_label(driver, radio) == "Yes"
@@ -130,9 +126,7 @@ def test_radio_label_falls_back_to_label_for_when_aria_gives_nothing():
     """Общий фолбэк на <label for=id> — используется, только если и
     aria-labelledby, и внутренний <p>, и aria-label все пустые."""
     radio = MagicMock()
-    radio.get_attribute.side_effect = lambda name: {"id": "radio-yes"}.get(
-        name
-    )
+    radio.get_attribute.side_effect = lambda name: {"id": "radio-yes"}.get(name)
     radio.find_element.side_effect = Exception("no inner <p>")
 
     label = MagicMock()
@@ -149,9 +143,9 @@ def test_fill_text_field_selects_autocomplete_suggestion_if_present():
     поле невалидным, пока не выбран вариант из выпадающего списка, даже
     если текст уже напечатан (подтверждено живьём 2026-09-09)."""
     field = MagicMock()
-    field.get_attribute.side_effect = lambda name: {
-        "aria-controls": "loc-listbox"
-    }.get(name)
+    field.get_attribute.side_effect = lambda name: {"aria-controls": "loc-listbox"}.get(
+        name
+    )
 
     option = MagicMock()
     option.is_displayed.return_value = True
@@ -222,9 +216,7 @@ def test_scrape_visible_fields_skips_step_title_paragraphs():
     question_p.text = "Are you comfortable working remotely?*"
 
     radio = MagicMock()
-    radio.get_attribute.side_effect = lambda name: {"aria-label": "Yes"}.get(
-        name
-    )
+    radio.get_attribute.side_effect = lambda name: {"aria-label": "Yes"}.get(name)
     radio.find_element.side_effect = Exception("no inner <p>")
 
     group = _make_group(radios=[radio])
@@ -263,9 +255,7 @@ def test_scrape_visible_fields_skips_validation_message_paragraphs():
     question_p.text = "Have you completed a Bachelor's Degree?*"
 
     radio = MagicMock()
-    radio.get_attribute.side_effect = lambda name: {"aria-label": "Yes"}.get(
-        name
-    )
+    radio.get_attribute.side_effect = lambda name: {"aria-label": "Yes"}.get(name)
     radio.find_element.side_effect = Exception("no inner <p>")
 
     group = _make_group(radios=[radio])
@@ -364,9 +354,7 @@ def test_scrape_visible_fields_detects_select_question():
 
     driver = MagicMock()
     driver.find_elements.return_value = []  # no <label for=...> either
-    with patch(
-        "src.job_sources.linkedin.dynamic_form.Select"
-    ) as fake_select_cls:
+    with patch("src.job_sources.linkedin.dynamic_form.Select") as fake_select_cls:
         fake_select = MagicMock()
         fake_select.options = [option1]
         fake_select_cls.return_value = fake_select
@@ -417,9 +405,9 @@ def test_check_required_consent_checkboxes_clicks_unchecked_required():
     required_unchecked = MagicMock()
     required_unchecked.is_displayed.return_value = True
     required_unchecked.is_selected.return_value = False
-    required_unchecked.get_attribute.side_effect = lambda name: {
-        "required": ""
-    }.get(name)
+    required_unchecked.get_attribute.side_effect = lambda name: {"required": ""}.get(
+        name
+    )
 
     already_checked = MagicMock()
     already_checked.is_displayed.return_value = True
@@ -451,9 +439,7 @@ def test_apply_answers_fills_text_field():
     answer = _FieldAnswer(index=0, text_answer="5")
 
     driver = MagicMock()
-    with patch(
-        "src.job_sources.linkedin.dynamic_form._fill_text_field"
-    ) as fake_fill:
+    with patch("src.job_sources.linkedin.dynamic_form._fill_text_field") as fake_fill:
         apply_answers(driver, [field], {0: answer})
 
     fake_fill.assert_called_once_with(driver, field_el, "5")
@@ -474,9 +460,7 @@ def test_apply_answers_clicks_matching_radio():
     ):
         apply_answers(driver, [field], {0: answer})
 
-    driver.execute_script.assert_called_once_with(
-        "arguments[0].click();", radio_yes
-    )
+    driver.execute_script.assert_called_once_with("arguments[0].click();", radio_yes)
 
 
 def test_apply_answers_skips_field_with_no_answer():
@@ -484,9 +468,7 @@ def test_apply_answers_skips_field_with_no_answer():
     field = ScrapedField(0, "Years of experience?", "text", [], field_el)
 
     driver = MagicMock()
-    with patch(
-        "src.job_sources.linkedin.dynamic_form._fill_text_field"
-    ) as fake_fill:
+    with patch("src.job_sources.linkedin.dynamic_form._fill_text_field") as fake_fill:
         apply_answers(driver, [field], {})
 
     fake_fill.assert_not_called()

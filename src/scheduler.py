@@ -49,9 +49,7 @@ CONTINUOUS_CYCLE_SOURCES = {
 
 # Предохранитель от зависания: ход площадки в постоянном цикле мягко
 # останавливается (через stop_event) по истечении этого времени.
-TURN_TIME_LIMIT_SECONDS: Optional[int] = (
-    None  # без лимита: первый заход долгий
-)
+TURN_TIME_LIMIT_SECONDS: Optional[int] = None  # без лимита: первый заход долгий
 
 # Пауза до следующего хода площадки, которая N ходов подряд не нашла
 # ничего нового (все вакансии уже в журнале): чем дольше пусто, тем реже
@@ -139,9 +137,7 @@ class Scheduler:
             enabled_by_default = name.startswith("check_") and (
                 name != "check_hh_replies"
                 or bool(
-                    (self.parameters.get("headhunter") or {}).get(
-                        "schedule_enabled"
-                    )
+                    (self.parameters.get("headhunter") or {}).get("schedule_enabled")
                 )
             )
             enabled = source_config.get("schedule_enabled", enabled_by_default)
@@ -149,9 +145,7 @@ class Scheduler:
             # галочке самого HH (как раньше прицеп к его ходу), а не своей.
             if name == "check_hh_replies" and self._continuous():
                 enabled = bool(
-                    (self.parameters.get("headhunter") or {}).get(
-                        "schedule_enabled"
-                    )
+                    (self.parameters.get("headhunter") or {}).get("schedule_enabled")
                 )
             if not enabled:
                 continue
@@ -161,9 +155,7 @@ class Scheduler:
         return due
 
     def _seen_count(self, name: str) -> int:
-        return len(
-            AppliedLog(self.output_folder / "applied_log.json").seen_ids(name)
-        )
+        return len(AppliedLog(self.output_folder / "applied_log.json").seen_ids(name))
 
     def _call_source(self, name: str, platform_turn: bool) -> Any:
         """Запуск источника; источник со stop_event получает его, и он сам
@@ -174,11 +166,7 @@ class Scheduler:
         # Базы (Talanto, Hirify), которым раньше он не включался.
         if "stop_event" not in inspect.signature(fn).parameters:
             return fn(self.parameters, self.llm_api_key)
-        stop = (
-            self.stop_event
-            if TURN_TIME_LIMIT_SECONDS is None
-            else threading.Event()
-        )
+        stop = self.stop_event if TURN_TIME_LIMIT_SECONDS is None else threading.Event()
         timer = None
         if TURN_TIME_LIMIT_SECONDS:
             timer = threading.Timer(TURN_TIME_LIMIT_SECONDS, stop.set)
@@ -217,10 +205,7 @@ class Scheduler:
         except Exception as e:
             self._gateway_failures += 1
             logger.warning(f"Telegram-шлюз не поднялся: {e}")
-            if (
-                self._gateway_failures >= 3
-                and now - self._gateway_alerted > 3600
-            ):
+            if self._gateway_failures >= 3 and now - self._gateway_alerted > 3600:
                 self._gateway_alerted = now
                 notify_from_secrets(
                     self.parameters,
@@ -270,10 +255,7 @@ class Scheduler:
             by_error.setdefault(key, []).append(name)
         for key, names in by_error.items():
             stamp = now.timestamp()
-            if (
-                len(names) >= 3
-                and stamp - self._error_alerted.get(key, 0.0) > 86400
-            ):
+            if len(names) >= 3 and stamp - self._error_alerted.get(key, 0.0) > 86400:
                 self._error_alerted[key] = stamp
                 notify_from_secrets(
                     self.parameters,
@@ -291,9 +273,7 @@ class Scheduler:
         daily_backup(self.output_folder)
         limits = self.parameters.get("limits") or {}
         continuous = self._continuous()
-        gap_hours = (
-            max(1, int(limits.get("continuous_cycle_gap_minutes", 3))) / 60
-        )
+        gap_hours = max(1, int(limits.get("continuous_cycle_gap_minutes", 3))) / 60
 
         due = self.due_sources()
         if continuous:
@@ -358,9 +338,7 @@ class Scheduler:
                 # The manual captcha window has ended. Requeue from the
                 # end of this turn so older due platforms go first.
                 next_run = self.now_fn() + timedelta(hours=interval_hours)
-                record_run_result(
-                    self.output_folder, name, "blocked", next_run, run_at
-                )
+                record_run_result(self.output_folder, name, "blocked", next_run, run_at)
                 continue
             idle_streak: Optional[int] = None
             if platform_turn:
@@ -421,8 +399,7 @@ class Scheduler:
         if check_and_mark_alert(self.output_folder, float(threshold)):
             notify_from_secrets(
                 self.parameters,
-                f"CrossJob-AI: расходы на LLM сегодня превысили "
-                f"${threshold}.",
+                f"CrossJob-AI: расходы на LLM сегодня превысили " f"${threshold}.",
             )
 
     def stop(self) -> None:

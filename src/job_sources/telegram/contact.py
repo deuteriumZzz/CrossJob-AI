@@ -13,8 +13,7 @@ _RECIPIENT_CUE_RE = re.compile(
     re.IGNORECASE,
 )
 _SOURCE_LINE_RE = re.compile(
-    r"^\s*(?:канал|источник|публикация|"
-    r"(?:вакансия|пост)\s+опубликован[ао]?\s+в)\b",
+    r"^\s*(?:канал|источник|публикация|" r"(?:вакансия|пост)\s+опубликован[ао]?\s+в)\b",
     re.IGNORECASE,
 )
 
@@ -27,9 +26,7 @@ def extract_contact(text: str, channel: str) -> str | None:
     контактом. Ровно одно кандидатное упоминание — берём его; ноль
     или несколько разных — не угадываем, оставляем вакансию только
     для ручного ответа (contact=None)."""
-    mentions = {
-        m for m in _MENTION_RE.findall(text) if m.lower() != channel.lower()
-    }
+    mentions = {m for m in _MENTION_RE.findall(text) if m.lower() != channel.lower()}
     if len(mentions) == 1:
         return next(iter(mentions))
     return None
@@ -107,9 +104,7 @@ def normalize_post_contacts(post: dict) -> dict:
         {
             "kind": item["kind"],
             "value": item["value"],
-            "source": (
-                "manual" if item.get("source") == "manual" else "hirify"
-            ),
+            "source": ("manual" if item.get("source") == "manual" else "hirify"),
         }
         for item in stored
         if (

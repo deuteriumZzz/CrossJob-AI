@@ -163,9 +163,7 @@ def message_needs_reply(message_text: str, llm_api_key: str) -> bool:
     structured = llm.with_structured_output(_NeedsReply)
     result = cast(
         _NeedsReply,
-        structured.invoke(
-            _NEEDS_REPLY_PROMPT.format(message_text=message_text)
-        ),
+        structured.invoke(_NEEDS_REPLY_PROMPT.format(message_text=message_text)),
     )
     return result.needs_reply
 
@@ -204,9 +202,7 @@ _SUGGEST_PROMPT = ChatPromptTemplate.from_template(
 class _ReplySuggestion(BaseModel):
     label: str = Field(description="Метка кнопки, 2-4 слова")
     text: str = Field(description="Текст ответа")
-    attach_resume: bool = Field(
-        default=False, description="Приложить резюме файлом"
-    )
+    attach_resume: bool = Field(default=False, description="Приложить резюме файлом")
 
 
 class _ReplySuggestions(BaseModel):

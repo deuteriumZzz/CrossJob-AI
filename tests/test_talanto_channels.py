@@ -52,16 +52,12 @@ def test_channel_is_added_person_is_not(tmp_path):
         client_factory=_FakeClient,
     )
     assert added == ["jobs_it"]
-    cfg = yaml.safe_load(
-        (params["dataFolder"] / "work_preferences.yaml").read_text()
-    )
+    cfg = yaml.safe_load((params["dataFolder"] / "work_preferences.yaml").read_text())
     assert cfg["telegram"]["channels"] == ["old_channel", "jobs_it"]
     assert cfg["telegram"]["auto_message"] is False
     # уже известный канал не спрашиваем, дубль — один раз
     assert sorted(_FakeClient.asked) == ["jobs_it", "recruiter_anna"]
-    cache = json.loads(
-        (params["outputFileDirectory"] / CACHE_FILE).read_text()
-    )
+    cache = json.loads((params["outputFileDirectory"] / CACHE_FILE).read_text())
     assert cache == {"jobs_it": "channel", "recruiter_anna": "person"}
 
 

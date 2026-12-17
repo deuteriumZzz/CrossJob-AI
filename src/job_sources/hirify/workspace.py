@@ -62,9 +62,7 @@ def save_hirify_vacancy(
     return save_watch_post(output_folder, post)
 
 
-def refresh_hirify_post_contacts(
-    output_folder: Path, post_id: str, client
-) -> dict:
+def refresh_hirify_post_contacts(output_folder: Path, post_id: str, client) -> dict:
     """Read a saved vacancy's contact dialog and persist verified addresses.
 
     A click in the user's separate browser cannot update this database, so
@@ -100,10 +98,7 @@ def refresh_hirify_post_contacts(
             "Проверьте вход и контакты на сайте"
         )
     existing = post.get("contacts") or []
-    keys = {
-        (item.get("kind"), str(item.get("value", "")).lower())
-        for item in existing
-    }
+    keys = {(item.get("kind"), str(item.get("value", "")).lower()) for item in existing}
     merged = [*existing]
     for item in discovered:
         key = (item["kind"], item["value"].lower())
@@ -141,9 +136,7 @@ def backfill_hirify_vacancies(output_folder: Path) -> int:
     Contacts match by their exact source URL: a company may have several
     vacancies, and an unrelated contact is not a safe presumed recipient.
     """
-    existing = {
-        post.get("link") for post in list_watch_posts(output_folder).values()
-    }
+    existing = {post.get("link") for post in list_watch_posts(output_folder).values()}
     created = 0
     for card in ContactBook(output_folder).all().values():
         for vacancy in card.get("vacancies") or []:

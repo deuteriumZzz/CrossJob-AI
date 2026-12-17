@@ -26,9 +26,7 @@ class AvitoSession:
         self.driver = init_avito_browser(profile_dir)
 
     def _is_logged_in(self) -> bool:
-        return not self.driver.find_elements(
-            By.XPATH, '//a[contains(@href, "#login")]'
-        )
+        return not self.driver.find_elements(By.XPATH, '//a[contains(@href, "#login")]')
 
     def warm_up(self) -> None:
         """Заход на главную перед первым запросом к поиску — реальный
@@ -63,9 +61,7 @@ class AvitoSession:
             "Открылось окно входа avito.ru — войдите вручную (телефон + "
             f"SMS-код) в открывшемся браузере (до {LOGIN_TIMEOUT_SECONDS}с)."
         )
-        notify_manual_login_required(
-            parameters, "avito.ru", LOGIN_TIMEOUT_SECONDS
-        )
+        notify_manual_login_required(parameters, "avito.ru", LOGIN_TIMEOUT_SECONDS)
         deadline = time.monotonic() + LOGIN_TIMEOUT_SECONDS
         while not self._is_logged_in():
             if time.monotonic() > deadline:

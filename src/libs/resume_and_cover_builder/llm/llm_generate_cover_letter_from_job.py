@@ -73,9 +73,7 @@ class LLMCoverLetterJobDescription:
         chain = prompt | self.llm_cheap | StrOutputParser()
         output = chain.invoke({"text": job_description_text})
         self.job_description = output
-        logger.debug(
-            f"Job description summarization complete: {self.job_description}"
-        )
+        logger.debug(f"Job description summarization complete: {self.job_description}")
 
     def generate_cover_letter(self) -> str:
         """Генерирует текст письма по резюме и (уже сжатому)
@@ -84,9 +82,7 @@ class LLMCoverLetterJobDescription:
         prompt_template = self._preprocess_template_string(
             self.strings.cover_letter_template
         )
-        logger.debug(
-            f"Cover letter template after preprocessing: {prompt_template}"
-        )
+        logger.debug(f"Cover letter template after preprocessing: {prompt_template}")
 
         prompt = ChatPromptTemplate.from_template(prompt_template)
         logger.debug(f"Prompt created: {prompt}")

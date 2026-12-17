@@ -68,9 +68,7 @@ def record_run_result(
             state[source]["idle_streak"] = idle_streak
         _save_state(output_folder, state)
         try:
-            with (output_folder / RUN_HISTORY_FILE).open(
-                "a", encoding="utf-8"
-            ) as fh:
+            with (output_folder / RUN_HISTORY_FILE).open("a", encoding="utf-8") as fh:
                 fh.write(
                     json.dumps(
                         {
@@ -97,6 +95,4 @@ def get_next_run(output_folder: Path, source: str) -> Optional[datetime]:
 
 def get_idle_streak(output_folder: Path, source: str) -> int:
     """Сколько ходов подряд площадка не нашла ничего нового."""
-    return int(
-        (load_state(output_folder).get(source) or {}).get("idle_streak", 0)
-    )
+    return int((load_state(output_folder).get(source) or {}).get("idle_streak", 0))

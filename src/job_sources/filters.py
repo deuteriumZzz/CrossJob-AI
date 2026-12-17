@@ -182,9 +182,7 @@ def single_employment(preferences: dict) -> Optional[str]:
     """full_time или part_time для площадок с одним значением занятости
     (Habr, Avito, GeekJob): ставится, только если выбрана ровно одна из
     «полная» / «частичная»."""
-    chosen = [
-        e for e in employment_types(preferences) if e in ("full", "part")
-    ]
+    chosen = [e for e in employment_types(preferences) if e in ("full", "part")]
     if len(chosen) != 1:
         return None
     return "full_time" if chosen[0] == "full" else "part_time"
@@ -362,9 +360,7 @@ def linkedin_search_params(preferences: dict) -> dict:
     # выдача; свежесть даёт пропуск просмотренных вакансий).
     params = {"f_AL": "true"}
     if formats:
-        params["f_WT"] = ",".join(
-            sorted(_LINKEDIN_WORK_TYPE[f] for f in formats)
-        )
+        params["f_WT"] = ",".join(sorted(_LINKEDIN_WORK_TYPE[f] for f in formats))
     experience = _mapped(_LINKEDIN_EXPERIENCE, levels(preferences))
     if experience:
         params["f_E"] = ",".join(sorted(experience))

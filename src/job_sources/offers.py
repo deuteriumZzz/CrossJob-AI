@@ -51,9 +51,7 @@ def compare_with_market(offers: list[dict], market: list[dict]) -> list[dict]:
             {
                 **offer,
                 "vs_market": (
-                    round((offer["amount"] / median - 1) * 100)
-                    if median
-                    else None
+                    round((offer["amount"] / median - 1) * 100) if median else None
                 ),
             }
         )

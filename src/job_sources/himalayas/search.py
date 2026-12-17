@@ -50,9 +50,7 @@ def search_jobs(driver, position: str, query: str = "") -> list[Job]:
     raise_if_blocked_after_wait(driver)
 
     for _ in range(SCROLL_STEPS):
-        driver.execute_script(
-            "window.scrollTo(0, document.body.scrollHeight);"
-        )
+        driver.execute_script("window.scrollTo(0, document.body.scrollHeight);")
         time.sleep(SCROLL_PAUSE_SECONDS)
 
     return parse_search_html(driver.page_source)

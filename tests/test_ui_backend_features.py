@@ -14,9 +14,7 @@ from tests.test_webui_api import client  # noqa: F401  (fixture)
 def _params(tmp_path: Path, **extra) -> dict:
     secrets = tmp_path / "secrets.yaml"
     secrets.write_text(
-        "notifications:\n"
-        "  telegram_bot_token: 't'\n"
-        "  telegram_chat_id: '1'\n",
+        "notifications:\n" "  telegram_bot_token: 't'\n" "  telegram_chat_id: '1'\n",
         encoding="utf-8",
     )
     return {"secretsFile": secrets, "outputFileDirectory": tmp_path, **extra}
@@ -25,12 +23,8 @@ def _params(tmp_path: Path, **extra) -> dict:
 def test_notification_kind_by_category_and_text():
     from src.job_sources.telegram_notify import notification_kind
 
-    assert notification_kind("HH: капча, нужен вход", "headhunter") == (
-        "failure"
-    )
-    assert notification_kind("Откликнулся на 3 вакансии", "headhunter") == (
-        "activity"
-    )
+    assert notification_kind("HH: капча, нужен вход", "headhunter") == ("failure")
+    assert notification_kind("Откликнулся на 3 вакансии", "headhunter") == ("activity")
     # Текст HR может содержать что угодно — тема решает.
     assert notification_kind("Ошибка в резюме?", "Ответы HR") == "activity"
     assert notification_kind("Осталось 1 ГБ", "Система") == "failure"
@@ -43,17 +37,13 @@ def test_muted_kind_is_not_sent_but_kept_in_history(tmp_path):
     )
 
     params = _params(tmp_path, notify={"failures": False})
-    with patch(
-        "src.job_sources.telegram_notify.send_notification"
-    ) as send, patch(
+    with patch("src.job_sources.telegram_notify.send_notification") as send, patch(
         "src.job_sources.telegram_notify.get_or_create_topic",
         return_value=None,
     ):
         notify_from_secrets(params, "LinkedIn: капча", "linkedin")
         notify_from_secrets(params, "Откликнулся: Nova Tech", "linkedin")
-    assert [c.args[2] for c in send.call_args_list] == [
-        "Откликнулся: Nova Tech"
-    ]
+    assert [c.args[2] for c in send.call_args_list] == ["Откликнулся: Nova Tech"]
     history = notification_history(tmp_path)
     assert [(h["text"], h["status"]) for h in history] == [
         ("Откликнулся: Nova Tech", "sent"),
@@ -82,9 +72,7 @@ def test_outreach_settings_notify_kinds_round_trip(client):  # noqa: F811
     body = client.get("/api/settings/outreach").json()
     assert body["notify_activity"] is True
     assert body["notify_failures"] is True
-    response = client.post(
-        "/api/settings/outreach", json={"notify_failures": False}
-    )
+    response = client.post("/api/settings/outreach", json={"notify_failures": False})
     assert response.status_code == 200
     assert response.json()["notify_failures"] is False
     assert response.json()["notify_activity"] is True
@@ -106,17 +94,13 @@ def test_notifications_endpoint_lists_newest_first(client):  # noqa: F811
 
 def test_backup_now_creates_manual_copy_and_lists_it(client):  # noqa: F811
     out = api.get_ctx().output_folder
-    (out / "applied_log.json").write_text(
-        '{"applications": []}', encoding="utf-8"
-    )
+    (out / "applied_log.json").write_text('{"applications": []}', encoding="utf-8")
     response = client.post("/api/backups/now")
     assert response.status_code == 200
     body = response.json()
     manual = [b for b in body["backups"] if b["manual"]]
     assert [b["date"] for b in manual] == [body["date"]]
-    assert (
-        out.parent / "backups" / body["date"] / "applied_log.json"
-    ).exists()
+    assert (out.parent / "backups" / body["date"] / "applied_log.json").exists()
 
 
 def test_backup_now_without_data_says_so(client):  # noqa: F811
@@ -188,9 +172,7 @@ def test_fallback_order_puts_named_providers_first():
 
 def test_letter_instructions_round_trip(client):  # noqa: F811
     text = "Пиши на «ты».\nУпомяни: готов к релокации"
-    response = client.post(
-        "/api/settings/outreach", json={"letter_instructions": text}
-    )
+    response = client.post("/api/settings/outreach", json={"letter_instructions": text})
     assert response.status_code == 200
     assert response.json()["letter_instructions"] == text
     assert api.get_ctx().config["direct"]["letter_instructions"] == text
@@ -451,9 +433,7 @@ def test_posts_without_bot_are_saved_for_talk_view(client):  # noqa: F811
         )
     )
     asyncio.run(
-        watcher._on_channel_post(
-            _post_event("Ищем Python backend, @bob_hr", msg_id=6)
-        )
+        watcher._on_channel_post(_post_event("Ищем Python backend, @bob_hr", msg_id=6))
     )
     body = client.get("/api/telegram/posts").json()
     assert [p["link"] for p in body["posts"]] == [
@@ -465,12 +445,8 @@ def test_posts_without_bot_are_saved_for_talk_view(client):  # noqa: F811
     assert first["draft"] is None and first["scheduled"] is None
     assert body["daily_limit"] == 15
 
-    client.post(
-        f"/api/telegram/posts/{first['id']}/status", json={"status": "hidden"}
-    )
-    links = [
-        p["link"] for p in client.get("/api/telegram/posts").json()["posts"]
-    ]
+    client.post(f"/api/telegram/posts/{first['id']}/status", json={"status": "hidden"})
+    links = [p["link"] for p in client.get("/api/telegram/posts").json()["posts"]]
     assert links == ["https://t.me/geekjobs/5"]
 
 
@@ -537,9 +513,7 @@ def test_send_later_queues_for_morning_and_cancel_restores_draft(
     (post,) = client.get("/api/telegram/posts").json()["posts"]
     assert post["scheduled"]["id"] == response.json()["id"]
 
-    cancelled = client.delete(
-        f"/api/telegram/scheduled/{response.json()['id']}"
-    )
+    cancelled = client.delete(f"/api/telegram/scheduled/{response.json()['id']}")
     assert cancelled.status_code == 200
     restored = DraftStore(out / HR_DRAFTS_FILE).get(cancelled.json()["code"])
     assert restored["text"] == "Правленый текст"
@@ -595,9 +569,7 @@ def test_night_posts_wait_for_morning_then_go_to_bot(tmp_path, monkeypatch):
     watcher.bot = ("T", "42")
     watcher.client = _Client()
     monkeypatch.setattr(w, "night_hold", lambda prefs, now=None: True)
-    asyncio.run(
-        watcher._on_channel_post(_post_event("Python Dev, пишите @anna_hr"))
-    )
+    asyncio.run(watcher._on_channel_post(_post_event("Python Dev, пишите @anna_hr")))
     assert sent == [] and w.night_posts_count(tmp_path) == 1
     monkeypatch.setattr(w, "night_hold", lambda prefs, now=None: False)
     watcher._deliver_night_posts()
@@ -605,9 +577,7 @@ def test_night_posts_wait_for_morning_then_go_to_bot(tmp_path, monkeypatch):
     assert w.night_posts_count(tmp_path) == 0
 
 
-def test_preview_before_send_makes_draft_instead_of_queue(
-    tmp_path, monkeypatch
-):
+def test_preview_before_send_makes_draft_instead_of_queue(tmp_path, monkeypatch):
     import asyncio
 
     from main import HR_DRAFTS_FILE
@@ -615,9 +585,7 @@ def test_preview_before_send_makes_draft_instead_of_queue(
     from src.job_sources.telegram import watcher as w
 
     sent = []
-    monkeypatch.setattr(
-        w, "_llm_check_post", lambda *args: (True, True, True, "")
-    )
+    monkeypatch.setattr(w, "_llm_check_post", lambda *args: (True, True, True, ""))
     monkeypatch.setattr(
         w, "bot_request", lambda token, method, payload: sent.append(payload)
     )
@@ -630,9 +598,7 @@ def test_preview_before_send_makes_draft_instead_of_queue(
         "_auto_message_text",
         lambda title, text, link: ("Текст от ИИ", ""),
     )
-    asyncio.run(
-        watcher._on_channel_post(_post_event("Python Dev, пишите @anna_hr"))
-    )
+    asyncio.run(watcher._on_channel_post(_post_event("Python Dev, пишите @anna_hr")))
     assert w.pending_telegram_sends(tmp_path) == {}
     ((code, draft),) = DraftStore(tmp_path / HR_DRAFTS_FILE).all().items()
     assert draft["text"] == "Текст от ИИ" and draft["contact"] == "anna_hr"
@@ -658,9 +624,7 @@ def test_suggest_replies_endpoint(client):  # noqa: F811
     out = api.get_ctx().output_folder
     conv = TelegramConversations(out / "telegram_conversations.json")
     conv.record_outbound("anna_hr", "Здравствуйте! Интересна вакансия")
-    conv.record_inbound(
-        "anna_hr", "Когда удобно созвониться?", 2, datetime.now()
-    )
+    conv.record_inbound("anna_hr", "Когда удобно созвониться?", 2, datetime.now())
     fake = [
         {
             "label": "Завтра в 11",
@@ -749,9 +713,7 @@ def test_telegram_logout_keeps_keys_and_moves_session(client):  # noqa: F811
     assert response.status_code == 200
     assert response.json() == {"connected": False, "logged_out": True}
     assert not session_file.exists()
-    assert (
-        ctx.output_folder / ".telegram_session.session.disconnected"
-    ).exists()
+    assert (ctx.output_folder / ".telegram_session.session.disconnected").exists()
     assert api._telegram_secrets(ctx) is not None
 
 
@@ -783,29 +745,3 @@ def test_status_marks_login_errors(client):  # noqa: F811
     linkedin = next(s for s in sources if s["name"] == "linkedin")
     assert linkedin["last_error"]["kind"] == "login"
     assert linkedin["last_error"]["summary"].startswith("Нужен вход")
-
-
-def test_bot_status_uses_platform_names_and_words(tmp_path):
-    import main
-    from src.job_sources.applied_log import AppliedLog
-    from src.scheduler_state import record_run_result
-    from src.utils.pause_all import set_paused
-
-    record_run_result(
-        tmp_path,
-        "headhunter",
-        "error",
-        datetime.now(),
-        datetime.now(),
-        error="Timed out waiting for hh.ru login.",
-    )
-    set_paused(tmp_path, True)
-    text = main._format_telegram_status(
-        {
-            "outputFileDirectory": tmp_path,
-            "headhunter": {"schedule_enabled": True},
-        },
-        AppliedLog(tmp_path / "applied_log.json"),
-    )
-    assert text.startswith("Пауза на всё")
-    assert "HeadHunter: нужен вход · 0 из" in text

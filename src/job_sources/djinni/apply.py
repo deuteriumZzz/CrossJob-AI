@@ -78,9 +78,7 @@ class DjinniSession:
             "Djinni: войдите вручную в открывшемся браузере (до "
             f"{LOGIN_TIMEOUT_SECONDS}с)."
         )
-        notify_manual_login_required(
-            parameters, "Djinni", LOGIN_TIMEOUT_SECONDS
-        )
+        notify_manual_login_required(parameters, "Djinni", LOGIN_TIMEOUT_SECONDS)
         deadline = time.monotonic() + LOGIN_TIMEOUT_SECONDS
         # После входа через Google Djinni может открыть не кабинет, а любую
         # свою страницу — ждём ухода со страниц входа, потом сверяем кабинет.
@@ -112,9 +110,7 @@ def _left_login(driver) -> bool:
 
 def _guest_redirect(driver) -> bool:
     """Перекинуло на вход — значит, сессия слетела."""
-    return any(
-        p in driver.current_url for p in ("/login", "/continue", "/signup")
-    )
+    return any(p in driver.current_url for p in ("/login", "/continue", "/signup"))
 
 
 def _visible_by_text(root, markers: tuple[str, ...]):
@@ -122,9 +118,7 @@ def _visible_by_text(root, markers: tuple[str, ...]):
     от самого точного к общему."""
     candidates = [
         el
-        for el in root.find_elements(
-            By.CSS_SELECTOR, 'button, a, input[type="submit"]'
-        )
+        for el in root.find_elements(By.CSS_SELECTOR, 'button, a, input[type="submit"]')
         if el.is_displayed()
     ]
     for marker in markers:
@@ -161,15 +155,10 @@ def bump_profile(driver) -> str:
         ),
         None,
     )
-    if (
-        button is None
-        or not button.is_enabled()
-        or button.get_attribute("disabled")
-    ):
+    if button is None or not button.is_enabled() or button.get_attribute("disabled"):
         return "not_found"
     driver.execute_script(
-        "arguments[0].scrollIntoView({block: 'center'}); "
-        "arguments[0].click();",
+        "arguments[0].scrollIntoView({block: 'center'}); " "arguments[0].click();",
         button,
     )
     time.sleep(2)
@@ -181,9 +170,7 @@ def bump_profile(driver) -> str:
     # Кнопка в окне для Selenium "невидима" (is_displayed=False — окно
     # анимируется), но клик по ней срабатывает: фильтр по видимости
     # раньше и не давал её нажать.
-    confirm = driver.find_elements(
-        By.CSS_SELECTOR, "button.js-improve-search-rank"
-    )
+    confirm = driver.find_elements(By.CSS_SELECTOR, "button.js-improve-search-rank")
     if confirm:
         driver.execute_script("arguments[0].click();", confirm[0])
     time.sleep(PAGE_LOAD_WAIT_SECONDS)
@@ -195,14 +182,8 @@ def bump_profile(driver) -> str:
     time.sleep(PAGE_LOAD_WAIT_SECONDS)
     text = visible_text(driver)
     today = datetime.now()
-    bumped_today = (
-        f"last bumped {today.day} {today:%B}".lower() in text.lower()
-    )
-    return (
-        "bumped"
-        if _BUMP_AGAIN_RE.search(text) or bumped_today
-        else "not_found"
-    )
+    bumped_today = f"last bumped {today.day} {today:%B}".lower() in text.lower()
+    return "bumped" if _BUMP_AGAIN_RE.search(text) or bumped_today else "not_found"
 
 
 _UNMET_MARKER = "does not meet some of the requirements"
@@ -237,10 +218,7 @@ def unmet_requirements(driver, job_link: str) -> list[str]:
         line = line.strip()
         if not line or line.lower().startswith("specified by"):
             continue
-        if (
-            any(line.lower().startswith(e) for e in _UNMET_END)
-            or len(reasons) >= 10
-        ):
+        if any(line.lower().startswith(e) for e in _UNMET_END) or len(reasons) >= 10:
             break
         reasons.append(line)
     return reasons or ["профиль не проходит требования компании"]
@@ -269,8 +247,7 @@ def apply_to_job(driver, job_link: str, message: str) -> bool:
         logger.warning(f"Djinni: не нашёл кнопку отклика на {job_link}")
         return False
     driver.execute_script(
-        "arguments[0].scrollIntoView({block: 'center'}); "
-        "arguments[0].click();",
+        "arguments[0].scrollIntoView({block: 'center'}); " "arguments[0].click();",
         button,
     )
     time.sleep(2)
@@ -278,14 +255,11 @@ def apply_to_job(driver, job_link: str, message: str) -> bool:
         return False
 
     fields = [
-        t
-        for t in driver.find_elements(By.TAG_NAME, "textarea")
-        if t.is_displayed()
+        t for t in driver.find_elements(By.TAG_NAME, "textarea") if t.is_displayed()
     ]
     if not fields:
         logger.warning(
-            "Djinni: после кнопки отклика нет поля для сообщения на "
-            f"{job_link}"
+            "Djinni: после кнопки отклика нет поля для сообщения на " f"{job_link}"
         )
         return False
     field = fields[0]
@@ -306,9 +280,7 @@ def apply_to_job(driver, job_link: str, message: str) -> bool:
         None,
     ) or _visible_by_text(form, _SUBMIT_MARKERS)
     if submit is None:
-        logger.warning(
-            f"Djinni: не нашёл кнопку отправки отклика на {job_link}"
-        )
+        logger.warning(f"Djinni: не нашёл кнопку отправки отклика на {job_link}")
         return False
     driver.execute_script("arguments[0].click();", submit)
     time.sleep(3)

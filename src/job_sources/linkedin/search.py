@@ -97,18 +97,14 @@ def search_easy_apply_jobs(
     # Регионов много — страниц на каждый меньше (linkedin.pages_per_location),
     # иначе ход LinkedIn тянется больше часа (~20 с на страницу).
     max_pages = int(
-        ((preferences or {}).get("linkedin") or {}).get(
-            "pages_per_location", MAX_PAGES
-        )
+        ((preferences or {}).get("linkedin") or {}).get("pages_per_location", MAX_PAGES)
     )
     for page in range(max_pages):
         page_params = dict(params)
         if page:
             page_params["start"] = page * PAGE_SIZE
         try:
-            html = _load_results_page(
-                driver, f"{SEARCH_URL}?{urlencode(page_params)}"
-            )
+            html = _load_results_page(driver, f"{SEARCH_URL}?{urlencode(page_params)}")
         except _HANG_ERRORS as e:
             # 6.11 каждый ход: вкладка выдачи зависала (на загрузке или на
             # прокрутке — «Read timed out» от chromedriver), и падал весь
@@ -136,9 +132,7 @@ def search_easy_apply_jobs(
             title_el = card.select_one(".job-card-list__title--link")
             if not title_el:
                 continue
-            title = str(
-                title_el.get("aria-label") or title_el.get_text(strip=True)
-            )
+            title = str(title_el.get("aria-label") or title_el.get_text(strip=True))
             seen_ids.add(job_id)
             added += 1
             company_el = card.select_one(".artdeco-entity-lockup__subtitle")
@@ -146,9 +140,7 @@ def search_easy_apply_jobs(
             jobs.append(
                 Job(
                     role=title,
-                    company=(
-                        company_el.get_text(strip=True) if company_el else ""
-                    ),
+                    company=(company_el.get_text(strip=True) if company_el else ""),
                     location="",
                     link=f"https://www.linkedin.com/jobs/view/{job_id}/",
                     description="",
@@ -233,21 +225,15 @@ def _read_description(driver) -> str:
     node = soup.select_one(_DESCRIPTION_SELECTORS)
     if node and node.get_text(strip=True):
         return node.get_text("\n", strip=True)
-    return (
-        driver.execute_script(_HEADING_JS, list(_DESCRIPTION_HEADINGS)) or ""
-    )
+    return driver.execute_script(_HEADING_JS, list(_DESCRIPTION_HEADINGS)) or ""
 
 
 # Публичная (без входа) страница вакансии. С 8.10 залогиненная страница
 # LinkedIn не отдаёт блок «About the job» вовсе (шапка есть, описания нет
 # даже через 12 с) — гостевая отдаёт полный текст. Плюс: вакансию не
 # открываем в аккаунте лишний раз, Easy Apply откроет её сам.
-_GUEST_POSTING_URL = (
-    "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{}"
-)
-_GUEST_DESCRIPTION_SELECTOR = (
-    ".show-more-less-html__markup, .description__text"
-)
+_GUEST_POSTING_URL = "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{}"
+_GUEST_DESCRIPTION_SELECTOR = ".show-more-less-html__markup, .description__text"
 
 
 def _guest_description(job_id: str) -> str:

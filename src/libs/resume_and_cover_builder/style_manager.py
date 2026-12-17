@@ -92,11 +92,7 @@ class StyleManager:
             current_file = Path(__file__).resolve()
             project_root = current_file.parent.parent.parent.parent
         self.styles_directory = (
-            project_root
-            / "src"
-            / "libs"
-            / "resume_and_cover_builder"
-            / "resume_style"
+            project_root / "src" / "libs" / "resume_and_cover_builder" / "resume_style"
         )
 
         logging.debug(f"Project root determined as: {project_root}")
@@ -120,12 +116,8 @@ class StyleManager:
                 logging.debug(f"Processing file: {file_path}")
                 with file_path.open("r", encoding="utf-8") as file:
                     first_line = file.readline().strip()
-                    logging.debug(
-                        f"First line of file {file_path.name}: {first_line}"
-                    )
-                    if first_line.startswith("/*") and first_line.endswith(
-                        "*/"
-                    ):
+                    logging.debug(f"First line of file {file_path.name}: {first_line}")
+                    if first_line.startswith("/*") and first_line.endswith("*/"):
                         content = first_line[2:-2].strip()
                         if "$" in content:
                             style_name, author_link = content.split("$", 1)
@@ -135,22 +127,16 @@ class StyleManager:
                                 file_path.name,
                                 author_link,
                             )
-                            logging.info(
-                                f"Added style: {style_name} by {author_link}"
-                            )
+                            logging.info(f"Added style: {style_name} by {author_link}")
         except FileNotFoundError:
             logging.error(f"Directory {self.styles_directory} not found.")
         except PermissionError:
-            logging.error(
-                f"Permission denied for accessing {self.styles_directory}."
-            )
+            logging.error(f"Permission denied for accessing {self.styles_directory}.")
         except Exception as e:
             logging.error(f"Unexpected error while reading styles: {e}")
         return styles_to_files
 
-    def format_choices(
-        self, styles_to_files: Dict[str, Tuple[str, str]]
-    ) -> List[str]:
+    def format_choices(self, styles_to_files: Dict[str, Tuple[str, str]]) -> List[str]:
         """Формирует подписи для интерактивного выбора стиля — имя
         и автор в одной строке."""
         return [

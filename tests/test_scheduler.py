@@ -189,9 +189,7 @@ def test_reply_checks_on_by_default_but_hh_only_with_platform():
         assert off.due_sources() == [
             "check_email_replies"
         ]  # hh не в расписании — браузер не открываем
-        on = _make_scheduler(
-            tmp, {"headhunter": {"schedule_enabled": True}}, checks
-        )
+        on = _make_scheduler(tmp, {"headhunter": {"schedule_enabled": True}}, checks)
         assert sorted(on.due_sources()) == sorted(checks)
 
 
@@ -230,9 +228,7 @@ def test_continuous_cycle_runs_one_source_per_tick_round_robin():
 
         from src.scheduler_state import get_next_run
 
-        assert get_next_run(Path(tmp), "headhunter") == now + timedelta(
-            minutes=3
-        )
+        assert get_next_run(Path(tmp), "headhunter") == now + timedelta(minutes=3)
 
 
 def test_continuous_cycle_hh_chat_check_is_its_own_turn_in_the_round():
@@ -245,9 +241,7 @@ def test_continuous_cycle_hh_chat_check_is_its_own_turn_in_the_round():
         clock = [datetime(2026, 8, 20, 10, 0, 0)]
         names = ["headhunter", "geekjob", "check_hh_replies"]
         scheduler = Scheduler(
-            source_map={
-                n: (lambda n: lambda p, k: calls.append(n))(n) for n in names
-            },
+            source_map={n: (lambda n: lambda p, k: calls.append(n))(n) for n in names},
             parameters={
                 "headhunter": {"schedule_enabled": True},
                 "geekjob": {"schedule_enabled": True},
@@ -287,9 +281,7 @@ def test_continuous_cycle_gives_turn_to_longest_waiting_source():
             "continuous_cycle_enabled": True,
             "continuous_cycle_gap_minutes": 3,
         }
-        source_map = {
-            n: (lambda n: lambda p, k: calls.append(n))(n) for n in names
-        }
+        source_map = {n: (lambda n: lambda p, k: calls.append(n))(n) for n in names}
         out = Path(tmp)
         for name, waited in (
             ("headhunter", timedelta(minutes=1)),

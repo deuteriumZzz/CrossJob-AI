@@ -82,9 +82,7 @@ def passes_blacklists(job: Job, preferences: dict) -> bool:
         return False
     reason = suspicious_reason(job, preferences)
     if reason:
-        logger.info(
-            f"Сомнительная вакансия, пропускаю: {job.role!r} ({reason!r})"
-        )
+        logger.info(f"Сомнительная вакансия, пропускаю: {job.role!r} ({reason!r})")
         return False
     title_blacklist = preferences.get("title_blacklist", [])
     # Не только заголовок — некоторые нежелательные вакансии (военные
@@ -101,10 +99,7 @@ def passes_blacklists(job: Job, preferences: dict) -> bool:
     # иначе отклики уходят туда, где кандидата не возьмут по географии.
     # excluded_remote_regions: [] — ничего не отсекать.
     excluded = preferences.get("excluded_remote_regions", ["us_only"])
-    if (
-        excluded
-        and remote_region(f"{job.location}\n{job.description}") in excluded
-    ):
+    if excluded and remote_region(f"{job.location}\n{job.description}") in excluded:
         return False
 
     # Вакансия привязана к стране/региону («India only», список стран
@@ -112,13 +107,8 @@ def passes_blacklists(job: Job, preferences: dict) -> bool:
     # (по умолчанию пусто = отсекать все такие). country_restriction_filter:
     # false — выключить.
     if preferences.get("country_restriction_filter", True):
-        restriction = country_restriction(
-            job.location, job.description, job.source
-        )
-        allowed = [
-            c.lower()
-            for c in preferences.get("remote_allowed_countries") or []
-        ]
+        restriction = country_restriction(job.location, job.description, job.source)
+        allowed = [c.lower() for c in preferences.get("remote_allowed_countries") or []]
         if restriction and not any(c in restriction.lower() for c in allowed):
             logger.info(
                 f"Вакансия только для другой страны, пропускаю: "

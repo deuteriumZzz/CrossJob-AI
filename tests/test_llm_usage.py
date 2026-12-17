@@ -28,9 +28,7 @@ def test_record_usage_ignores_zero_token_calls():
 
 
 def test_estimate_cost_usd_known_openai_model():
-    cost = llm_usage.estimate_cost_usd(
-        "openai", "gpt-4o-mini", 1_000_000, 1_000_000
-    )
+    cost = llm_usage.estimate_cost_usd("openai", "gpt-4o-mini", 1_000_000, 1_000_000)
     assert cost == 0.15 + 0.60
 
 
@@ -106,9 +104,7 @@ def test_usage_callback_falls_back_to_message_usage_metadata():
 def test_provider_status_tracks_last_success_and_error():
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
-        llm_usage.record_provider_status(
-            out, "groq", "openai/gpt-oss-120b", ok=True
-        )
+        llm_usage.record_provider_status(out, "groq", "openai/gpt-oss-120b", ok=True)
         llm_usage.record_provider_status(
             out,
             "gemini",

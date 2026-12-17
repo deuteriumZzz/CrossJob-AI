@@ -35,15 +35,12 @@ def test_letter_style_override_renders_and_falls_back_to_memorable():
     )
     # Неизвестный стиль — тоже безопасный fallback на дефолтный шаблон.
     assert (
-        cover_letter_template_for("bogus", "ru", default_template)
-        == default_template
+        cover_letter_template_for("bogus", "ru", default_template) == default_template
     )
 
     for style in ("neutral", "classic"):
         for language in ("ru", "en"):
-            template = cover_letter_template_for(
-                style, language, default_template
-            )
+            template = cover_letter_template_for(style, language, default_template)
             assert template != default_template
             rendered = template.format(
                 job_description="Ищем Python-разработчика.",

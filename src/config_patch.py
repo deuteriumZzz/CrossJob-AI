@@ -143,9 +143,7 @@ def set_top_level_field(config_file: Path, key: str, value: str) -> None:
     quoted = "'" + value.replace("'", "''") + "'"
 
     for index, line in enumerate(lines):
-        if line.strip().startswith(f"{key}:") and not line.startswith(
-            (" ", "\t")
-        ):
+        if line.strip().startswith(f"{key}:") and not line.startswith((" ", "\t")):
             lines[index] = f"{key}: {quoted}"
             _write_valid_yaml(config_file, "\n".join(lines) + "\n")
             return
@@ -154,9 +152,7 @@ def set_top_level_field(config_file: Path, key: str, value: str) -> None:
     _write_valid_yaml(config_file, "\n".join(lines) + "\n")
 
 
-def set_top_level_bool_field(
-    config_file: Path, key: str, value: bool | int
-) -> None:
+def set_top_level_bool_field(config_file: Path, key: str, value: bool | int) -> None:
     """Как set_top_level_field, но для булевых top-level ключей
     (remote/hybrid/onsite в work_preferences.yaml) — без кавычек,
     той же текстовой техникой."""
@@ -165,9 +161,7 @@ def set_top_level_bool_field(
     value_text = _format_yaml_scalar(value)
 
     for index, line in enumerate(lines):
-        if line.strip().startswith(f"{key}:") and not line.startswith(
-            (" ", "\t")
-        ):
+        if line.strip().startswith(f"{key}:") and not line.startswith((" ", "\t")):
             lines[index] = f"{key}: {value_text}"
             _write_valid_yaml(config_file, "\n".join(lines) + "\n")
             return
@@ -226,9 +220,7 @@ def set_source_field(
     for index in range(block_start + 1, block_end):
         stripped = lines[index].strip()
         if stripped.startswith(f"{key}:"):
-            indent = lines[index][
-                : len(lines[index]) - len(lines[index].lstrip())
-            ]
+            indent = lines[index][: len(lines[index]) - len(lines[index].lstrip())]
             field_end = _field_end(lines, index, block_end)
             lines[index:field_end] = [f"{indent}{key}: {value_text}"]
             _write_valid_yaml(config_file, "\n".join(lines) + "\n")
@@ -349,9 +341,9 @@ def set_source_list_field(
 
     key_start = None
     for index in range(block_start + 1, block_end):
-        if lines[index].strip() == f"{key}:" or lines[
-            index
-        ].strip().startswith(f"{key}: "):
+        if lines[index].strip() == f"{key}:" or lines[index].strip().startswith(
+            f"{key}: "
+        ):
             key_start = index
             break
 

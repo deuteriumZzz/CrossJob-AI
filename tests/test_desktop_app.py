@@ -92,12 +92,8 @@ def test_main_probes_setup_status_not_status(monkeypatch):
     probed_urls = []
 
     # A running desktop app may hold the process-wide lock while tests run.
-    monkeypatch.setattr(
-        desktop_app, "_try_acquire_single_instance", lambda: None
-    )
-    monkeypatch.setattr(
-        desktop_app, "_kill_stale_browser_processes", lambda: None
-    )
+    monkeypatch.setattr(desktop_app, "_try_acquire_single_instance", lambda: None)
+    monkeypatch.setattr(desktop_app, "_kill_stale_browser_processes", lambda: None)
     monkeypatch.setattr(desktop_app, "_free_port", lambda: 1)
 
     class _FakeServer:
@@ -106,22 +102,14 @@ def test_main_probes_setup_status_not_status(monkeypatch):
         def run(self):
             pass
 
-    monkeypatch.setattr(
-        desktop_app.uvicorn, "Config", lambda *a, **k: object()
-    )
-    monkeypatch.setattr(
-        desktop_app.uvicorn, "Server", lambda *a, **k: _FakeServer()
-    )
+    monkeypatch.setattr(desktop_app.uvicorn, "Config", lambda *a, **k: object())
+    monkeypatch.setattr(desktop_app.uvicorn, "Server", lambda *a, **k: _FakeServer())
 
     def fake_wait_until_ready(url, server_thread=None, timeout=15.0):
         probed_urls.append(url)
 
-    monkeypatch.setattr(
-        desktop_app, "_wait_until_ready", fake_wait_until_ready
-    )
-    monkeypatch.setattr(
-        desktop_app.webview, "create_window", lambda *a, **k: None
-    )
+    monkeypatch.setattr(desktop_app, "_wait_until_ready", fake_wait_until_ready)
+    monkeypatch.setattr(desktop_app.webview, "create_window", lambda *a, **k: None)
     monkeypatch.setattr(desktop_app.webview, "start", lambda: None)
 
     desktop_app.main()

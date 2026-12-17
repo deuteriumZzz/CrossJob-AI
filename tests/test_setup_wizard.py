@@ -27,9 +27,7 @@ def test_accepting_wizard_copies_template_and_writes_api_key():
         assert result is True
         assert (data_folder / "secrets.yaml").exists()
         assert (data_folder / "work_preferences.yaml").exists()
-        secrets_text = (data_folder / "secrets.yaml").read_text(
-            encoding="utf-8"
-        )
+        secrets_text = (data_folder / "secrets.yaml").read_text(encoding="utf-8")
         assert "llm_api_key: 'sk-test-123'" in secrets_text
 
 
@@ -42,9 +40,7 @@ def test_accepting_wizard_without_api_key_leaves_template_placeholder():
             result = main.run_setup_wizard(data_folder)
 
         assert result is True
-        secrets_text = (data_folder / "secrets.yaml").read_text(
-            encoding="utf-8"
-        )
+        secrets_text = (data_folder / "secrets.yaml").read_text(encoding="utf-8")
         # llm_api_key строка из шаблона осталась как есть (не пустая
         # строка, не переписана set_top_level_field, т.к. пользователь
         # ничего не ввёл)
@@ -125,9 +121,7 @@ def test_bootstrap_data_folder_reports_what_it_did():
         result = main.bootstrap_data_folder(data_folder, "sk-direct")
 
         assert result == {"created_folder": True, "api_key_written": True}
-        secrets_text = (data_folder / "secrets.yaml").read_text(
-            encoding="utf-8"
-        )
+        secrets_text = (data_folder / "secrets.yaml").read_text(encoding="utf-8")
         assert "llm_api_key: 'sk-direct'" in secrets_text
 
 
@@ -151,6 +145,6 @@ def test_bootstrap_data_folder_on_existing_folder_does_not_recreate():
         result = main.bootstrap_data_folder(data_folder)
 
         assert result["created_folder"] is False
-        assert "already here" in (
-            data_folder / "work_preferences.yaml"
-        ).read_text(encoding="utf-8")
+        assert "already here" in (data_folder / "work_preferences.yaml").read_text(
+            encoding="utf-8"
+        )

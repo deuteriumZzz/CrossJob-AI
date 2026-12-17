@@ -13,19 +13,24 @@ from __future__ import annotations
 import base64
 import builtins
 import json
+import smtplib
 import logging
 import os
 import re
 import sys
+from email.message import EmailMessage
 from pathlib import Path
 from typing import Any, Callable
 
+import yaml
 from hh_applicant_tool.ai.base import AIError
 from hh_applicant_tool.operations import apply_vacancies
 from hh_applicant_tool.tool import HHApplicantTool
 from hh_applicant_tool.utils.logging import logger
 
-from src.hh_engine import ai_config, chats, commands
+from src.job import Job
+from src.job_sources.applied_log import AppliedLog
+from src.hh_engine import ai_config, chats, commands, journal as notes
 
 
 class _LastError(logging.Handler):
@@ -37,9 +42,7 @@ class _LastError(logging.Handler):
         self.text = record.getMessage()
 
 
-def _run(
-    argv: list[str], ask: Callable[..., str], tool_cls: type
-) -> tuple[Any, str]:
+def _run(argv: list[str], ask: Callable[..., str], tool_cls: type) -> tuple[Any, str]:
     """Одна команда инструмента. Возвращает (tool, текст ошибки или "")."""
 
     class Tool(tool_cls):  # type: ignore[misc, valid-type]
@@ -70,8 +73,7 @@ def login(
     builtins.input = lambda *_: ask("code")
     try:
         tool, error = _run(
-            ["--config-dir", config_dir, "--manual-captcha"]
-            + ["authorize", username],
+            ["--config-dir", config_dir, "--manual-captcha"] + ["authorize", username],
             ask,
             tool_cls,
         )
@@ -150,6 +152,12 @@ def _search_argv(params: dict[str, Any], query: str) -> list[str]:
         argv.append(f"--max-responses={int(params['limit'])}")
     else:
         argv.append("--dry-run")
+    if params.get("experience"):
+        argv += ["--experience", params["experience"]]
+    if params.get("period"):
+        argv.append(f"--period={int(params['period'])}")
+    if params.get("letter_always"):
+        argv.append("--force-cover-letter")
     if params.get("resume_id"):
         argv.append(f"--resume-id={params['resume_id']}")
     if query:
@@ -158,9 +166,7 @@ def _search_argv(params: dict[str, Any], query: str) -> list[str]:
         argv.append(f"--salary={int(params['salary'])}")
     if params.get("only_with_salary"):
         argv.append("--only-with-salary")
-    formats = [
-        _WORK_FORMATS[f] for f in params.get("fmt", []) if f in _WORK_FORMATS
-    ]
+    formats = [_WORK_FORMATS[f] for f in params.get("fmt", []) if f in _WORK_FORMATS]
     if formats and "any" not in params.get("fmt", []):
         argv += ["--work-format", *formats]
     if params.get("emp") in ("full", "part"):
@@ -170,7 +176,81 @@ def _search_argv(params: dict[str, Any], query: str) -> list[str]:
         argv.append(f"--excluded-filter={'|'.join(stop)}")
     if params.get("area"):
         argv += ["--area", *params["area"]]
+    if params.get("industry_ids"):
+        argv += ["--industry", *params["industry_ids"]]
+    if params.get("metro_ids"):
+        argv += ["--metro", *params["metro_ids"]]
     return argv
+
+
+def _mailbox(config_dir: str, params: dict[str, Any]) -> tuple[str, str]:
+    """Gmail из «Напрямую компаниям» — для письма на почту работодателя."""
+    if not params.get("email_employer"):
+        return "", ""
+    path = Path(config_dir).parent / "secrets.yaml"
+    data = yaml.safe_load(path.read_text("utf-8")) if path.exists() else None
+    email = (data or {}).get("email") or {}
+    if not email.get("address") or not email.get("app_password"):
+        raise ValueError("Подключите почту в «Напрямую компаниям»")
+    return email["address"], email["app_password"]
+
+
+def _get_negotiations(tool: Any, status: str = "active"):
+    """Замена методу модуля 2.6.9: он передаёт параметры не тем аргументом,
+    и очистка отказов падает сразу."""
+    page = 0
+    while True:
+        query = {"page": page, "per_page": 100, "status": status}
+        batch = tool.api_client.get("/negotiations", query)
+        yield from batch.get("items") or []
+        page += 1
+        if not batch.get("items") or page >= (batch.get("pages") or 0):
+            return
+
+
+def _get_blacklisted(tool: Any) -> list[str]:
+    found, page = [], 0
+    while True:
+        batch = tool.api_client.get("/employers/blacklisted", {"page": page})
+        found += [item["id"] for item in batch.get("items") or []]
+        page += 1
+        if page >= (batch.get("pages") or 0):
+            return found
+
+
+HHApplicantTool.get_negotiations = _get_negotiations
+HHApplicantTool.get_blacklisted = _get_blacklisted
+
+
+def _named_ids(api: Any, params: dict[str, Any]) -> dict[str, list[str]]:
+    """Отрасли и станции метро по названиям через запятую → id hh."""
+    result = {}
+    for key, path in (("industry", "/industries"), ("metro", "/metro")):
+        # в названиях отраслей есть запятые, поэтому их разделяет ";"
+        separator = ";" if key == "industry" else ","
+        names = [n.strip().lower() for n in (params.get(key) or "").split(separator)]
+        names = [n for n in names if n]
+        if not names:
+            continue
+        data = api.get(path)
+        if key == "industry":
+            rows = [r for top in data for r in [top, *top["industries"]]]
+        else:
+            rows = [
+                station
+                for city in data
+                for line in city["lines"]
+                for station in line["stations"]
+            ]
+        ids = []
+        for name in names:
+            found = [r["id"] for r in rows if r["name"].lower() == name]
+            if not found:
+                word = "отрасль" if key == "industry" else "станцию метро"
+                raise ValueError(f"Не нашли {word} «{name}»")
+            ids += found
+        result[f"{key}_ids"] = ids
+    return result
 
 
 def _card(vacancy: dict[str, Any], reason: str) -> dict[str, str]:
@@ -191,11 +271,41 @@ def _card(vacancy: dict[str, Any], reason: str) -> dict[str, str]:
     }
 
 
+def _journal(
+    config_dir: str,
+    params: dict[str, Any],
+    vacancy: dict[str, Any],
+    letter: str,
+) -> None:
+    """Отправленный отклик — в общий журнал, по нему считается аналитика."""
+    card = _card(vacancy, "")
+    snippet = vacancy.get("snippet") or {}
+    job = Job(
+        source="headhunter",
+        external_id=str(vacancy["id"]),
+        role=card["t"],
+        company=card["c"],
+        salary=card["sal"],
+        link=vacancy.get("alternate_url") or "",
+        location=(vacancy.get("area") or {}).get("name") or "",
+        description=" ".join(str(v) for v in snippet.values() if v),
+    )
+    path = Path(config_dir).parent / "output" / "applied_log.json"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        AppliedLog(path).record(
+            job, letter, params.get("resume_id") or "", "applied", None, []
+        )
+    except (OSError, ValueError) as ex:  # отклик уже ушёл — не падаем
+        logger.warning(f"Журнал откликов не записан: {ex}")
+
+
 def _watched(
     base: type,
     emit: Callable[..., None],
     seen: set,
     params: dict[str, Any],
+    journal: Callable[[dict, str], None] = lambda vacancy, letter: None,
 ) -> type:
     """Операция отклика, которая рассказывает о каждой вакансии."""
 
@@ -204,6 +314,19 @@ def _watched(
     class Watched(base):  # type: ignore[misc, valid-type]
         reason = letter = why = ""
         sent = False
+
+        def _send_email(self, to, subject, body):
+            user, password = params["smtp"]
+            message = EmailMessage()
+            message["Subject"], message["From"], message["To"] = (
+                subject,
+                user,
+                to,
+            )
+            message.set_content(body, subtype="html")
+            with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as smtp:
+                smtp.login(user, password)
+                smtp.send_message(message)
 
         def _process_vacancy(self, vacancy, *args):
             if vacancy["id"] in seen:  # та же вакансия по другому запросу
@@ -225,15 +348,51 @@ def _watched(
             card = _card(vacancy, reason)
             why = self.why if reason == "ИИ-фильтр" else ""
             extra = {"letter": self.letter, "sent": self.sent, "why": why}
+            snippet = (vacancy.get("snippet") or {}).values()
+            warn = notes.suspicious(
+                " ".join([card["t"], *(str(v) for v in snippet if v)])
+            )
+            if warn:
+                extra["warn"] = warn
             emit(event={**card, **extra})
+            if reason and params.get("folder"):
+                url = vacancy.get("alternate_url") or ""
+                notes.add_skipped(
+                    Path(params["folder"]),
+                    {**card, "why": why, "url": url},
+                )
+            if self.sent:
+                journal(vacancy, self.letter)
 
         def _parse_is_suitable_response(self, response):
             answer = r"(?i)^\W*(нет|не|no|false)\b\W*"
             self.why = re.sub(answer, "", response)
             return base._parse_is_suitable_response(response)
 
-        def _build_cover_letter(self, *args):
-            self.letter = super()._build_cover_letter(*args)
+        def _build_cover_letter(self, vacancy, placeholders):
+            base = self.cover_letter_prompt
+            wanted = self.force_cover_letter or vacancy.get("response_letter_required")
+            if self.cover_letter_ai and wanted:
+                full = self.api_client.get(f"/vacancies/{vacancy['id']}")
+                resume = self.api_client.get(f"/resumes/{placeholders['resume_hash']}")
+                self.cover_letter_prompt = base + ai_config.letter_context(
+                    apply_vacancies.strip_tags(full.get("description") or ""),
+                    resume,
+                )
+            try:
+                letter = super()._build_cover_letter(vacancy, placeholders)
+            finally:
+                self.cover_letter_prompt = base
+            contacts = (params.get("letter_contacts") or "").strip()
+            snippet = (vacancy.get("snippet") or {}).values()
+            links = ai_config.links_for(
+                params.get("letter_links", ""),
+                " ".join([vacancy.get("name") or "", *(str(v) for v in snippet if v)]),
+            )
+            contacts = "\n".join(x for x in (contacts, links) if x)
+            if letter and contacts:
+                letter = f"{letter}\n\n{contacts}"
+            self.letter = letter
             return self.letter
 
         def _send_negotiation(self, *args):
@@ -260,9 +419,7 @@ def _watched(
             name = (employer.get("name") or "").lower()
             if any(word in name for word in banned):
                 self.reason = "компания в исключениях"
-            elif params.get("accr") and not employer.get(
-                "accredited_it_employer"
-            ):
+            elif params.get("accr") and not employer.get("accredited_it_employer"):
                 self.reason = "не аккредитованная IT-компания"
             return bool(self.reason)
 
@@ -292,6 +449,7 @@ def search(
     send = params.get("send") is True
     left = int(params.get("limit") or 10) if send else 0
     passes = _passes(params, ask, emit, config_dir, tool_cls)
+    ai_config.set_letters(Path(config_dir), params)
     has_ai = ai_config.set_rules(
         Path(config_dir),
         apply_vacancies.DEFAULT_AI_FILTER_SYSTEM_PROMPT,
@@ -307,19 +465,33 @@ def search(
         emit(**message)
 
     original = apply_vacancies.Operation
-    apply_vacancies.Operation = _watched(original, report, set(), params)
+    apply_vacancies.Operation = _watched(
+        original,
+        report,
+        set(),
+        {**params, "folder": config_dir, "smtp": _mailbox(config_dir, params)},
+        lambda vacancy, letter: _journal(config_dir, params, vacancy, letter),
+    )
     flags = ["--config-dir", config_dir, "--manual-captcha"]
     if has_ai:
         flags.append("--use-ai")
+    if params.get("careful"):  # пауза между запросами к hh, сек
+        flags.append("--api-delay=3")
+    if params.get("industry") or params.get("metro"):
+        api = _open(config_dir, ask, tool_cls).api_client
+        params = {**params, **_named_ids(api, params)}
+    if send and params.get("email_employer"):
+        flags_email = ["--send-email"]
+    else:
+        flags_email = []
     try:
         for query in params.get("queries") or [""]:  # "" — рекомендованные
             for area, fmt in passes:
                 if send and left <= 0:
                     break
                 one = {**params, "area": area, "fmt": fmt, "limit": left}
-                _, error = _run(
-                    flags + _search_argv(one, query), ask, tool_cls
-                )
+                argv = _search_argv(one, query) + flags_email
+                _, error = _run(flags + argv, ask, tool_cls)
                 if error:
                     emit(error=error)
                     return

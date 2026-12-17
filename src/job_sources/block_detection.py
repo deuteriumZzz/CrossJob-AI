@@ -79,9 +79,7 @@ class PlatformBlockedError(Exception):
     """Площадка вернула капчу/бан вместо обычного ответа."""
 
 
-def raise_if_blocked(
-    response_or_html, *, ignore_weak_keywords: bool = False
-) -> None:
+def raise_if_blocked(response_or_html, *, ignore_weak_keywords: bool = False) -> None:
     """Принимает либо httpx.Response (проверяет status_code + text),
     либо голую HTML/текстовую строку. Для Selenium-страниц сюда нужно
     передавать visible_text(driver), а не driver.page_source — см. её
@@ -101,9 +99,7 @@ def raise_if_blocked(
             )
 
 
-def raise_if_page_blocked(
-    driver, *, ignore_weak_keywords: bool = False
-) -> None:
+def raise_if_page_blocked(driver, *, ignore_weak_keywords: bool = False) -> None:
     """raise_if_blocked для открытой Selenium-страницы — с её адресом в
     ошибке. Ошибка уходит в Telegram (notify), и адрес приходит ссылкой:
     открыл — прошёл капчу руками. Раньше ссылка была только при
@@ -161,14 +157,8 @@ def mark_blocked(output_folder: Path, source: str) -> None:
     чтобы долбить капчу повторно."""
     path = _blocked_until_path(output_folder)
     with state_file_lock(path):
-        data = (
-            json.loads(path.read_text(encoding="utf-8"))
-            if path.exists()
-            else {}
-        )
-        until = datetime.now().astimezone() + timedelta(
-            hours=BLOCK_COOLDOWN_HOURS
-        )
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        until = datetime.now().astimezone() + timedelta(hours=BLOCK_COOLDOWN_HOURS)
         data[source] = until.isoformat()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, indent=2), encoding="utf-8")

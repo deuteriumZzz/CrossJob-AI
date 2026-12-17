@@ -122,9 +122,7 @@ class LoggerChatModel:
             "content": content,
             "response_metadata": {
                 "model_name": response_metadata.get("model_name", ""),
-                "system_fingerprint": response_metadata.get(
-                    "system_fingerprint", ""
-                ),
+                "system_fingerprint": response_metadata.get("system_fingerprint", ""),
                 "finish_reason": response_metadata.get("finish_reason", ""),
                 "logprobs": response_metadata.get("logprobs", None),
             },

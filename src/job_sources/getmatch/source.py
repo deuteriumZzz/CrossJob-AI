@@ -49,9 +49,7 @@ def _significant_words(position: str) -> list:
 def _matches_any_position(job: Job, positions: list) -> bool:
     text = f"{job.role} {job.description}".lower()
     return any(
-        word in text
-        for position in positions
-        for word in _significant_words(position)
+        word in text for position in positions for word in _significant_words(position)
     )
 
 

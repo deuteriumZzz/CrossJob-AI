@@ -95,9 +95,7 @@ def _macos_enable() -> None:
     uid = _macos_uid()
     # bootout best-effort — если уже загружен со старым содержимым,
     # bootstrap поверх него падает (см. autostart.py — тот же приём).
-    subprocess.run(
-        ["launchctl", "bootout", f"gui/{uid}/{_LABEL}"], capture_output=True
-    )
+    subprocess.run(["launchctl", "bootout", f"gui/{uid}/{_LABEL}"], capture_output=True)
     subprocess.run(
         ["launchctl", "bootstrap", f"gui/{uid}", str(plist_path)],
         capture_output=True,
@@ -107,9 +105,7 @@ def _macos_enable() -> None:
 
 def _macos_disable() -> None:
     uid = _macos_uid()
-    subprocess.run(
-        ["launchctl", "bootout", f"gui/{uid}/{_LABEL}"], capture_output=True
-    )
+    subprocess.run(["launchctl", "bootout", f"gui/{uid}/{_LABEL}"], capture_output=True)
     _macos_plist_path().unlink(missing_ok=True)
 
 
@@ -143,18 +139,12 @@ def _windows_enable() -> None:
         f"Register-ScheduledTask -TaskName '{_WINDOWS_TASK_NAME}' "
         "-Action $action -Trigger $trigger -Settings $settings -Force"
     )
-    subprocess.run(
-        ["powershell", "-NoProfile", "-Command", script], check=True
-    )
-    subprocess.run(
-        ["schtasks", "/run", "/tn", _WINDOWS_TASK_NAME], capture_output=True
-    )
+    subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True)
+    subprocess.run(["schtasks", "/run", "/tn", _WINDOWS_TASK_NAME], capture_output=True)
 
 
 def _windows_disable() -> None:
-    subprocess.run(
-        ["schtasks", "/end", "/tn", _WINDOWS_TASK_NAME], capture_output=True
-    )
+    subprocess.run(["schtasks", "/end", "/tn", _WINDOWS_TASK_NAME], capture_output=True)
     subprocess.run(
         ["schtasks", "/delete", "/tn", _WINDOWS_TASK_NAME, "/f"],
         capture_output=True,
@@ -178,6 +168,4 @@ def set_enabled(enabled: bool) -> None:
     elif sys.platform == "win32":
         _windows_enable() if enabled else _windows_disable()
     else:
-        raise RuntimeError(
-            f"Фоновый демон не поддерживается на {sys.platform}."
-        )
+        raise RuntimeError(f"Фоновый демон не поддерживается на {sys.platform}.")

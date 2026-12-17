@@ -66,185 +66,6 @@ def client():
         api.set_data_folder(Path("data_folder"))
 
 
-def test_status_lists_all_sources_never_run(client):
-    response = client.get("/api/status")
-    assert response.status_code == 200
-    body = response.json()
-    assert body["daemon_running"] is False
-    names = {s["name"] for s in body["sources"]}
-    assert "headhunter" in names
-    hh = next(s for s in body["sources"] if s["name"] == "headhunter")
-    assert hh["status"] == "never_run"
-    assert hh["schedule_enabled"] is False
-
-
-def test_headhunter_reminders_send_all_uses_one_batch_operation(client):
-    reminders = [
-        {
-            "external_id": "101",
-            "text": "Здравствуйте, подскажите, пожалуйста…",
-        },
-        {"external_id": "102", "text": "Добрый день, хотел уточнить статус…"},
-    ]
-    with patch(
-        "src.webui.api._send_headhunter_reminders",
-        return_value=[
-            {"external_id": "101", "sent": True},
-            {"external_id": "102", "sent": False},
-        ],
-    ) as send_batch:
-        response = client.post(
-            "/api/headhunter/reminders/send-all", json={"reminders": reminders}
-        )
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "results": [
-            {"external_id": "101", "sent": True},
-            {"external_id": "102", "sent": False},
-        ]
-    }
-    assert send_batch.call_count == 1
-    assert send_batch.call_args.args[1] == reminders
-
-
-def test_headhunter_reminders_send_all_rejects_duplicate_or_empty_messages(
-    client,
-):
-    duplicate = client.post(
-        "/api/headhunter/reminders/send-all",
-        json={
-            "reminders": [
-                {"external_id": "101", "text": "Первое"},
-                {"external_id": "101", "text": "Второе"},
-            ]
-        },
-    )
-    empty = client.post(
-        "/api/headhunter/reminders/send-all", json={"reminders": []}
-    )
-
-    assert duplicate.status_code == 422
-    assert empty.status_code == 422
-
-
-def test_single_hh_reminder_reports_archived_vacancy(client):
-    with patch(
-        "src.webui.api._send_headhunter_reminders",
-        return_value=[
-            {
-                "external_id": "101",
-                "sent": False,
-                "error": "Вакансия в архиве",
-            }
-        ],
-    ):
-        response = client.post(
-            "/api/headhunter/reminders/send",
-            json={"external_id": "101", "text": "Напоминание"},
-        )
-
-    assert response.status_code == 409
-    assert response.json()["detail"] == "Вакансия в архиве"
-
-
-def test_single_hh_reminder_reports_authorization_unavailable_vacancy(client):
-    with patch(
-        "src.webui.api._send_headhunter_reminders",
-        return_value=[
-            {
-                "external_id": "101",
-                "sent": False,
-                "error": "Вакансия недоступна для текущего аккаунта",
-            }
-        ],
-    ):
-        response = client.post(
-            "/api/headhunter/reminders/send",
-            json={"external_id": "101", "text": "Напоминание"},
-        )
-
-    assert response.status_code == 409
-    assert (
-        response.json()["detail"]
-        == "Вакансия недоступна для текущего аккаунта"
-    )
-
-
-def test_headhunter_reminders_send_all_accepts_every_ready_reminder(client):
-    reminders = [
-        {"external_id": str(index), "text": f"Напоминание {index}"}
-        for index in range(51)
-    ]
-    with patch(
-        "src.webui.api._send_headhunter_reminders",
-        return_value=[],
-    ) as send_batch:
-        response = client.post(
-            "/api/headhunter/reminders/send-all", json={"reminders": reminders}
-        )
-
-    assert response.status_code == 200
-    assert send_batch.call_args.args[1] == reminders
-
-
-def test_status_reports_readiness_per_source(client):
-    response = client.get("/api/status")
-    sources = {s["name"]: s for s in response.json()["sources"]}
-    # фикстура secrets.yaml не задаёт ни одного client_id/api_id/email
-    telegram = sources["telegram"]
-    assert telegram["readiness"]["ready"] is False
-    assert set(telegram["readiness"]["missing"]) == {
-        "api_id",
-        "api_hash",
-    }
-    # geekjob не требует ни секретов, ни локального резюме — площадка
-    # сама показывает то, что уже загружено в профиль.
-    assert sources["geekjob"]["readiness"] == {
-        "ready": True,
-        "missing": [],
-        "resume": None,
-    }
-    # headhunter не требует секретов (вход вручную в браузере), но
-    # ЧИТАЕТ resume.pdf из data_folder перед откликом — фикстура его не
-    # создаёт, поэтому "не готов" здесь корректно указывает на файл, а
-    # не на несуществующий секрет.
-    hh_readiness = sources["headhunter"]["readiness"]
-    assert hh_readiness["ready"] is False
-    assert hh_readiness["missing"] == ["resume.pdf в data_folder"]
-
-
-def test_readiness_resume_check_headhunter_and_linkedin(client):
-    """headhunter/linkedin читают локальный PDF резюме перед откликом
-    (см. main.RESUME_PDF/RESUME_PDF_LINKEDIN) — readiness должна и
-    подтверждать наличие файла, и различать resume.pdf от
-    resume_linkedin.pdf, включая молчаливый fallback LinkedIn на
-    resume.pdf, когда своего файла нет."""
-    data_folder = api._data_folder
-    (data_folder / "resume.pdf").write_bytes(b"%PDF-1.4 fake")
-
-    response = client.get("/api/status")
-    sources = {s["name"]: s for s in response.json()["sources"]}
-
-    hh = sources["headhunter"]["readiness"]
-    assert hh["ready"] is True
-    assert hh["resume"] == {"filename": "resume.pdf", "ready": True}
-
-    # LinkedIn: пока нет своего resume_linkedin.pdf, но общий resume.pdf
-    # уже есть — площадка готова, но с предупреждением про язык/локацию.
-    li = sources["linkedin"]["readiness"]
-    assert li["ready"] is True
-    assert li["resume"]["filename"] == "resume.pdf"
-    assert "resume_linkedin.pdf" in li["resume"]["warning"]
-
-    (data_folder / "resume_linkedin.pdf").write_bytes(b"%PDF-1.4 fake")
-    response = client.get("/api/status")
-    li = {s["name"]: s for s in response.json()["sources"]}["linkedin"][
-        "readiness"
-    ]
-    assert li["resume"] == {"filename": "resume_linkedin.pdf", "ready": True}
-
-
 def test_resume_routing_settings_round_trip_and_reject_escape(client):
     data_folder = api._data_folder
     (data_folder / "resume.pdf").write_bytes(b"%PDF-1.4 fake")
@@ -372,125 +193,9 @@ def test_stats_daily_counts_last_30_days(client):
     assert sum(daily) == 2
 
 
-def test_settings_update_persists_and_reflects_in_status(client):
-    response = client.post(
-        "/api/settings",
-        json={
-            "source": "headhunter",
-            "schedule_enabled": True,
-            "interval_hours": 5,
-        },
-    )
-    assert response.status_code == 200
-
-    status = client.get("/api/status").json()
-    hh = next(s for s in status["sources"] if s["name"] == "headhunter")
-    assert hh["schedule_enabled"] is True
-    assert hh["interval_hours"] == 5
-
-
-def test_settings_update_persists_resume_id(client):
-    unset = client.get("/api/status").json()
-    hh = next(s for s in unset["sources"] if s["name"] == "headhunter")
-    assert hh["resume_id"] == ""
-
-    response = client.post(
-        "/api/settings",
-        json={"source": "headhunter", "resume_id": "abc123"},
-    )
-    assert response.status_code == 200
-
-    status = client.get("/api/status").json()
-    hh = next(s for s in status["sources"] if s["name"] == "headhunter")
-    sj = next(s for s in status["sources"] if s["name"] == "geekjob")
-    assert hh["resume_id"] == "abc123"
-    # другая площадка не затронута
-    assert sj["resume_id"] == ""
-
-
-def test_block_employer_starts_background_run(client):
-    release = threading.Event()
-    calls = []
-
-    def fake_block(parameters, company):
-        calls.append(company)
-        release.wait(timeout=5)
-        return True
-
-    with patch(
-        "src.webui.api.block_headhunter_employer", side_effect=fake_block
-    ):
-        response = client.post(
-            "/api/headhunter/block-employer",
-            json={"company": "Рога и Копыта"},
-        )
-        assert response.status_code == 200
-        assert response.json() == {
-            "started": True,
-            "company": "Рога и Копыта",
-        }
-        release.set()
-
-    for _ in range(50):
-        if calls:
-            break
-        time.sleep(0.05)
-    assert calls == ["Рога и Копыта"]
-
-
-def test_settings_update_persists_auto_reply_and_bump_resume(client):
-    response = client.post(
-        "/api/settings",
-        json={
-            "source": "headhunter",
-            "auto_reply": True,
-            "auto_bump_resume": True,
-        },
-    )
-    assert response.status_code == 200
-
-    status = client.get("/api/status").json()
-    hh = next(s for s in status["sources"] if s["name"] == "headhunter")
-    assert hh["auto_reply"] is True
-    assert hh["auto_bump_resume"] is True
-
-    # Backend не ограничивает эти поля площадкой headhunter (тот же
-    # generic паттерн, что и у resume_id) — фронтенд просто не рисует
-    # эти столбцы для остальных источников. Другая площадка не должна
-    # быть затронута тем, что мы включили флаги для HH.
-    sj = next(s for s in status["sources"] if s["name"] == "geekjob")
-    assert sj["auto_reply"] is False
-    assert sj["auto_bump_resume"] is False
-
-
 def test_settings_update_rejects_unknown_source(client):
-    response = client.post(
-        "/api/settings", json={"source": "not_a_real_source"}
-    )
+    response = client.post("/api/settings", json={"source": "not_a_real_source"})
     assert response.status_code == 400
-
-
-def test_settings_update_per_source_job_max_applications(client):
-    from config import JOB_MAX_APPLICATIONS
-
-    unset = client.get("/api/status").json()
-    hh = next(s for s in unset["sources"] if s["name"] == "headhunter")
-    sj = next(s for s in unset["sources"] if s["name"] == "geekjob")
-    assert hh["job_max_applications"] == JOB_MAX_APPLICATIONS
-    assert sj["job_max_applications"] == JOB_MAX_APPLICATIONS
-
-    response = client.post(
-        "/api/settings",
-        json={"source": "headhunter", "job_max_applications": 20},
-    )
-    assert response.status_code == 200
-
-    status = client.get("/api/status").json()
-    hh = next(s for s in status["sources"] if s["name"] == "headhunter")
-    sj = next(s for s in status["sources"] if s["name"] == "geekjob")
-    assert hh["job_max_applications"] == 20
-    # другая площадка не затронута
-    assert sj["job_max_applications"] == JOB_MAX_APPLICATIONS
 
 
 def test_settings_update_rejects_job_max_applications_below_one(client):
@@ -499,85 +204,6 @@ def test_settings_update_rejects_job_max_applications_below_one(client):
         json={"source": "headhunter", "job_max_applications": 0},
     )
     assert response.status_code == 400
-
-
-def test_settings_update_daily_limit_override_flag_reflects_in_status(client):
-    from config import DAILY_APPLICATION_LIMIT
-
-    unset = client.get("/api/status").json()
-    hh = next(s for s in unset["sources"] if s["name"] == "headhunter")
-    assert hh["daily_limit"] == DAILY_APPLICATION_LIMIT
-    assert hh["daily_limit_override"] is False
-
-    client.post(
-        "/api/settings",
-        json={"source": "headhunter", "daily_application_limit": 42},
-    )
-    overridden = client.get("/api/status").json()
-    hh = next(s for s in overridden["sources"] if s["name"] == "headhunter")
-    assert hh["daily_limit"] == 42
-    assert hh["daily_limit_override"] is True
-
-    # Снятие override ("своё" выключили в дашборде) должно вернуть
-    # площадку к общему дефолту, а не оставить старое явное число.
-    client.post(
-        "/api/settings",
-        json={"source": "headhunter", "clear_daily_application_limit": True},
-    )
-    cleared = client.get("/api/status").json()
-    hh = next(s for s in cleared["sources"] if s["name"] == "headhunter")
-    assert hh["daily_limit"] == DAILY_APPLICATION_LIMIT
-    assert hh["daily_limit_override"] is False
-
-
-def test_run_now_starts_selected_sources_and_reports_status(client):
-    release = threading.Event()
-    calls = []
-
-    def fake_run_selected_sources(
-        sources,
-        parameters,
-        llm_api_key,
-        dry_run=False,
-        on_source_start=None,
-        stop_event=None,
-    ):
-        calls.append(sources)
-        if on_source_start:
-            on_source_start(sources[0])
-        release.wait(timeout=5)
-
-    with patch(
-        "src.webui.api.run_selected_sources",
-        side_effect=fake_run_selected_sources,
-    ):
-        response = client.post(
-            "/api/run-now", json={"sources": ["headhunter", "geekjob"]}
-        )
-        assert response.status_code == 200
-        assert response.json() == {
-            "started": True,
-            "sources": ["headhunter", "geekjob"],
-            "dry_run": False,
-        }
-
-        status = client.get("/api/run-now/status").json()
-        assert status["running"] is True
-        assert set(status["sources"]) == {"headhunter", "geekjob"}
-        assert status["dry_run"] is False
-        assert status["current_source"] == "headhunter"
-
-        # Второй запуск, пока первый ещё идёт — конфликт.
-        conflict = client.post("/api/run-now", json={"sources": ["geekjob"]})
-        assert conflict.status_code == 409
-
-        release.set()
-
-    for _ in range(50):
-        if not client.get("/api/run-now/status").json()["running"]:
-            break
-        time.sleep(0.05)
-    assert calls == [["headhunter", "geekjob"]]
 
 
 def test_run_now_rejects_empty_and_unknown_sources(client):
@@ -628,9 +254,7 @@ def test_notifications_test_reports_send_failure(client):
         encoding="utf-8",
     )
 
-    with patch(
-        "src.webui.api.send_notification", side_effect=RuntimeError("boom")
-    ):
+    with patch("src.webui.api.send_notification", side_effect=RuntimeError("boom")):
         response = client.post("/api/notifications/test")
 
     assert response.status_code == 502
@@ -697,9 +321,7 @@ def test_generate_resume_runs_and_reports_status(client):
         "src.webui.api._create_resume_pdf",
         side_effect=fake_create_resume_pdf,
     ):
-        response = client.post(
-            "/api/generate/resume", json={"style_name": "Default"}
-        )
+        response = client.post("/api/generate/resume", json={"style_name": "Default"})
         assert response.status_code == 200
 
         status = client.get("/api/generate/status").json()
@@ -758,9 +380,7 @@ def test_generate_resume_audit_without_job_url_is_general(client):
                 break
             time.sleep(0.05)
     assert calls == [""]
-    assert client.get("/api/generate/status").json()["result"] == {
-        "audit": "общая"
-    }
+    assert client.get("/api/generate/status").json()["result"] == {"audit": "общая"}
     tailored = client.post("/api/generate/resume-tailored", json={})
     assert tailored.status_code == 400
 
@@ -868,10 +488,7 @@ def test_post_search_settings_partial_update_leaves_others(client):
 
 
 def test_search_settings_apply_once_at_company_round_trip(client):
-    assert (
-        client.get("/api/settings/search").json()["apply_once_at_company"]
-        is False
-    )
+    assert client.get("/api/settings/search").json()["apply_once_at_company"] is False
     body = client.post(
         "/api/settings/search", json={"apply_once_at_company": True}
     ).json()
@@ -896,17 +513,11 @@ def test_post_telegram_settings_updates_channels(client):
     )
     assert response.status_code == 200
     assert response.json()["channels"] == ["chan_one", "chan_two"]
-    assert (
-        response.json()["intro_message_template"]
-        == "Новое сообщение для {role}"
-    )
+    assert response.json()["intro_message_template"] == "Новое сообщение для {role}"
 
     follow_up = client.get("/api/settings/telegram")
     assert follow_up.json()["channels"] == ["chan_one", "chan_two"]
-    assert (
-        follow_up.json()["intro_message_template"]
-        == "Новое сообщение для {role}"
-    )
+    assert follow_up.json()["intro_message_template"] == "Новое сообщение для {role}"
 
 
 def test_post_telegram_settings_rejects_invalid_channel_without_saving(client):
@@ -999,9 +610,7 @@ def test_setup_init_creates_data_folder_and_becomes_ready():
             status = fresh_client.get("/api/setup/status")
             assert status.json() == {"needs_setup": False}
 
-            secrets_text = (data_folder / "secrets.yaml").read_text(
-                encoding="utf-8"
-            )
+            secrets_text = (data_folder / "secrets.yaml").read_text(encoding="utf-8")
             assert "llm_api_key: 'sk-web-wizard'" in secrets_text
         finally:
             api.set_data_folder(Path("data_folder"))
@@ -1012,9 +621,7 @@ def test_get_limits_settings_defaults_to_config_values(client):
 
     response = client.get("/api/settings/limits")
     assert response.status_code == 200
-    assert response.json()["daily_application_limit"] == (
-        DAILY_APPLICATION_LIMIT
-    )
+    assert response.json()["daily_application_limit"] == (DAILY_APPLICATION_LIMIT)
 
 
 def test_post_limits_settings_updates_and_persists(client):
@@ -1037,9 +644,7 @@ def test_post_limits_settings_updates_and_persists(client):
 
 
 def test_post_limits_settings_rejects_values_below_one(client):
-    response = client.post(
-        "/api/settings/limits", json={"job_max_applications": 0}
-    )
+    response = client.post("/api/settings/limits", json={"job_max_applications": 0})
     assert response.status_code == 400
 
 
@@ -1047,9 +652,7 @@ def test_post_limits_settings_partial_update_leaves_others_unchanged(
     client,
 ):
     client.post("/api/settings/limits", json={"daily_application_limit": 25})
-    response = client.post(
-        "/api/settings/limits", json={"job_max_applications": 7}
-    )
+    response = client.post("/api/settings/limits", json={"job_max_applications": 7})
     body = response.json()
     assert body["daily_application_limit"] == 25
     assert body["job_max_applications"] == 7
@@ -1064,9 +667,7 @@ def test_post_limits_settings_llm_cost_alert(client):
 
 
 def test_post_limits_settings_rejects_zero_llm_cost_alert(client):
-    response = client.post(
-        "/api/settings/limits", json={"llm_daily_cost_alert_usd": 0}
-    )
+    response = client.post("/api/settings/limits", json={"llm_daily_cost_alert_usd": 0})
     assert response.status_code == 400
 
 
@@ -1105,9 +706,7 @@ def test_get_llm_provider_status_empty_then_populated(client):
     from src.job_sources.llm_usage import record_provider_status
 
     output_folder = api.get_ctx().output_folder
-    record_provider_status(
-        output_folder, "groq", "openai/gpt-oss-120b", ok=True
-    )
+    record_provider_status(output_folder, "groq", "openai/gpt-oss-120b", ok=True)
     record_provider_status(
         output_folder,
         "gemini",
@@ -1187,8 +786,7 @@ def test_post_llm_provider_base_url_updates_secrets(client):
         json={
             "provider": "cloudflare",
             "base_url": (
-                "https://api.cloudflare.com/client/v4/accounts/"
-                "acct123/ai/v1"
+                "https://api.cloudflare.com/client/v4/accounts/" "acct123/ai/v1"
             ),
         },
     )
@@ -1275,16 +873,11 @@ def test_telegram_send_resume_picks_language_by_conversation(
     monkeypatch.setattr(api, "TelegramSourceClient", _FakeTelegramClient)
 
     assert (
-        client.post(
-            "/api/telegram/conversations/intl_hr/send-resume"
-        ).status_code
+        client.post("/api/telegram/conversations/intl_hr/send-resume").status_code
         == 200
     )
     assert (
-        client.post(
-            "/api/telegram/conversations/ru_hr/send-resume"
-        ).status_code
-        == 200
+        client.post("/api/telegram/conversations/ru_hr/send-resume").status_code == 200
     )
     assert _FakeTelegramClient.sent == [
         ("intl_hr", "resume_linkedin.pdf"),
@@ -1323,31 +916,9 @@ def test_direct_settings_toggles_hirify_schedule(client):
     on = client.post("/api/direct/settings", json={"hirify": True})
     assert on.json()["hirify"] is True
     assert (
-        client.post("/api/direct/settings", json={"hirify": False}).json()[
-            "hirify"
-        ]
+        client.post("/api/direct/settings", json={"hirify": False}).json()["hirify"]
         is False
     )
-
-
-def test_source_resume_clears_block_and_enables_source(client):
-    from src.job_sources.block_detection import is_still_blocked, mark_blocked
-
-    ctx = api.get_ctx()
-    mark_blocked(ctx.output_folder, "headhunter")
-    assert is_still_blocked(ctx.output_folder, "headhunter") is True
-
-    response = client.post("/api/sources/headhunter/resume")
-
-    assert response.status_code == 200
-    assert is_still_blocked(ctx.output_folder, "headhunter") is False
-    hh = next(
-        s
-        for s in client.get("/api/status").json()["sources"]
-        if s["name"] == "headhunter"
-    )
-    assert hh["schedule_enabled"] is True
-    assert client.post("/api/sources/nope/resume").status_code == 404
 
 
 def test_inbox_lists_manual_stage_without_platform_state(client):

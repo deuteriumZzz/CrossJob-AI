@@ -213,9 +213,7 @@ _OVERRIDES = {
 }
 
 
-def cover_letter_template_for(
-    style: str, language: str, default_template: str
-) -> str:
+def cover_letter_template_for(style: str, language: str, default_template: str) -> str:
     """default_template — то, что уже загружено из strings.py (стиль
     "memorable"). Для "neutral"/"classic" возвращает альтернативный
     шаблон того же языка; неизвестный стиль — как "memorable"."""

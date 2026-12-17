@@ -103,8 +103,7 @@ class LLMParser:
         через retriever и склеивает их в одну строку."""
         if not self.vectorstore:
             raise ValueError(
-                "Vectorstore not initialized. Run "
-                "extract_job_description first."
+                "Vectorstore not initialized. Run " "extract_job_description first."
             )
 
         retriever = self.vectorstore.as_retriever()
@@ -186,9 +185,7 @@ class LLMParser:
         (например, «not found») — проверка по regex ниже страхует
         вызывающий код от мусора вместо адреса.
         """
-        question = (
-            "What is the recruiter's email address in this job description?"
-        )
+        question = "What is the recruiter's email address in this job description?"
         retrieval_query = "Recruiter email"
         logger.debug("Starting recruiter email extraction.")
         email = self._extract_information(question, retrieval_query)

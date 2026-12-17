@@ -50,14 +50,10 @@ def geekjob_vacancy_to_job(html: str, vacancy_id: str) -> Job:
         company=company_link.get_text(strip=True) if company_link else "",
         location=location.get_text(strip=True) if location else "",
         link=f"{GJ_BASE_URL}/vacancy/{vacancy_id}",
-        description=(
-            description.get_text("\n", strip=True) if description else ""
-        ),
+        description=(description.get_text("\n", strip=True) if description else ""),
         source="geekjob",
         external_id=vacancy_id,
         salary=salary.get_text(strip=True) if salary else "",
-        company_url=(
-            str(company_site.get("href", "")) if company_site else ""
-        ),
+        company_url=(str(company_site.get("href", "")) if company_site else ""),
         apply_method="geekjob_manual",
     )

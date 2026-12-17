@@ -48,9 +48,7 @@ class ResumeAuditScore(BaseModel):
 
 
 class AtsHiringManagerCheck(BaseModel):
-    ats_pass: bool = Field(
-        description="Пройдёт ли резюме ATS-фильтр для этой вакансии"
-    )
+    ats_pass: bool = Field(description="Пройдёт ли резюме ATS-фильтр для этой вакансии")
     keywords_present: list[str] = Field(
         description="Ключевые слова из вакансии, которые уже есть в резюме"
     )
@@ -174,23 +172,19 @@ def _format_audit_for_context(audit: ResumeAuditScore) -> str:
     lines = [f"Оценка соответствия: {audit.match_score}/100"]
     if audit.missing_keywords:
         lines.append(
-            "Отсутствующие ключевые слова: "
-            + ", ".join(audit.missing_keywords)
+            "Отсутствующие ключевые слова: " + ", ".join(audit.missing_keywords)
         )
     if audit.red_flags:
         lines.append(
-            "Тревожные сигналы:\n"
-            + "\n".join(f"- {r}" for r in audit.red_flags)
+            "Тревожные сигналы:\n" + "\n".join(f"- {r}" for r in audit.red_flags)
         )
     if audit.weak_sections:
         lines.append(
-            "Слабые разделы:\n"
-            + "\n".join(f"- {s}" for s in audit.weak_sections)
+            "Слабые разделы:\n" + "\n".join(f"- {s}" for s in audit.weak_sections)
         )
     if audit.strong_sections:
         lines.append(
-            "Сильные разделы:\n"
-            + "\n".join(f"- {s}" for s in audit.strong_sections)
+            "Сильные разделы:\n" + "\n".join(f"- {s}" for s in audit.strong_sections)
         )
     if audit.comparison_note:
         lines.append(audit.comparison_note)
@@ -202,8 +196,7 @@ def _format_ats_check_for_context(check: AtsHiringManagerCheck) -> str:
     lines = [f"ATS: {'пройдёт' if check.ats_pass else 'не пройдёт'}"]
     if check.keywords_missing:
         lines.append(
-            "Всё ещё не хватает ключевых слов: "
-            + ", ".join(check.keywords_missing)
+            "Всё ещё не хватает ключевых слов: " + ", ".join(check.keywords_missing)
         )
     if check.formatting_issues:
         lines.append(
@@ -231,9 +224,7 @@ def run_resume_audit(
     chain = _AUDIT_PROMPT | structured_llm
     return cast(
         ResumeAuditScore,
-        chain.invoke(
-            {"resume": resume_text, "job_description": job_description}
-        ),
+        chain.invoke({"resume": resume_text, "job_description": job_description}),
     )
 
 

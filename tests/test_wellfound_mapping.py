@@ -59,16 +59,12 @@ def test_parse_role_page_job_ids_dedupes():
 
 
 def test_wellfound_vacancy_to_job_maps_ld_json_fields():
-    job = wellfound_vacancy_to_job(
-        VACANCY_HTML, "111", "senior-python-developer"
-    )
+    job = wellfound_vacancy_to_job(VACANCY_HTML, "111", "senior-python-developer")
     assert job.role == "Senior Python Developer"
     assert job.company == "Acme Inc"
     assert job.company_url == "http://acme.example"
     assert job.location == "San Francisco, United States"
-    assert job.link == (
-        "https://wellfound.com/jobs/111-senior-python-developer"
-    )
+    assert job.link == ("https://wellfound.com/jobs/111-senior-python-developer")
     assert job.source == "wellfound"
     assert job.external_id == "111"
     assert job.apply_method == "wellfound_manual"

@@ -6,9 +6,7 @@ from src.job_sources.html_text import strip_html
 
 WF_BASE_URL = "https://wellfound.com"
 _JOB_ID_RE = re.compile(r'href="/jobs/(\d+)-([a-z0-9-]+)"')
-_LD_JSON_RE = re.compile(
-    r'<script type="application/ld\+json">(.*?)</script>', re.S
-)
+_LD_JSON_RE = re.compile(r'<script type="application/ld\+json">(.*?)</script>', re.S)
 
 
 def parse_role_page_job_ids(html: str) -> list[tuple[str, str]]:

@@ -56,34 +56,6 @@ def test_command_tick_skips_lock_contention(tmp_path, monkeypatch):
     assert offset_file.read_text(encoding="utf-8") == '{"offset": 17}'
 
 
-def test_form_approval_poll_skips_reconnecting_gateway(tmp_path, monkeypatch):
-    monkeypatch.setattr(main, "active_watcher", lambda: None)
-    monkeypatch.setattr(main, "gateway_state", lambda: {"alive": True})
-
-    def unexpected_poll(*_args):
-        raise AssertionError("form approval must not start a second poll")
-
-    monkeypatch.setattr(main, "poll_bot_updates", unexpected_poll)
-    warnings = []
-    monkeypatch.setattr(main.logger, "warning", warnings.append)
-    main._process_pending_form_approvals(_parameters(tmp_path), "")
-    assert warnings == []
-
-
-def test_form_approval_poll_skips_lock_contention(tmp_path, monkeypatch):
-    monkeypatch.setattr(main, "active_watcher", lambda: None)
-    monkeypatch.setattr(main, "gateway_state", lambda: {"alive": False})
-
-    def locked(*_args):
-        raise FileLockTimeout("other bot poller")
-
-    monkeypatch.setattr(main, "poll_bot_updates", locked)
-    warnings = []
-    monkeypatch.setattr(main.logger, "warning", warnings.append)
-    main._process_pending_form_approvals(_parameters(tmp_path), "")
-    assert warnings == []
-
-
 def test_scheduled_send_skips_reconnecting_gateway(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "active_watcher", lambda: None)
     monkeypatch.setattr(main, "gateway_state", lambda: {"alive": True})

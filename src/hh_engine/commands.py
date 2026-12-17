@@ -67,9 +67,7 @@ def schema() -> dict[str, Any]:
             {
                 "name": name,
                 "help": (command.description or "").strip(),
-                "args": [
-                    _arg(a) for a in command._actions if a.dest not in _HIDDEN
-                ],
+                "args": [_arg(a) for a in command._actions if a.dest not in _HIDDEN],
             }
             for name, command in commands.items()
         ],
@@ -91,9 +89,7 @@ def _argv(
             if value is True:
                 flags.append(flag)
         elif kind == "bool":
-            no = next(
-                f for f in action.option_strings if f.startswith("--no-")
-            )
+            no = next(f for f in action.option_strings if f.startswith("--no-"))
             flags.append(flag if value is True else no)
         elif kind == "list":
             sep = r"\n+" if not flag else r"[\s,]+"

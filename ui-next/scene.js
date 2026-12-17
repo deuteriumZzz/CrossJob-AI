@@ -502,6 +502,7 @@
     svg.style.setProperty('--spd', spd);
     const gone = () => { if (S.st === 'run') return false; S.q.unshift(ev); K.nF.t = 0; return true; };
     const base = POSE.run.head;
+    emit('look', ev);
     if (S.ready > performance.now()) { await wait(S.ready - performance.now()); if (gone()) return; }
     K.ex.t = .9; K.ey.t = .4; K.nF.t = 1;                  // взгляд первым к углу, рука за ним
     await wait(240 * k); if (gone()) return;
@@ -524,7 +525,7 @@
     }
     K.ex.t = POSE.run.ex; K.ey.t = POSE.run.ey;
     S.steps++; cool(); blink();
-    if (ev.reason) { S.cut++; chip(ev.reason); K.brow.t = 1; K.head.t = base - 3; jolt('r', 2.4, 3, .18); } // хмурится, чуть отстраняется
+    if (ev.reason) { S.cut++; K.brow.t = 1; K.head.t = base - 3; jolt('r', 2.4, 3, .18); } // хмурится, чуть отстраняется
     else { S.sent++; restart(svg, 'okgo'); ctr(); K.brow.t = -1; K.ex.t = .95; K.ey.t = .9; }                // брови вверх, косится на счётчик
     emit('count', S.sent, S.cut, ev);
     await wait(380 * k); K.brow.t = 0; K.head.t = base; K.ex.t = POSE.run.ex; K.ey.t = POSE.run.ey;

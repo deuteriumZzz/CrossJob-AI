@@ -14,9 +14,7 @@ from src.job_sources.telegram_notify import (
 
 def test_notify_manual_login_required_mentions_source_and_timeout():
     parameters = {"secretsFile": "unused"}
-    with patch(
-        "src.job_sources.telegram_notify.notify_from_secrets"
-    ) as mock_notify:
+    with patch("src.job_sources.telegram_notify.notify_from_secrets") as mock_notify:
         notify_manual_login_required(parameters, "hh.ru", 300)
 
     mock_notify.assert_called_once()
@@ -112,9 +110,7 @@ if __name__ == "__main__":
     print("All tests passed.")
 
 
-def test_notify_keeps_unsent_message_and_delivers_it_later(
-    tmp_path, monkeypatch
-):
+def test_notify_keeps_unsent_message_and_delivers_it_later(tmp_path, monkeypatch):
     """Telegram недоступен — уведомление (например «HH: капча») не
     теряется: откладывается и уходит первым, когда связь вернётся."""
     from src.job_sources import telegram_notify as tn

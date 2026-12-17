@@ -50,9 +50,7 @@ class HHSession:
     def status(self, config_dir: Path, since: int = 0) -> dict[str, Any]:
         saved = config_dir / "resumes.json"
         resumes = (
-            json.loads(saved.read_text(encoding="utf-8"))
-            if saved.exists()
-            else None
+            json.loads(saved.read_text(encoding="utf-8")) if saved.exists() else None
         )
         with self._lock:
             return {
@@ -71,9 +69,7 @@ class HHSession:
     def search(self, config_dir: Path, params: dict[str, Any]) -> None:
         if not (config_dir / "resumes.json").exists():
             raise ValueError("Сначала подключите hh")
-        self._start(
-            config_dir, "search", json.dumps(params, ensure_ascii=False)
-        )
+        self._start(config_dir, "search", json.dumps(params, ensure_ascii=False))
 
     def run(self, config_dir: Path, request: dict[str, Any]) -> None:
         """Любая команда модуля; вывод приходит событиями {"line": ...}."""

@@ -36,15 +36,11 @@ class HimalayasSession:
             f"(email/пароль или Google) в открывшемся браузере "
             f"(до {LOGIN_TIMEOUT_SECONDS}с)."
         )
-        notify_manual_login_required(
-            parameters, "Himalayas", LOGIN_TIMEOUT_SECONDS
-        )
+        notify_manual_login_required(parameters, "Himalayas", LOGIN_TIMEOUT_SECONDS)
         deadline = time.monotonic() + LOGIN_TIMEOUT_SECONDS
         while "/login" in self.driver.current_url:
             if time.monotonic() > deadline:
-                raise RuntimeError(
-                    "Timed out waiting for himalayas.app login."
-                )
+                raise RuntimeError("Timed out waiting for himalayas.app login.")
             time.sleep(2)
 
     def quit(self) -> None:

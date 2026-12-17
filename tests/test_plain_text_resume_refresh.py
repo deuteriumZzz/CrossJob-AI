@@ -22,9 +22,7 @@ def test_force_refresh_overwrites_existing_plain_text_resume():
         with patch(
             "main.extract_plain_text_resume", return_value="fresh: true\n"
         ) as mock_extract:
-            result = main.force_refresh_plain_text_resume(
-                parameters, "sk-test"
-            )
+            result = main.force_refresh_plain_text_resume(parameters, "sk-test")
 
         mock_extract.assert_called_once()
         assert result == plain_text_file

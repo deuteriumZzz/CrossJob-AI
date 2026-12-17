@@ -87,9 +87,7 @@ def senders_replied(
         imap.login(credentials["address"], credentials["app_password"])
         imap.select("INBOX", readonly=True)
         for address in addresses:
-            status, data = imap.search(
-                None, f'(FROM "{address}" SINCE {since})'
-            )
+            status, data = imap.search(None, f'(FROM "{address}" SINCE {since})')
             if status == "OK" and data and data[0].split():
                 replied.add(address)
     return replied
@@ -112,18 +110,16 @@ def reply_texts(
         imap.login(credentials["address"], credentials["app_password"])
         imap.select("INBOX", readonly=True)
         for address in addresses:
-            status, data = imap.search(
-                None, f'(FROM "{address}" SINCE {since})'
-            )
+            status, data = imap.search(None, f'(FROM "{address}" SINCE {since})')
             if status != "OK" or not data or not data[0]:
                 continue
             last_num = data[0].split()[-1]
             status, parts = imap.fetch(last_num, "(BODY.PEEK[TEXT])")
             if status != "OK":
                 continue
-            body = b"".join(
-                p[1] for p in parts if isinstance(p, tuple)
-            ).decode("utf-8", "ignore")
+            body = b"".join(p[1] for p in parts if isinstance(p, tuple)).decode(
+                "utf-8", "ignore"
+            )
             texts[address] = body[:2000]
     return texts
 
@@ -142,9 +138,7 @@ def bounced_addresses(
         imap.login(credentials["address"], credentials["app_password"])
         imap.select("INBOX", readonly=True)
         for sender in ("mailer-daemon", "postmaster"):
-            status, data = imap.search(
-                None, f'(FROM "{sender}" SINCE {since})'
-            )
+            status, data = imap.search(None, f'(FROM "{sender}" SINCE {since})')
             if status != "OK" or not data or not data[0]:
                 continue
             for num in data[0].split()[-200:]:

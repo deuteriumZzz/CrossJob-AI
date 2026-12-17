@@ -16,9 +16,7 @@ def test_daily_limit_uses_override_from_work_preferences():
 
 
 def test_linkedin_daily_limit_falls_back_to_config_default():
-    assert (
-        main._linkedin_daily_limit({}) == main.LINKEDIN_DAILY_APPLICATION_LIMIT
-    )
+    assert main._linkedin_daily_limit({}) == main.LINKEDIN_DAILY_APPLICATION_LIMIT
 
 
 def test_linkedin_daily_limit_uses_override():
@@ -85,10 +83,7 @@ def test_daily_limit_per_source_override_wins_over_global():
 
 def test_daily_limit_per_source_falls_back_to_config_default():
     parameters = {"headhunter": {"auto_apply": True}}
-    assert (
-        main._daily_limit(parameters, "headhunter")
-        == main.DAILY_APPLICATION_LIMIT
-    )
+    assert main._daily_limit(parameters, "headhunter") == main.DAILY_APPLICATION_LIMIT
 
 
 def test_linkedin_daily_limit_still_uses_own_default_via_daily_limit():
@@ -152,15 +147,11 @@ def test_total_daily_limit_reached_counts_across_all_sources():
     with tempfile.TemporaryDirectory() as tmp:
         applied_log = AppliedLog(Path(tmp) / "applied_log.json")
         parameters = {"limits": {"total_daily_application_limit": 3}}
-        assert main._total_daily_limit_reached(parameters, applied_log) is (
-            False
-        )
+        assert main._total_daily_limit_reached(parameters, applied_log) is (False)
 
         _record_applied(applied_log, "headhunter", "1")
         _record_applied(applied_log, "getmatch", "1")
-        assert main._total_daily_limit_reached(parameters, applied_log) is (
-            False
-        )
+        assert main._total_daily_limit_reached(parameters, applied_log) is (False)
 
         _record_applied(applied_log, "linkedin", "1")
         assert main._total_daily_limit_reached(parameters, applied_log) is True

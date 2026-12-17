@@ -14,9 +14,7 @@ class FakeMessage:
 
 
 def test_telegram_message_to_job_maps_fields():
-    message = FakeMessage(
-        id=42, text="Ищем Python разработчика\nУдалённо, от 200К"
-    )
+    message = FakeMessage(id=42, text="Ищем Python разработчика\nУдалённо, от 200К")
     job = telegram_message_to_job("pythonjobs", message)
     assert job.role == "Ищем Python разработчика"
     assert job.link == "https://t.me/pythonjobs/42"
@@ -33,24 +31,17 @@ def test_matches_any_case_insensitive():
 
 def test_passes_telegram_filters_rejects_blacklisted_company_in_text():
     preferences = {"company_blacklist": ["wayfair"]}
-    assert (
-        _passes_telegram_filters("Vacancy at Wayfair, remote", preferences)
-        is False
-    )
+    assert _passes_telegram_filters("Vacancy at Wayfair, remote", preferences) is False
 
 
 def test_passes_telegram_filters_locations_allowlist_checks_full_text():
     preferences = {"locations": ["Berlin"]}
     assert (
-        _passes_telegram_filters(
-            "Ищем разработчика, Berlin office", preferences
-        )
+        _passes_telegram_filters("Ищем разработчика, Berlin office", preferences)
         is True
     )
     assert (
-        _passes_telegram_filters(
-            "Ищем разработчика, Moscow office", preferences
-        )
+        _passes_telegram_filters("Ищем разработчика, Moscow office", preferences)
         is False
     )
 

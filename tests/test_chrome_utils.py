@@ -81,9 +81,7 @@ def test_clear_profile_cache_keeps_normal_sized_preferences():
         profile_dir = Path(tmp)
         default_dir = profile_dir / "Default"
         default_dir.mkdir()
-        (default_dir / "Preferences").write_bytes(
-            b'{"profile": {"name": "x"}}'
-        )
+        (default_dir / "Preferences").write_bytes(b'{"profile": {"name": "x"}}')
 
         clear_profile_cache(profile_dir)
 
@@ -181,9 +179,9 @@ def test_launch_chrome_with_retry_clears_wdm_cache_only_on_retry():
         build_driver = MagicMock(
             side_effect=[Exception("tuple index out of range"), MagicMock()]
         )
-        with patch(
-            "src.utils.chrome_utils.Path.home", return_value=fake_home
-        ), patch("src.utils.chrome_utils.time.sleep"):
+        with patch("src.utils.chrome_utils.Path.home", return_value=fake_home), patch(
+            "src.utils.chrome_utils.time.sleep"
+        ):
             launch_chrome_with_retry(build_driver, profile_dir=None)
         assert build_driver.call_count == 2
         assert not wdm_cache.exists()

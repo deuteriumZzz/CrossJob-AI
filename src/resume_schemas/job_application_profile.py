@@ -63,9 +63,7 @@ class JobApplicationProfile:
     salary_expectations: SalaryExpectations
 
     def __init__(self, yaml_str: str):
-        logger.debug(
-            "Initializing JobApplicationProfile with provided YAML string"
-        )
+        logger.debug("Initializing JobApplicationProfile with provided YAML string")
         try:
             data = yaml.safe_load(yaml_str)
             logger.debug(f"YAML data successfully parsed: {data}")
@@ -73,32 +71,22 @@ class JobApplicationProfile:
             logger.error(f"Error parsing YAML file: {e}")
             raise ValueError("Error parsing YAML file.") from e
         except Exception as e:
-            logger.error(
-                f"Unexpected error occurred while parsing the YAML file: {e}"
-            )
+            logger.error(f"Unexpected error occurred while parsing the YAML file: {e}")
             raise RuntimeError(
                 "An unexpected error occurred while parsing the YAML file."
             ) from e
 
         if not isinstance(data, dict):
-            logger.error(
-                f"YAML data must be a dictionary, received: {type(data)}"
-            )
+            logger.error(f"YAML data must be a dictionary, received: {type(data)}")
             raise TypeError("YAML data must be a dictionary.")
 
         # Обрабатываем self_identification
         try:
             logger.debug("Processing self_identification")
-            self.self_identification = SelfIdentification(
-                **data["self_identification"]
-            )
-            logger.debug(
-                f"self_identification processed: {self.self_identification}"
-            )
+            self.self_identification = SelfIdentification(**data["self_identification"])
+            logger.debug(f"self_identification processed: {self.self_identification}")
         except KeyError as e:
-            logger.error(
-                f"Required field {e} is missing in self_identification data."
-            )
+            logger.error(f"Required field {e} is missing in self_identification data.")
             raise KeyError(
                 f"Required field {e} is missing in self_identification data."
             ) from e
@@ -106,9 +94,7 @@ class JobApplicationProfile:
             logger.error(f"Error in self_identification data: {e}")
             raise TypeError(f"Error in self_identification data: {e}") from e
         except AttributeError as e:
-            logger.error(
-                f"Attribute error in self_identification processing: {e}"
-            )
+            logger.error(f"Attribute error in self_identification processing: {e}")
             raise AttributeError(
                 "Attribute error in self_identification processing."
             ) from e
@@ -118,23 +104,16 @@ class JobApplicationProfile:
                 f"self_identification: {e}"
             )
             raise RuntimeError(
-                "An unexpected error occurred while processing "
-                "self_identification."
+                "An unexpected error occurred while processing " "self_identification."
             ) from e
 
         # Обрабатываем legal_authorization
         try:
             logger.debug("Processing legal_authorization")
-            self.legal_authorization = LegalAuthorization(
-                **data["legal_authorization"]
-            )
-            logger.debug(
-                f"legal_authorization processed: {self.legal_authorization}"
-            )
+            self.legal_authorization = LegalAuthorization(**data["legal_authorization"])
+            logger.debug(f"legal_authorization processed: {self.legal_authorization}")
         except KeyError as e:
-            logger.error(
-                f"Required field {e} is missing in legal_authorization data."
-            )
+            logger.error(f"Required field {e} is missing in legal_authorization data.")
             raise KeyError(
                 f"Required field {e} is missing in legal_authorization data."
             ) from e
@@ -142,9 +121,7 @@ class JobApplicationProfile:
             logger.error(f"Error in legal_authorization data: {e}")
             raise TypeError(f"Error in legal_authorization data: {e}") from e
         except AttributeError as e:
-            logger.error(
-                f"Attribute error in legal_authorization processing: {e}"
-            )
+            logger.error(f"Attribute error in legal_authorization processing: {e}")
             raise AttributeError(
                 "Attribute error in legal_authorization processing."
             ) from e
@@ -154,21 +131,16 @@ class JobApplicationProfile:
                 f"legal_authorization: {e}"
             )
             raise RuntimeError(
-                "An unexpected error occurred while processing "
-                "legal_authorization."
+                "An unexpected error occurred while processing " "legal_authorization."
             ) from e
 
         # Обрабатываем work_preferences
         try:
             logger.debug("Processing work_preferences")
             self.work_preferences = WorkPreferences(**data["work_preferences"])
-            logger.debug(
-                f"Work_preferences processed: {self.work_preferences}"
-            )
+            logger.debug(f"Work_preferences processed: {self.work_preferences}")
         except KeyError as e:
-            logger.error(
-                f"Required field {e} is missing in work_preferences data."
-            )
+            logger.error(f"Required field {e} is missing in work_preferences data.")
             raise KeyError(
                 f"Required field {e} is missing in work_preferences data."
             ) from e
@@ -176,9 +148,7 @@ class JobApplicationProfile:
             logger.error(f"Error in work_preferences data: {e}")
             raise TypeError(f"Error in work_preferences data: {e}") from e
         except AttributeError as e:
-            logger.error(
-                f"Attribute error in work_preferences processing: {e}"
-            )
+            logger.error(f"Attribute error in work_preferences processing: {e}")
             raise AttributeError(
                 "Attribute error in work_preferences processing."
             ) from e
@@ -188,8 +158,7 @@ class JobApplicationProfile:
                 f"work_preferences: {e}"
             )
             raise RuntimeError(
-                "An unexpected error occurred while processing "
-                "work_preferences."
+                "An unexpected error occurred while processing " "work_preferences."
             ) from e
 
         # Обрабатываем availability
@@ -198,9 +167,7 @@ class JobApplicationProfile:
             self.availability = Availability(**data["availability"])
             logger.debug(f"Availability processed: {self.availability}")
         except KeyError as e:
-            logger.error(
-                f"Required field {e} is missing in availability data."
-            )
+            logger.error(f"Required field {e} is missing in availability data.")
             raise KeyError(
                 f"Required field {e} is missing in availability data."
             ) from e
@@ -209,32 +176,22 @@ class JobApplicationProfile:
             raise TypeError(f"Error in availability data: {e}") from e
         except AttributeError as e:
             logger.error(f"Attribute error in availability processing: {e}")
-            raise AttributeError(
-                "Attribute error in availability processing."
-            ) from e
+            raise AttributeError("Attribute error in availability processing.") from e
         except Exception as e:
             logger.error(
-                "An unexpected error occurred while processing "
-                f"availability: {e}"
+                "An unexpected error occurred while processing " f"availability: {e}"
             )
             raise RuntimeError(
-                "An unexpected error occurred while processing "
-                "availability."
+                "An unexpected error occurred while processing " "availability."
             ) from e
 
         # Обрабатываем salary_expectations
         try:
             logger.debug("Processing salary_expectations")
-            self.salary_expectations = SalaryExpectations(
-                **data["salary_expectations"]
-            )
-            logger.debug(
-                f"salary_expectations processed: {self.salary_expectations}"
-            )
+            self.salary_expectations = SalaryExpectations(**data["salary_expectations"])
+            logger.debug(f"salary_expectations processed: {self.salary_expectations}")
         except KeyError as e:
-            logger.error(
-                f"Required field {e} is missing in salary_expectations data."
-            )
+            logger.error(f"Required field {e} is missing in salary_expectations data.")
             raise KeyError(
                 f"Required field {e} is missing in salary_expectations data."
             ) from e
@@ -242,9 +199,7 @@ class JobApplicationProfile:
             logger.error(f"Error in salary_expectations data: {e}")
             raise TypeError(f"Error in salary_expectations data: {e}") from e
         except AttributeError as e:
-            logger.error(
-                f"Attribute error in salary_expectations processing: {e}"
-            )
+            logger.error(f"Attribute error in salary_expectations processing: {e}")
             raise AttributeError(
                 "Attribute error in salary_expectations processing."
             ) from e
@@ -254,18 +209,13 @@ class JobApplicationProfile:
                 f"salary_expectations: {e}"
             )
             raise RuntimeError(
-                "An unexpected error occurred while processing "
-                "salary_expectations."
+                "An unexpected error occurred while processing " "salary_expectations."
             ) from e
 
-        logger.debug(
-            "JobApplicationProfile initialization completed successfully."
-        )
+        logger.debug("JobApplicationProfile initialization completed successfully.")
 
     def __str__(self):
-        logger.debug(
-            "Generating string representation of JobApplicationProfile"
-        )
+        logger.debug("Generating string representation of JobApplicationProfile")
 
         def format_dataclass(obj):
             return "\n".join(

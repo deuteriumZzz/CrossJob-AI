@@ -19,10 +19,7 @@ def test_common_formats_drive_every_platform():
     for source in ("getmatch", "habr_career", "avito"):
         assert remote_only(remote, source) is True
         # свой флаг площадки не перебивает общий выбор
-        assert (
-            remote_only({**remote, source: {"remote_only": False}}, source)
-            is True
-        )
+        assert remote_only({**remote, source: {"remote_only": False}}, source) is True
         assert remote_only({**remote, "hybrid": True}, source) is False
 
 
@@ -37,10 +34,7 @@ def test_linkedin_without_chosen_format_does_not_restrict_it():
 
 
 def test_linkedin_follows_common_formats():
-    assert (
-        linkedin_search_params({"remote": True, "hybrid": True})["f_WT"]
-        == "2,3"
-    )
+    assert linkedin_search_params({"remote": True, "hybrid": True})["f_WT"] == "2,3"
     assert linkedin_search_params({"onsite": True})["f_WT"] == "1"
 
 
@@ -65,8 +59,7 @@ def test_djinni_employment_only_for_a_single_format():
     assert djinni_employment({"remote": True, "onsite": True}) is None
     assert djinni_employment({}) is None
     assert (
-        search_params("Python Developer", 1, {"remote": True})["employment"]
-        == "remote"
+        search_params("Python Developer", 1, {"remote": True})["employment"] == "remote"
     )
     assert "employment" not in search_params("Python Developer", 1)
 
@@ -193,8 +186,7 @@ def test_himalayas_query():
         }
     )
     assert query == (
-        "&type=full-time,intern&experience=entry-level,senior"
-        "&salary-required=true"
+        "&type=full-time,intern&experience=entry-level,senior" "&salary-required=true"
     )
 
 
@@ -231,10 +223,7 @@ def test_period_filter_by_vacancy_date_for_djinni_and_habr():
             "identifier": i,
             "datePosted": date,
         }
-        return (
-            '<script type="application/ld+json">'
-            f"{json.dumps(item)}</script>"
-        )
+        return '<script type="application/ld+json">' f"{json.dumps(item)}</script>"
 
     html = ld(1, fresh) + ld(2, old)
     jobs = parse_jobs(html, preferences=prefs)

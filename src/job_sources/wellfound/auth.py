@@ -24,9 +24,7 @@ _STABLE_SECONDS = 8
 
 
 def _login_finished(url: str) -> bool:
-    return "wellfound.com" in urlparse(url).netloc and not _NOT_DONE_RE.search(
-        url
-    )
+    return "wellfound.com" in urlparse(url).netloc and not _NOT_DONE_RE.search(url)
 
 
 class WellfoundSession:
@@ -59,16 +57,12 @@ class WellfoundSession:
                 "Пароль всегда придумывает и вводит сам пользователь — "
                 "бот его никогда не создаёт и не хранит."
             )
-            notify_manual_login_required(
-                parameters, "Wellfound", LOGIN_TIMEOUT_SECONDS
-            )
+            notify_manual_login_required(parameters, "Wellfound", LOGIN_TIMEOUT_SECONDS)
             deadline = time.monotonic() + LOGIN_TIMEOUT_SECONDS
             stable_since = None
             while True:
                 if time.monotonic() > deadline:
-                    raise RuntimeError(
-                        "Timed out waiting for wellfound.com login."
-                    )
+                    raise RuntimeError("Timed out waiting for wellfound.com login.")
                 if _login_finished(driver.current_url):
                     stable_since = stable_since or time.monotonic()
                     if time.monotonic() - stable_since >= _STABLE_SECONDS:

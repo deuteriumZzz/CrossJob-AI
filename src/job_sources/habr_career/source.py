@@ -46,9 +46,9 @@ class HabrCareerSource:
         # Общие «Уровни» («Что ищу»): Habr принимает один уровень за запрос —
         # ищем по каждому выбранному (дешёвый HTTP). Не выбраны — своя
         # настройка площадки.
-        qualifications: list[Optional[str]] = [
-            *habr_qualifications(preferences)
-        ] or [qualification]
+        qualifications: list[Optional[str]] = [*habr_qualifications(preferences)] or [
+            qualification
+        ]
         for position, qualification in itertools.product(
             effective_list(preferences, "habr_career", "positions"),
             qualifications,
@@ -66,9 +66,7 @@ class HabrCareerSource:
                         remote_only=remote_only,
                         qualification=qualification,
                         employment_type=employment_type,
-                        only_with_salary=bool(
-                            preferences.get("only_with_salary")
-                        ),
+                        only_with_salary=bool(preferences.get("only_with_salary")),
                     )
                 except PlatformBlockedError:
                     raise

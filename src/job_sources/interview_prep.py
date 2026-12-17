@@ -49,9 +49,7 @@ def generate_interview_prep(
     llm_api_key: str,
 ) -> str:
     chain = (
-        _PREP_PROMPT
-        | get_chat_llm(llm_api_key, temperature=0.3)
-        | StrOutputParser()
+        _PREP_PROMPT | get_chat_llm(llm_api_key, temperature=0.3) | StrOutputParser()
     )
     return chain.invoke(
         {

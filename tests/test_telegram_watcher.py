@@ -18,9 +18,7 @@ def test_match_keywords_and_defaults():
     assert w.match_keywords(
         "Ищем Python backend-разработчика", ["python", "go"], []
     ) == ["python"]
-    assert (
-        w.match_keywords("Python, офис в Москве", ["python"], ["офис"]) == []
-    )
+    assert w.match_keywords("Python, офис в Москве", ["python"], ["офис"]) == []
     assert w.match_keywords("Java developer", ["python"], []) == []
     assert w.default_keywords(["Python разработчик", "Backend developer"]) == [
         "python",
@@ -39,16 +37,14 @@ def test_legacy_post_recovers_explicit_recipient_without_changing_file(
     }
     post_id = w.save_watch_post(tmp_path, post)
     recovered = w.get_watch_post(tmp_path, post_id)
-    assert recovered["contacts"] == [
-        {"kind": "telegram", "value": "nextbit_hr"}
-    ]
+    assert recovered["contacts"] == [{"kind": "telegram", "value": "nextbit_hr"}]
     assert recovered["recipient_options"] == [
         {"kind": "telegram", "value": "nextbit_hr", "source": "explicit"}
     ]
     assert post["contacts"] == []
-    assert "recipient_options" not in (
-        tmp_path / w.WATCH_POSTS_FILE
-    ).read_text(encoding="utf-8")
+    assert "recipient_options" not in (tmp_path / w.WATCH_POSTS_FILE).read_text(
+        encoding="utf-8"
+    )
 
 
 def test_recipient_options_keep_multiple_explicit_addresses_and_ambiguity():
@@ -63,9 +59,9 @@ def test_recipient_options_keep_multiple_explicit_addresses_and_ambiguity():
     ]
     ambiguous = "Python developer, @first_hr и @second_hr"
     assert post_recipient_options(ambiguous, "prog_itjobs") == []
-    assert post_recipient_options(
-        "Python developer, @only_hr", "prog_itjobs"
-    ) == [{"kind": "telegram", "value": "only_hr", "source": "single"}]
+    assert post_recipient_options("Python developer, @only_hr", "prog_itjobs") == [
+        {"kind": "telegram", "value": "only_hr", "source": "single"}
+    ]
 
 
 def test_contact_line_excludes_handle_labeled_as_source_channel():
@@ -89,9 +85,7 @@ def test_resaving_post_preserves_manual_contact_and_removed_status(tmp_path):
     w.update_watch_post(
         tmp_path,
         post_id,
-        contacts=[
-            {"kind": "telegram", "value": "hr_anna", "source": "manual"}
-        ],
+        contacts=[{"kind": "telegram", "value": "hr_anna", "source": "manual"}],
         status="removed",
     )
     w.save_watch_post(tmp_path, {**post, "contacts": []})
@@ -229,9 +223,7 @@ def test_handle_post_skips_llm_call_when_flag_disabled(monkeypatch):
             },
         )
         watcher.client = _FakeClient()
-        asyncio.run(
-            watcher._on_channel_post(_event("Ищем Python-разработчика"))
-        )
+        asyncio.run(watcher._on_channel_post(_event("Ищем Python-разработчика")))
     assert called == []
 
 
@@ -282,10 +274,7 @@ def test_match_keywords_rejects_candidate_self_posts():
         == []
     )
     assert (
-        w.match_keywords(
-            "Резюме: Python developer, 3 года опыта", ["python"], []
-        )
-        == []
+        w.match_keywords("Резюме: Python developer, 3 года опыта", ["python"], []) == []
     )
     assert w.match_keywords(
         "Ищем Python backend-разработчика в команду", ["python"], []
@@ -403,9 +392,7 @@ def test_channel_post_forwarded_with_header_once():
             {"outputFileDirectory": Path(tmp), "dataFolder": Path(tmp)},
         )
         watcher.client = _FakeClient()
-        post = (
-            "Acme ищет Python-разработчика. Пишите @anna_hr или jobs@acme.io"
-        )
+        post = "Acme ищет Python-разработчика. Пишите @anna_hr или jobs@acme.io"
         asyncio.run(watcher._on_channel_post(_event(post)))
         asyncio.run(
             watcher._on_channel_post(_event(post, msg_id=6, channel="other"))
@@ -692,9 +679,7 @@ def test_telegram_resumes_folder_and_keyboard():
         ]
         assert rows[1][0]["callback_data"] == "l:abc:0"
         assert rows[2][0]["callback_data"] == "l:abc:1"
-        assert all(
-            len(b["callback_data"].encode()) <= 64 for r in rows for b in r
-        )
+        assert all(len(b["callback_data"].encode()) <= 64 for r in rows for b in r)
 
 
 def _button_env(tmp, monkeypatch):
@@ -709,9 +694,7 @@ def _button_env(tmp, monkeypatch):
         "personal_information:\n  name: Ann\n  surname: K\n", encoding="utf-8"
     )
     secrets = data / "secrets.yaml"
-    secrets.write_text(
-        "telegram:\n  api_id: 1\n  api_hash: h\n", encoding="utf-8"
-    )
+    secrets.write_text("telegram:\n  api_id: 1\n  api_hash: h\n", encoding="utf-8")
     params = {
         "dataFolder": data,
         "outputFileDirectory": out,
@@ -752,8 +735,7 @@ def _button_env(tmp, monkeypatch):
     monkeypatch.setattr(
         main,
         "bot_request",
-        lambda token, method, payload: calls["bot"].append((method, payload))
-        or {},
+        lambda token, method, payload: calls["bot"].append((method, payload)) or {},
     )
     cb = lambda data_: {  # noqa: E731
         "id": "cq1",
@@ -774,9 +756,7 @@ def test_quick_hello_with_resume(monkeypatch):
             )
         ]
         assert calls["files"] == [("anna_hr", "cv_ru.pdf")]
-        edited = [p for m, p in calls["bot"] if m == "editMessageReplyMarkup"][
-            0
-        ]
+        edited = [p for m, p in calls["bot"] if m == "editMessageReplyMarkup"][0]
         assert (
             "✅ Отправлено @anna_hr + резюме"
             in edited["reply_markup"]["inline_keyboard"][0][0]["text"]
@@ -785,8 +765,7 @@ def test_quick_hello_with_resume(monkeypatch):
             params["outputFileDirectory"] / "telegram_conversations.json"
         )
         assert (
-            conv.get("anna_hr")["messages"][0]["job_link"]
-            == "https://t.me/geekjobs/5"
+            conv.get("anna_hr")["messages"][0]["job_link"] == "https://t.me/geekjobs/5"
         )
         [card] = ContactBook(params["outputFileDirectory"]).all().values()
         assert card["contacts"][0]["value"] == "anna_hr"
@@ -831,10 +810,7 @@ def test_stale_resume_button_fails_without_sending(monkeypatch):
             for method, payload in calls["bot"]
             if method == "editMessageReplyMarkup"
         ][0]
-        assert (
-            "недоступно"
-            in edited["reply_markup"]["inline_keyboard"][0][0]["text"]
-        )
+        assert "недоступно" in edited["reply_markup"]["inline_keyboard"][0][0]["text"]
 
 
 def test_llm_letter_saved_to_telegram_folder_then_sent(monkeypatch):
@@ -849,9 +825,7 @@ def test_llm_letter_saved_to_telegram_folder_then_sent(monkeypatch):
             },
         )
         main._handle_vacancy_button(params, "key", "T", cb(f"l:{post_id}:0"))
-        letters = list(
-            (params["dataFolder"] / "telegram" / "letters").glob("*.txt")
-        )
+        letters = list((params["dataFolder"] / "telegram" / "letters").glob("*.txt"))
         assert len(letters) == 1 and "3 примера" in letters[0].read_text(
             encoding="utf-8"
         )
@@ -899,22 +873,12 @@ def test_bot_delivery_sends_buttons(monkeypatch):
         watcher.bot = ("T", "42")
         watcher.client = _FakeClient()
         asyncio.run(
-            watcher._on_channel_post(
-                _event("Python Dev в Acme, пишите @anna_hr")
-            )
+            watcher._on_channel_post(_event("Python Dev в Acme, пишите @anna_hr"))
         )
         [payload] = sent
-        assert (
-            payload["chat_id"] == "42"
-            and "🎯 python · @geekjobs" in payload["text"]
-        )
-        assert (
-            payload["reply_markup"]["inline_keyboard"][0][0]["text"]
-            == "👋 @anna_hr"
-        )
-        assert (
-            watcher.client.forwarded == []
-        )  # с ботом — без пересылки в «Избранное»
+        assert payload["chat_id"] == "42" and "🎯 python · @geekjobs" in payload["text"]
+        assert payload["reply_markup"]["inline_keyboard"][0][0]["text"] == "👋 @anna_hr"
+        assert watcher.client.forwarded == []  # с ботом — без пересылки в «Избранное»
 
 
 def test_bot_delivery_routes_into_topic_when_available(monkeypatch):
@@ -928,9 +892,7 @@ def test_bot_delivery_routes_into_topic_when_available(monkeypatch):
             "bot_request",
             lambda token, method, payload: sent.append(payload) or {},
         )
-        monkeypatch.setattr(
-            w, "get_or_create_topic", lambda parameters, category: 99
-        )
+        monkeypatch.setattr(w, "get_or_create_topic", lambda parameters, category: 99)
         watcher = w.TelegramWatcher(
             1,
             "h",
@@ -944,9 +906,7 @@ def test_bot_delivery_routes_into_topic_when_available(monkeypatch):
         watcher.bot = ("T", "42")
         watcher.client = _FakeClient()
         asyncio.run(
-            watcher._on_channel_post(
-                _event("Python Dev в Acme, пишите @anna_hr")
-            )
+            watcher._on_channel_post(_event("Python Dev в Acme, пишите @anna_hr"))
         )
         [payload] = sent
         assert payload["message_thread_id"] == 99
@@ -988,12 +948,9 @@ def test_email_letter_sent_via_gmail_with_chosen_resume(monkeypatch):
         main._handle_vacancy_button(params, "key", "T", cb(f"l:{post_id}:0"))
         draft_msg = [p for m, p in calls["bot"] if m == "sendMessage"][-1]
         buttons = [
-            b["callback_data"]
-            for b in draft_msg["reply_markup"]["inline_keyboard"][0]
+            b["callback_data"] for b in draft_msg["reply_markup"]["inline_keyboard"][0]
         ]
-        assert all(
-            not b.endswith(":-1") for b in buttons
-        )  # у письма резюме всегда
+        assert all(not b.endswith(":-1") for b in buttons)  # у письма резюме всегда
         main._handle_vacancy_button(params, "key", "T", cb(buttons[0]))
         [mail] = mails
         assert mail["To"] == "jobs@acme.io"
@@ -1035,9 +992,7 @@ def test_new_channels_picked_up_without_restart(tmp_path, monkeypatch):
     monkeypatch.setattr(w.asyncio, "sleep", no_sleep)
     asyncio.run(tw._watch_settings())
     assert subscribed == [["old", "new_one"]] and tw.keywords == ["go"]
-    assert tw.parameters["resume_routing"] == {
-        "telegram_en": "telegram/new.pdf"
-    }
+    assert tw.parameters["resume_routing"] == {"telegram_en": "telegram/new.pdf"}
 
 
 def test_watch_settings_refreshes_llm_vacancy_filter_without_restart(
@@ -1123,9 +1078,7 @@ def test_email_from_post_marks_base_and_do_not_write(monkeypatch):
         )
         (params["dataFolder"] / main.RESUME_PDF).write_bytes(b"%PDF")
         contact = {"kind": "email", "value": "HR@acme.io"}
-        ContactBook(out).add(
-            "Acme", [{**contact, "source": "пост в @geekjobs"}]
-        )
+        ContactBook(out).add("Acme", [{**contact, "source": "пост в @geekjobs"}])
         post_id = w.save_watch_post(
             out,
             {
@@ -1164,9 +1117,7 @@ def test_email_from_post_marks_base_and_do_not_write(monkeypatch):
             )
 
         assert status() == "written"
-        monkeypatch.setattr(
-            main, "bounced_addresses", lambda creds, addrs: set()
-        )
+        monkeypatch.setattr(main, "bounced_addresses", lambda creds, addrs: set())
         monkeypatch.setattr(
             main, "senders_replied", lambda creds, addrs: {"hr@acme.io"}
         )
@@ -1275,9 +1226,7 @@ def test_automatic_send_is_visible_as_queued_then_sent(monkeypatch, tmp_path):
             "message_delay_max_seconds": 0,
         },
     )
-    monkeypatch.setattr(
-        watcher, "_auto_message_text", lambda *args: ("Hello HR", "")
-    )
+    monkeypatch.setattr(watcher, "_auto_message_text", lambda *args: ("Hello HR", ""))
     asyncio.run(watcher._on_channel_post(_event("Python Dev, @anna_hr")))
 
     posts = w.list_watch_posts(tmp_path)
@@ -1302,14 +1251,10 @@ def test_automatic_send_uses_explicit_recipient_among_other_mentions(
 ):
     monkeypatch.setattr(w, "_llm_check_post", lambda *args: (True, ""))
     watcher = _llm_watcher(str(tmp_path), {"auto_message": True})
-    monkeypatch.setattr(
-        watcher, "_auto_message_text", lambda *args: ("Hello HR", "")
-    )
+    monkeypatch.setattr(watcher, "_auto_message_text", lambda *args: ("Hello HR", ""))
     asyncio.run(
         watcher._on_channel_post(
-            _event(
-                "Python developer\nПубликация @other_jobs\nСвязь: @nextbit_hr"
-            )
+            _event("Python developer\nПубликация @other_jobs\nСвязь: @nextbit_hr")
         )
     )
     [post] = w.list_watch_posts(tmp_path).values()
@@ -1327,9 +1272,7 @@ def test_automatic_send_does_not_guess_between_two_unnamed_contacts(
     monkeypatch.setattr(w, "bot_request", lambda *args: {})
     watcher = _llm_watcher(str(tmp_path), {"auto_message": True})
     asyncio.run(
-        watcher._on_channel_post(
-            _event("Python developer, @first_hr, @second_hr")
-        )
+        watcher._on_channel_post(_event("Python developer, @first_hr, @second_hr"))
     )
     [post] = w.list_watch_posts(tmp_path).values()
     assert post.get("status", "new") == "new"
@@ -1347,19 +1290,14 @@ def test_failed_auto_send_needs_review_instead_of_false_sent(tmp_path):
         "status": "queued",
     }
     post_id = w.save_watch_post(tmp_path, post)
-    w.queue_telegram_send(
-        tmp_path, "anna_hr", "Hello", post["link"], 0, 0, post=post
-    )
+    w.queue_telegram_send(tmp_path, "anna_hr", "Hello", post["link"], 0, 0, post=post)
 
     def fail_send(contact, text):
         raise TimeoutError("No acknowledgement")
 
     w.flush_pending_telegram_sends(fail_send, tmp_path, None)
     assert w.get_watch_post(tmp_path, post_id)["status"] == "send_unknown"
-    assert (
-        TelegramConversations(tmp_path / "telegram_conversations.json").all()
-        == []
-    )
+    assert TelegramConversations(tmp_path / "telegram_conversations.json").all() == []
 
 
 def test_channel_deletion_removes_matching_parser_post_only(tmp_path):
@@ -1383,21 +1321,15 @@ def test_channel_deletion_removes_matching_parser_post_only(tmp_path):
     )
 
     asyncio.run(
-        watcher._on_channel_deleted(
-            SimpleNamespace(chat_id=-1001, deleted_ids=[5])
-        )
+        watcher._on_channel_deleted(SimpleNamespace(chat_id=-1001, deleted_ids=[5]))
     )
 
     assert w.get_watch_post(tmp_path, removed)["status"] == "source_deleted"
     assert w.get_watch_post(tmp_path, kept).get("status", "new") == "new"
 
 
-@pytest.mark.parametrize(
-    "stored_channel", ["@geekjobs", "https://t.me/geekjobs"]
-)
-def test_channel_deletion_matches_legacy_channel_formats(
-    tmp_path, stored_channel
-):
+@pytest.mark.parametrize("stored_channel", ["@geekjobs", "https://t.me/geekjobs"])
+def test_channel_deletion_matches_legacy_channel_formats(tmp_path, stored_channel):
     watcher = _llm_watcher(str(tmp_path), {})
     watcher._channel_names_by_chat_id = {-1001: "geekjobs"}
     post_id = w.save_watch_post(
@@ -1410,9 +1342,7 @@ def test_channel_deletion_matches_legacy_channel_formats(
     )
 
     asyncio.run(
-        watcher._on_channel_deleted(
-            SimpleNamespace(chat_id=-1001, deleted_ids=[5])
-        )
+        watcher._on_channel_deleted(SimpleNamespace(chat_id=-1001, deleted_ids=[5]))
     )
     assert w.get_watch_post(tmp_path, post_id)["status"] == "source_deleted"
 
@@ -1483,9 +1413,9 @@ def test_buttons_mark_contacts_already_written_or_queued():
 
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
-        TelegramConversations(
-            out / "telegram_conversations.json"
-        ).record_outbound("anna_hr", "Здравствуйте")
+        TelegramConversations(out / "telegram_conversations.json").record_outbound(
+            "anna_hr", "Здравствуйте"
+        )
         CampaignStore(out).create(
             "all", [{"key": "acme", "email": "hr@acme.io", "company": "Acme"}]
         )
@@ -1518,9 +1448,7 @@ def test_pending_telegram_sends_queue_and_flush():
     и мы в рабочих часах, остальное остаётся в очереди."""
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
-        w.queue_telegram_send(
-            out, "hr_user", "текст письма", "https://t.me/c/1", 0, 0
-        )
+        w.queue_telegram_send(out, "hr_user", "текст письма", "https://t.me/c/1", 0, 0)
         assert w.pending_telegram_sends_count(out) == 1
 
         sent = []
@@ -1569,9 +1497,7 @@ def test_pending_telegram_send_attaches_resume_file_after_text():
             lambda contact, text: None,
             out,
             None,
-            send_file_fn=lambda contact, path: sent_files.append(
-                (contact, path)
-            ),
+            send_file_fn=lambda contact, path: sent_files.append((contact, path)),
         )
         assert sent_files == [("hr_user", "/tmp/resume.pdf")]
 
@@ -1583,9 +1509,7 @@ def test_pending_telegram_send_attaches_resume_file_after_text():
             lambda contact, text: None,
             out,
             None,
-            send_file_fn=lambda contact, path: sent_files.append(
-                (contact, path)
-            ),
+            send_file_fn=lambda contact, path: sent_files.append((contact, path)),
         )
         assert sent_files == [("hr_user", "/tmp/resume.pdf")]
         assert w.pending_telegram_sends_count(out) == 0
@@ -1601,9 +1525,9 @@ def test_auto_queue_skips_contact_already_messaged_before_flush(tmp_path):
     }
     post_id = w.save_watch_post(tmp_path, post)
     w.queue_telegram_send(tmp_path, "anna_hr", "Hello", post["link"], 0, 0)
-    TelegramConversations(
-        tmp_path / "telegram_conversations.json"
-    ).record_outbound("anna_hr", "Already sent")
+    TelegramConversations(tmp_path / "telegram_conversations.json").record_outbound(
+        "anna_hr", "Already sent"
+    )
     sent = []
     w.flush_pending_telegram_sends(
         lambda contact, text: sent.append((contact, text)), tmp_path, None
@@ -1680,9 +1604,7 @@ def test_poll_missed_posts_picks_up_posts_live_updates_lost():
         assert w._load_last_post_ids(Path(tmp)) == {"p_rabota": 1853}
 
         history += [
-            SimpleNamespace(
-                message="KVINT: Python Backend Developer", id=1854
-            ),
+            SimpleNamespace(message="KVINT: Python Backend Developer", id=1854),
             SimpleNamespace(message="QSOFT: Python-разработчик", id=1856),
         ]
         asyncio.run(watcher._poll_missed_posts(object(), "p_rabota"))
@@ -1715,31 +1637,21 @@ def test_reposted_vacancy_is_not_delivered_again_after_restart():
         )
         first = make()
         first.client = _FakeClient()
-        asyncio.run(
-            first._handle_post("p_rabota", SimpleNamespace(message=post, id=1))
-        )
+        asyncio.run(first._handle_post("p_rabota", SimpleNamespace(message=post, id=1)))
         assert first.client.forwarded == [("me", 1)]
 
         restarted = make()  # новый процесс: память пуста
         restarted.client = _FakeClient()
         restarted._seed_seen()
         asyncio.run(
-            restarted._handle_post(
-                "job_python", SimpleNamespace(message=post, id=7)
-            )
+            restarted._handle_post("job_python", SimpleNamespace(message=post, id=7))
         )
         assert restarted.client.forwarded == []
-        other = (
-            "Python-разработчик, другая компания. hr@acme.ru\n" + "иное " * 20
-        )
+        other = "Python-разработчик, другая компания. hr@acme.ru\n" + "иное " * 20
         asyncio.run(
-            restarted._handle_post(
-                "job_python", SimpleNamespace(message=other, id=8)
-            )
+            restarted._handle_post("job_python", SimpleNamespace(message=other, id=8))
         )
-        assert restarted.client.forwarded == [
-            ("me", 8)
-        ]  # та же почта, другая вакансия
+        assert restarted.client.forwarded == [("me", 8)]  # та же почта, другая вакансия
 
 
 def test_llm_check_post_accepts_format_without_label(monkeypatch):
@@ -1747,9 +1659,7 @@ def test_llm_check_post_accepts_format_without_label(monkeypatch):
     from unittest.mock import MagicMock
 
     llm = MagicMock()
-    llm.invoke.return_value = SimpleNamespace(
-        content="VACANCY: ДА\nROLE: ДА\nremote"
-    )
+    llm.invoke.return_value = SimpleNamespace(content="VACANCY: ДА\nROLE: ДА\nremote")
     monkeypatch.setattr(
         "src.job_sources.llm_provider.get_chat_llm", lambda *a, **k: llm
     )

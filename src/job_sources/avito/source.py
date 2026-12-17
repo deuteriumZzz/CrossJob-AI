@@ -24,9 +24,7 @@ class AvitoSource:
         # отличие от experience_level у GetMatch).
         experience_level = av_prefs.get("qualification") or ""
         employment_type = (
-            single_employment(preferences)
-            or av_prefs.get("employment_type")
-            or ""
+            single_employment(preferences) or av_prefs.get("employment_type") or ""
         )
 
         for position in effective_list(preferences, "avito", "positions"):

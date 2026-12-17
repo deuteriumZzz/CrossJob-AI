@@ -69,9 +69,7 @@ def parse_search_dates(html: str) -> dict[str, str]:
             continue
         href = str(link.get("href", ""))
         if href.startswith("/vacancies/"):
-            dates[href.removeprefix("/vacancies/")] = str(
-                stamp.get("datetime", "")
-            )
+            dates[href.removeprefix("/vacancies/")] = str(stamp.get("datetime", ""))
     return dates
 
 
@@ -86,9 +84,7 @@ def habr_vacancy_to_job(html: str, vacancy_id: str) -> Job:
 
     title = soup.select_one(".vacancy-header__title .page-title__title")
     company = soup.select_one(".vacancy-company__title")
-    salary = soup.select_one(
-        ".vacancy-header__salary .predicted-salary__title"
-    )
+    salary = soup.select_one(".vacancy-header__salary .predicted-salary__title")
     description = soup.select_one(".vacancy-description__text")
 
     return Job(

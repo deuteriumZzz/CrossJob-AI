@@ -30,9 +30,7 @@ def test_telegram_source_keeps_only_last_seven_days_by_default():
         )
     )
 
-    jobs = source.search(
-        {"positions": ["Python"], "telegram": {"channels": ["jobs"]}}
-    )
+    jobs = source.search({"positions": ["Python"], "telegram": {"channels": ["jobs"]}})
 
     assert [job.external_id for job in jobs] == ["jobs_1"]
 

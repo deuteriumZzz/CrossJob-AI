@@ -167,9 +167,7 @@ def score_job_fit(
             if result is not None:
                 return cast(FitAssessment, result)
         except Exception as e:
-            logger.warning(
-                f"Оценка вакансии «{job.role}» не получена от ИИ: {e}"
-            )
+            logger.warning(f"Оценка вакансии «{job.role}» не получена от ИИ: {e}")
         if pause is not None:
             time.sleep(pause)
     # Fail closed: раньше при сбое возвращалось 10/10 («fail open»), и при

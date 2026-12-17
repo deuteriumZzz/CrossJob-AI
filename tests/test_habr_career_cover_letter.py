@@ -59,15 +59,11 @@ def _apply(driver, letter=LETTER):
     with patch(
         "src.job_sources.habr_career.client.init_browser",
         return_value=driver,
-    ), patch(
-        "src.job_sources.habr_career.client.raise_if_page_blocked"
-    ), patch(
+    ), patch("src.job_sources.habr_career.client.raise_if_page_blocked"), patch(
         "src.job_sources.habr_career.client.time.sleep"
     ):
         client = HabrCareerClient("profile")
-        return client, client.apply(
-            "https://career.habr.com/vacancies/1", letter
-        )
+        return client, client.apply("https://career.habr.com/vacancies/1", letter)
 
 
 def test_letter_goes_into_post_apply_form():

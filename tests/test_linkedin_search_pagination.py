@@ -127,9 +127,7 @@ def test_hung_page_keeps_found_jobs_and_opens_fresh_tab(monkeypatch):
 
         def get(self, url):
             if "start=25" in url:
-                raise TimeoutException(
-                    "Timed out receiving message from renderer"
-                )
+                raise TimeoutException("Timed out receiving message from renderer")
             super().get(url)
 
         class switch_to:  # noqa: N801

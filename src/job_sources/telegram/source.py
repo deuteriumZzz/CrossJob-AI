@@ -68,13 +68,10 @@ class TelegramSource:
         # Те же слова, что у постоянного шлюза (start_telegram_watcher):
         # поле «Ключевые слова», иначе значимые слова из должностей.
         keywords = telegram_preferences.get("watch_keywords") or (
-            default_keywords(
-                effective_list(preferences, "telegram", "positions")
-            )
+            default_keywords(effective_list(preferences, "telegram", "positions"))
         )
         channels = [
-            normalize_channel(c)
-            for c in telegram_preferences.get("channels", [])
+            normalize_channel(c) for c in telegram_preferences.get("channels", [])
         ]
         limit = telegram_preferences.get(
             "messages_per_channel", MESSAGES_PER_CHANNEL_DEFAULT
@@ -82,15 +79,11 @@ class TelegramSource:
         max_age_days = telegram_preferences.get(
             "max_post_age_days", MAX_POST_AGE_DAYS_DEFAULT
         )
-        oldest_allowed = datetime.now(timezone.utc) - timedelta(
-            days=max_age_days
-        )
+        oldest_allowed = datetime.now(timezone.utc) - timedelta(days=max_age_days)
 
         jobs: list[Job] = []
         for channel in channels:
-            for message in self.client.iter_channel_messages(
-                channel, limit=limit
-            ):
+            for message in self.client.iter_channel_messages(channel, limit=limit):
                 if message.date and message.date < oldest_allowed:
                     continue
                 text = (message.text or "").strip()

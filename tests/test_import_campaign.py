@@ -75,9 +75,7 @@ def _xlsx(rows):
 def test_read_csv_and_xlsx_by_headers():
     table, _ = importer.read_file("list.csv", CSV)
     rows = importer.rows_from_table(table)
-    assert [
-        (r["company"], r["email"], r["name"], r["emphasis"]) for r in rows
-    ] == [
+    assert [(r["company"], r["email"], r["name"], r["emphasis"]) for r in rows] == [
         ("Acme", "hr@acme.io", "Анна", "финтех, Python"),
         ("Beta", "bad-address", "", ""),
         ("Gamma", "hr@acme.io", "", ""),
@@ -206,13 +204,9 @@ def test_import_waits_for_mapping_when_company_header_is_unknown(
 
 
 def test_preview_checks(monkeypatch):
-    monkeypatch.setattr(
-        importer, "domain_accepts_mail", lambda d: d != "nomx.io"
-    )
+    monkeypatch.setattr(importer, "domain_accepts_mail", lambda d: d != "nomx.io")
     rows = importer.rows_from_table(importer.read_file("list.csv", CSV)[0])
-    rows.append(
-        {**rows[0], "company": "NoMX", "email": "hr@nomx.io", "row": 9}
-    )
+    rows.append({**rows[0], "company": "NoMX", "email": "hr@nomx.io", "row": 9})
     result = importer.preview(rows, known_emails=set(), written_emails=set())
     checks = [(i["company"], i["check"]) for i in result["items"]]
     assert checks == [
@@ -248,16 +242,12 @@ def test_free_text_drops_invented_emails(monkeypatch):
         ]
     )
     llm = SimpleNamespace(
-        with_structured_output=lambda schema: SimpleNamespace(
-            invoke=lambda p: fake
-        )
+        with_structured_output=lambda schema: SimpleNamespace(invoke=lambda p: fake)
     )
     import src.job_sources.llm_provider as lp
 
     monkeypatch.setattr(lp, "get_chat_llm", lambda *a, **k: llm)
-    rows = importer.rows_from_text(
-        "Acme пишите hr@acme.io. Ghost — без почты.", "key"
-    )
+    rows = importer.rows_from_text("Acme пишите hr@acme.io. Ghost — без почты.", "key")
     assert [(r["company"], r["email"]) for r in rows] == [
         ("Acme", "hr@acme.io"),
         ("Ghost", ""),
@@ -276,15 +266,13 @@ def _wait_for_import(client, token):
 
 
 def _import(client, name, data):  # noqa: F811
-    token = client.post(
-        "/api/import/preview", files={"file": (name, data)}
-    ).json()["token"]
+    token = client.post("/api/import/preview", files={"file": (name, data)}).json()[
+        "token"
+    ]
     return _wait_for_import(client, token)
 
 
-def test_big_text_import_in_chunks_keeps_every_email(
-    client, monkeypatch  # noqa: F811
-):
+def test_big_text_import_in_chunks_keeps_every_email(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(importer, "domain_accepts_mail", lambda d: True)
     monkeypatch.setattr(importer, "CHUNK_CHARS", 60)
     calls = []
@@ -335,9 +323,7 @@ def test_import_api_and_full_campaign(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(importer, "domain_accepts_mail", lambda d: True)
     prev = _import(client, "list.csv", CSV)
     assert prev["stats"]["ok"] == 1 and prev["stats"]["bad"] == 1
-    res = client.post(
-        "/api/import/commit", json={"token": prev["token"]}
-    ).json()
+    res = client.post("/api/import/commit", json={"token": prev["token"]}).json()
     assert res["companies"] == 3 and res["contacts"] == 1
     ctx = api.get_ctx()
     card = ContactBook(ctx.output_folder).get("acme")
@@ -346,9 +332,7 @@ def test_import_api_and_full_campaign(client, monkeypatch):  # noqa: F811
 
     info = client.get("/api/campaigns").json()
     assert info["available"] == 1 and info["sources"] == {"файл list.csv": 1}
-    campaign = client.post(
-        "/api/campaigns", json={"source": "файл list.csv"}
-    ).json()
+    campaign = client.post("/api/campaigns", json={"source": "файл list.csv"}).json()
     cid = campaign["id"]
     assert campaign["stats"]["pending"] == 1
 
@@ -378,9 +362,9 @@ def test_import_api_and_full_campaign(client, monkeypatch):  # noqa: F811
         "Python Dev Application"
     )
     # Черновик виден во «Входящих» и статус контакта — «черновик».
-    assert {
-        c["company"]: c["status"] for c in client.get("/api/contacts").json()
-    }["Acme"] == "draft"
+    assert {c["company"]: c["status"] for c in client.get("/api/contacts").json()}[
+        "Acme"
+    ] == "draft"
 
     assert (
         client.post(f"/api/campaigns/{cid}/send", json={}).status_code == 400
@@ -391,25 +375,19 @@ def test_import_api_and_full_campaign(client, monkeypatch):  # noqa: F811
         encoding="utf-8",
     )
     sent = []
-    monkeypatch.setattr(
-        main, "send_email", lambda creds, m: sent.append(m) or "<id>"
-    )
+    monkeypatch.setattr(main, "send_email", lambda creds, m: sent.append(m) or "<id>")
     view = client.post(f"/api/campaigns/{cid}/send", json={}).json()
     assert view["stats"]["sent"] == 1 and sent[0]["To"] == "hr@acme.io"
     assert sent[0].get_payload()[1].get_filename() == "resume.pdf"
-    assert {
-        c["company"]: c["status"] for c in client.get("/api/contacts").json()
-    }["Acme"] == "written"
+    assert {c["company"]: c["status"] for c in client.get("/api/contacts").json()}[
+        "Acme"
+    ] == "written"
 
     # Ответ и возврат.
     monkeypatch.setattr(main, "bounced_addresses", lambda creds, emails: set())
-    monkeypatch.setattr(
-        main, "senders_replied", lambda creds, emails: {"hr@acme.io"}
-    )
+    monkeypatch.setattr(main, "senders_replied", lambda creds, emails: {"hr@acme.io"})
     notified = []
-    monkeypatch.setattr(
-        main, "notify", lambda p, t, *a, **k: notified.append(t)
-    )
+    monkeypatch.setattr(main, "notify", lambda p, t, *a, **k: notified.append(t))
     main._check_campaign_mail(
         ctx.config, {"address": "me@gmail.com", "app_password": "p"}
     )
@@ -433,15 +411,9 @@ def test_daily_limit_stops_campaign_and_keeps_drafts(monkeypatch):
 
         def step(email):
             calls.append(email)
-            return (
-                "Дневной лимит писем (20) исчерпан"
-                if email == "a@x.io"
-                else None
-            )
+            return "Дневной лимит писем (20) исчерпан" if email == "a@x.io" else None
 
-        job = camp.CampaignJob(
-            cid, "send", ["a@x.io", "b@x.io"], step, pause=False
-        )
+        job = camp.CampaignJob(cid, "send", ["a@x.io", "b@x.io"], step, pause=False)
         job.run()
         assert calls == ["a@x.io"] and "лимит" in job.message
 
@@ -462,26 +434,18 @@ def test_edit_and_skip_campaign_letter(client):  # noqa: F811
     )
     store.update_item(cid, "a@x.io", status="draft", code=code)
 
-    assert (
-        client.put(f"/api/hr-drafts/{code}", json={"text": "new"}).status_code
-        == 200
-    )
+    assert client.put(f"/api/hr-drafts/{code}", json={"text": "new"}).status_code == 200
     item = client.get("/api/campaigns").json()["campaigns"][0]["items"][0]
     assert item["text"] == "new" and item["subject"] == "S"
 
     client.post(f"/api/hr-drafts/{code}/skip")
     assert store.get(cid)["items"]["a@x.io"]["status"] == "skipped"
-    assert (
-        client.put(f"/api/hr-drafts/{code}", json={"text": "x"}).status_code
-        == 404
-    )
+    assert client.put(f"/api/hr-drafts/{code}", json={"text": "x"}).status_code == 404
 
 
 def test_setup_checklist_points_to_fix(client):  # noqa: F811
     setup = {c["id"]: c for c in client.get("/api/todo").json()["setup"]}
-    assert (
-        "daemon" not in setup
-    )  # «Запустить бота» — состояние, а не шаг настройки
+    assert "daemon" not in setup  # «Запустить бота» — состояние, а не шаг настройки
     assert (
         list(setup)[0] == "resume" and list(setup)[-1] == "gmail"
     )  # шаги мастера по порядку
@@ -491,12 +455,9 @@ def test_setup_checklist_points_to_fix(client):  # noqa: F811
         "schedule",
     ]
     assert (
-        setup["gmail"]["ok"] is False
-        and setup["gmail"]["goto"] == "settings-outreach"
+        setup["gmail"]["ok"] is False and setup["gmail"]["goto"] == "settings-outreach"
     )
-    assert (
-        "watch" not in setup
-    )  # без входа в Telegram пункт про каналы не показываем
+    assert "watch" not in setup  # без входа в Telegram пункт про каналы не показываем
 
 
 def test_week_results_by_source(client):  # noqa: F811
@@ -568,9 +529,7 @@ def test_campaign_follow_up_in_same_thread(client, monkeypatch):  # noqa: F811
 
     ctx = api.get_ctx()
     store = camp.CampaignStore(ctx.output_folder)
-    book = main.ContactBook(
-        ctx.output_folder
-    )  # адресаты есть в базе контактов
+    book = main.ContactBook(ctx.output_folder)  # адресаты есть в базе контактов
     contact = {"kind": "email", "source": "t", "source_url": ""}
     key_a = book.add("A", [{**contact, "value": "a@x.io"}])
     key_b = book.add("B", [{**contact, "value": "b@x.io"}])
@@ -624,9 +583,7 @@ def test_campaign_follow_up_in_same_thread(client, monkeypatch):  # noqa: F811
         encoding="utf-8",
     )
     sent = []
-    monkeypatch.setattr(
-        main, "send_email", lambda creds, m: sent.append(m) or "<m2>"
-    )
+    monkeypatch.setattr(main, "send_email", lambda creds, m: sent.append(m) or "<m2>")
     monkeypatch.setattr(camp.CampaignJob, "start", lambda self: self.run())
     monkeypatch.setattr(camp, "PAUSE_SECONDS", (0, 0))
     view = client.post(f"/api/campaigns/{cid}/followups", json={}).json()
@@ -657,9 +614,7 @@ def test_candidate_name_from_resume_pdf_not_template(tmp_path, monkeypatch):
     assert main.candidate_name(params, pdf) == "Вологдин Дмитрий"
     # PDF без узнаваемой строки-имени и шаблонный yaml — лучше пусто, чем
     # «[Your Name]».
-    monkeypatch.setattr(
-        hl, "extract_text", lambda *a, **k: "Резюме: +7 953 000"
-    )
+    monkeypatch.setattr(hl, "extract_text", lambda *a, **k: "Резюме: +7 953 000")
     assert main.candidate_name(params, pdf) == ""
 
 
@@ -675,9 +630,7 @@ def test_campaign_reply_shows_in_inbox(client):  # noqa: F811
         status="replied",
         replied_at="2026-09-20T10:00:00+00:00",
     )
-    item = next(
-        i for i in client.get("/api/inbox").json() if i["channel"] == "email"
-    )
+    item = next(i for i in client.get("/api/inbox").json() if i["channel"] == "email")
     assert (
         item["company"] == "Acme"
         and item["stage"] == "replied"
@@ -758,20 +711,18 @@ def test_base_bulk_actions_export_and_domain_merge(client):  # noqa: F811
         ],
     )
     cards = {c["company"]: c for c in client.get("/api/contacts").json()}
-    assert (
-        set(cards) == {"Acme", "Beta"} and len(cards["Acme"]["contacts"]) == 2
-    )
-    assert cards["Acme"]["source_kinds"] == ["file", "telegram"] and cards[
-        "Acme"
-    ]["last"]["text"].startswith("добавлен")
+    assert set(cards) == {"Acme", "Beta"} and len(cards["Acme"]["contacts"]) == 2
+    assert cards["Acme"]["source_kinds"] == ["file", "telegram"] and cards["Acme"][
+        "last"
+    ]["text"].startswith("добавлен")
 
     client.post(
         "/api/contacts/bulk",
         json={"keys": [cards["Beta"]["key"]], "action": "skip"},
     )
-    assert {
-        c["company"]: c["status"] for c in client.get("/api/contacts").json()
-    }["Beta"] == "skip"
+    assert {c["company"]: c["status"] for c in client.get("/api/contacts").json()}[
+        "Beta"
+    ] == "skip"
     assert (
         client.get("/api/campaigns").json()["available"] == 1
     )  # «не писать» в рассылку не идёт
@@ -786,9 +737,7 @@ def test_base_bulk_actions_export_and_domain_merge(client):  # noqa: F811
         "/api/contacts/bulk",
         json={"keys": [cards["Acme"]["key"]], "action": "delete"},
     ).json()["removed"]
-    assert [c["company"] for c in client.get("/api/contacts").json()] == [
-        "Beta"
-    ]
+    assert [c["company"] for c in client.get("/api/contacts").json()] == ["Beta"]
     client.post("/api/contacts/restore", json={"cards": removed})
     assert len(client.get("/api/contacts").json()) == 2
 
@@ -855,8 +804,7 @@ def test_campaign_bot_buttons(client, monkeypatch):  # noqa: F811
     shown = [p for m, p in calls if m == "sendMessage"]
     assert (
         len(shown) == 2
-        and shown[0]["reply_markup"]["inline_keyboard"][0][0]["text"]
-        == "✅ Отправить"
+        and shown[0]["reply_markup"]["inline_keyboard"][0][0]["text"] == "✅ Отправить"
     )
 
     main._handle_vacancy_button(
@@ -882,9 +830,7 @@ def test_activity_shows_running_work(client):  # noqa: F811
     cid = camp.CampaignStore(ctx.output_folder).create(
         "Осень", [{"key": "a", "email": "a@x.io", "company": "A"}]
     )
-    job = camp.CampaignJob(
-        cid, "send", ["a@x.io"], lambda e: None, pause=False
-    )
+    job = camp.CampaignJob(cid, "send", ["a@x.io"], lambda e: None, pause=False)
     camp.CampaignJob.RUNNING[cid] = job
     api.IMPORT_JOBS["t1"] = {
         "state": "running",
@@ -931,9 +877,7 @@ def test_quiet_mode_moves_routine_to_digest(tmp_path, monkeypatch):
 def test_bot_accepts_short_platform_names():
     from src.job_sources.telegram_control import parse_control_commands
 
-    updates = [
-        {"update_id": 1, "message": {"chat": {"id": 7}, "text": "/resume hh"}}
-    ]
+    updates = [{"update_id": 1, "message": {"chat": {"id": 7}, "text": "/resume hh"}}]
     assert parse_control_commands(updates, "7") == [
         {"action": "resume", "source": "headhunter"}
     ]
@@ -984,9 +928,7 @@ def test_company_sites_collect_into_base_for_campaign(client):  # noqa: F811
     assert cards["NoMail Inc"]["source_kinds"] == ["sites"]
     s = client.get("/api/direct/summary").json()
     assert (s["in_base"], s["added_week"], s["ready"]) == (2, 2, 1)
-    created = client.post(
-        "/api/campaigns", json={"source": "Сайты компаний"}
-    ).json()
+    created = client.post("/api/campaigns", json={"source": "Сайты компаний"}).json()
     assert len(created["items"]) == 1
 
 
@@ -1064,9 +1006,7 @@ def test_campaign_prepares_in_daily_batches(monkeypatch):
         # Новая порция не уходит сама — ждёт «Отправить все».
         assert store.get(cid)["sending"] is False
         started = []
-        monkeypatch.setattr(
-            main.mail_guard, "plan", lambda *a, **k: {"can_send": True}
-        )
+        monkeypatch.setattr(main.mail_guard, "plan", lambda *a, **k: {"can_send": True})
         monkeypatch.setattr(
             main, "start_campaign_job", lambda *a, **k: started.append(a[3])
         )
@@ -1097,9 +1037,7 @@ def test_campaign_skips_contact_already_written_from_bot(monkeypatch):
         monkeypatch.setattr(main, "_notify_with_buttons", lambda *a, **k: None)
         book = ContactBook(out)
         for company, email in (("A", "hr@a.io"), ("B", "hr@b.io")):
-            book.add(
-                company, [{"kind": "email", "value": email, "source": "t"}]
-            )
+            book.add(company, [{"kind": "email", "value": email, "source": "t"}])
         book.update_contact("hr@a.io", sent_at="2026-09-01T10:00:00+03:00")
         store = camp.CampaignStore(out)
         cid = store.create(
@@ -1117,14 +1055,10 @@ def test_campaign_skips_contact_already_written_from_bot(monkeypatch):
 
         # Пока черновик ждал «Отправить все», вы написали из бота.
         book.update_contact("hr@b.io", sent_at="2026-09-02T10:00:00+03:00")
-        monkeypatch.setattr(
-            main.mail_guard, "plan", lambda *a, **k: {"can_send": True}
-        )
+        monkeypatch.setattr(main.mail_guard, "plan", lambda *a, **k: {"can_send": True})
         monkeypatch.setattr(main.mail_guard, "human_pause", lambda *a: 0)
         sent = []
-        monkeypatch.setattr(
-            main, "send_hr_draft", lambda *a, **k: sent.append(a) or ""
-        )
+        monkeypatch.setattr(main, "send_hr_draft", lambda *a, **k: sent.append(a) or "")
         main.start_campaign_job(params, "key", cid, "send")
         assert sent == []
         assert store.get(cid)["items"]["hr@b.io"]["status"] == "skipped"
@@ -1184,9 +1118,7 @@ def test_campaign_uses_language_specific_resume_for_each_company(monkeypatch):
         monkeypatch.setattr(main, "candidate_name", lambda *a: "Ann")
         monkeypatch.setattr(main, "_notify_with_buttons", lambda *a, **k: None)
 
-        def fake_generate(
-            resume, name, position, card, contact, key, parameters
-        ):
+        def fake_generate(resume, name, position, card, contact, key, parameters):
             used[card["company"]] = Path(resume).name
             return {"subject": "s", "text": "t"}
 
@@ -1249,10 +1181,7 @@ def test_markdown_table_import_skips_non_application_inboxes():
         "hr@nvidia.com",
         "nvidia.com",
     )
-    assert (
-        nvidia["source_url"] == "https://nvidia.com/jobs"
-        and nvidia["link"] == ""
-    )
+    assert nvidia["source_url"] == "https://nvidia.com/jobs" and nvidia["link"] == ""
     assert nvidia["emphasis"] == "GPUs."
     assert importer.check_email(rows[1]["email"])[0] == "bad"
 
@@ -1293,17 +1222,11 @@ def test_mail_guard_warmup_window_and_bounces(tmp_path):
     assert (p["limit"], p["can_send"]) == (15, True)
 
     sent = {
-        f"a{i}@x.io": {
-            "sent_at": (monday_noon - timedelta(days=d)).isoformat()
-        }
+        f"a{i}@x.io": {"sent_at": (monday_noon - timedelta(days=d)).isoformat()}
         for i, d in enumerate([1, 2, 2])
     }
-    (tmp_path / "campaigns.json").write_text(
-        json.dumps({"c": {"items": sent}})
-    )
-    assert (
-        g.plan(params, tmp_path, monday_noon)["limit"] == 25
-    )  # два дня отправки
+    (tmp_path / "campaigns.json").write_text(json.dumps({"c": {"items": sent}}))
+    assert g.plan(params, tmp_path, monday_noon)["limit"] == 25  # два дня отправки
     assert (
         g.plan(
             {"direct": {"email_daily_limit": 50, "warmup": False}},
@@ -1313,18 +1236,14 @@ def test_mail_guard_warmup_window_and_bounces(tmp_path):
         == 50
     )
 
-    evening, saturday = monday_noon.replace(hour=21), monday_noon + timedelta(
-        days=5
-    )
+    evening, saturday = monday_noon.replace(hour=21), monday_noon + timedelta(days=5)
     assert not g.plan(params, tmp_path, evening)["can_send"]
     assert g.next_window(evening, g.settings(params)) == monday_noon.replace(
         day=22, hour=9
     )
     assert not g.plan(params, tmp_path, saturday)["can_send"]
     assert g.next_window(saturday, g.settings(params)).weekday() == 0
-    no_hours = {
-        "direct": {"email_daily_limit": 50, "send_hours_enabled": False}
-    }
+    no_hours = {"direct": {"email_daily_limit": 50, "send_hours_enabled": False}}
     assert g.plan(no_hours, tmp_path, evening)["can_send"]
     assert not g.plan(no_hours, tmp_path, saturday)["can_send"]
     all_time = {
@@ -1337,9 +1256,7 @@ def test_mail_guard_warmup_window_and_bounces(tmp_path):
     assert g.plan(all_time, tmp_path, saturday)["can_send"]
 
     bounced = {
-        f"b{i}@x.io": {
-            "bounced_at": (monday_noon - timedelta(hours=1)).isoformat()
-        }
+        f"b{i}@x.io": {"bounced_at": (monday_noon - timedelta(hours=1)).isoformat()}
         for i in range(3)
     }
     (tmp_path / "campaigns.json").write_text(
@@ -1354,18 +1271,14 @@ def test_mail_guard_warmup_window_and_bounces(tmp_path):
         monday_noon,
     )["can_send"]
     assert (
-        g.settings({"direct": {"bounce_stop": 999}})["bounce_stop"]
-        == g.BOUNCE_STOP_MAX
+        g.settings({"direct": {"bounce_stop": 999}})["bounce_stop"] == g.BOUNCE_STOP_MAX
     )  # выключить нельзя
     assert (
-        g.days_needed({"limit": 15, "daily_limit": 30, "warmup": True}, 100)
-        == 5
+        g.days_needed({"limit": 15, "daily_limit": 30, "warmup": True}, 100) == 5
     )  # 15+20+25+30+30
 
 
-def test_mail_status_waiting_stopped_and_gmail_auth(
-    client, monkeypatch  # noqa: F811
-):
+def test_mail_status_waiting_stopped_and_gmail_auth(client, monkeypatch):  # noqa: F811
     """Строка «Сейчас»: включённая рассылка вечером — «ждёт»; пароль Gmail
     не принят — «остановлено», новый пароль снимает стоп."""
     ctx = api.get_ctx()
@@ -1382,9 +1295,7 @@ def test_mail_status_waiting_stopped_and_gmail_auth(
     store.update(cid, sending=True)
     monkeypatch.setattr(api.mail_guard, "_in_window", lambda moment, s: False)
     [item] = [a for a in client.get("/api/activity").json() if a.get("state")]
-    assert (
-        item["state"] == "waiting" and "вне времени отправки" in item["text"]
-    )
+    assert item["state"] == "waiting" and "вне времени отправки" in item["text"]
 
     assert main._gmail_auth_failed(
         "Не удалось отправить письмо a@x.io: (535, b'5.7.8 Username and "
@@ -1667,9 +1578,7 @@ def test_campaign_can_rewrite_company_back_in_base(client):  # noqa: F811
         ],
     )
     store = camp.CampaignStore(ctx.output_folder)
-    old = store.create(
-        "old", [{"key": key, "email": "a@x.io", "company": "A"}]
-    )
+    old = store.create("old", [{"key": key, "email": "a@x.io", "company": "A"}])
     store.update_item(
         old, "a@x.io", status="skipped", reason="компании больше нет в Базе"
     )

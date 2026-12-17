@@ -12,9 +12,7 @@ _OBFUSCATED_RE = [
     (re.compile(r"\s*[\[(]\s*at\s*[\])]\s*", re.IGNORECASE), "@"),
     (re.compile(r"\s*[\[(]\s*dot\s*[\])]\s*", re.IGNORECASE), "."),
     (
-        re.compile(
-            r"\s+at\s+(?=[\w-]+\s*(?:\.|\[dot\]|\(dot\)))", re.IGNORECASE
-        ),
+        re.compile(r"\s+at\s+(?=[\w-]+\s*(?:\.|\[dot\]|\(dot\)))", re.IGNORECASE),
         "@",
     ),
 ]
@@ -78,9 +76,7 @@ def hunter_hr_contacts(domain: str, api_key: str) -> list[dict]:
     return [
         {
             "email": e["value"],
-            "name": " ".join(
-                filter(None, [e.get("first_name"), e.get("last_name")])
-            ),
+            "name": " ".join(filter(None, [e.get("first_name"), e.get("last_name")])),
             "position": e.get("position") or "",
             "confidence": e.get("confidence") or 0,
         }

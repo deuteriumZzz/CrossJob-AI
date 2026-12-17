@@ -39,9 +39,7 @@ def _macos_plist_path() -> Path:
 
 
 def _macos_plist_contents() -> str:
-    args_xml = "\n".join(
-        f"        <string>{c}</string>" for c in _launch_command()
-    )
+    args_xml = "\n".join(f"        <string>{c}</string>" for c in _launch_command())
     log_path = Path.home() / "Library" / "Logs" / f"{_LABEL}.log"
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -89,9 +87,7 @@ def _macos_enable() -> None:
     # bootout best-effort — если ещё не загружен, просто вернёт ошибку,
     # игнорируем; нужен перед bootstrap, если plist уже был загружен со
     # старым содержимым (bootstrap поверх уже загруженного label падает).
-    subprocess.run(
-        ["launchctl", "bootout", f"gui/{uid}/{_LABEL}"], capture_output=True
-    )
+    subprocess.run(["launchctl", "bootout", f"gui/{uid}/{_LABEL}"], capture_output=True)
     subprocess.run(
         ["launchctl", "bootstrap", f"gui/{uid}", str(plist_path)],
         capture_output=True,
@@ -101,9 +97,7 @@ def _macos_enable() -> None:
 
 def _macos_disable() -> None:
     uid = _macos_uid()
-    subprocess.run(
-        ["launchctl", "bootout", f"gui/{uid}/{_LABEL}"], capture_output=True
-    )
+    subprocess.run(["launchctl", "bootout", f"gui/{uid}/{_LABEL}"], capture_output=True)
     _macos_plist_path().unlink(missing_ok=True)
 
 

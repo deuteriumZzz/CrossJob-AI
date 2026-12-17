@@ -26,12 +26,8 @@ _SOURCE_ALIASES = {
     "tg": "telegram",
 }
 _HELP_RE = re.compile(r"^/(help|start)\s*$", re.IGNORECASE)
-_SEND_DRAFT_RE = re.compile(
-    r"^(?:отправить|send)\s+([a-f0-9]{4})\s*$", re.IGNORECASE
-)
-_SKIP_DRAFT_RE = re.compile(
-    r"^(?:пропустить|skip)\s+([a-f0-9]{4})\s*$", re.IGNORECASE
-)
+_SEND_DRAFT_RE = re.compile(r"^(?:отправить|send)\s+([a-f0-9]{4})\s*$", re.IGNORECASE)
+_SKIP_DRAFT_RE = re.compile(r"^(?:пропустить|skip)\s+([a-f0-9]{4})\s*$", re.IGNORECASE)
 
 HELP_TEXT = (
     "Команды:\n"
@@ -84,9 +80,7 @@ def poll_bot_updates(
         updates = response.json().get("result", [])
         if updates:
             last = max(u.get("update_id", 0) for u in updates)
-            offset_path.write_text(
-                json.dumps({"offset": last + 1}), encoding="utf-8"
-            )
+            offset_path.write_text(json.dumps({"offset": last + 1}), encoding="utf-8")
         return updates
 
 
@@ -94,9 +88,7 @@ def poll_control_commands(
     bot_token: str, chat_id: str, output_folder: Path
 ) -> list[dict]:
     """Опрос + разбор команд за один вызов (см. poll_bot_updates)."""
-    return parse_control_commands(
-        poll_bot_updates(bot_token, output_folder), chat_id
-    )
+    return parse_control_commands(poll_bot_updates(bot_token, output_folder), chat_id)
 
 
 def parse_control_commands(updates: list[dict], chat_id: str) -> list[dict]:
@@ -118,15 +110,11 @@ def parse_control_commands(updates: list[dict], chat_id: str) -> list[dict]:
             continue
         match = _SEND_DRAFT_RE.match(text)
         if match:
-            commands.append(
-                {"action": "send_draft", "code": match.group(1).lower()}
-            )
+            commands.append({"action": "send_draft", "code": match.group(1).lower()})
             continue
         match = _SKIP_DRAFT_RE.match(text)
         if match:
-            commands.append(
-                {"action": "skip_draft", "code": match.group(1).lower()}
-            )
+            commands.append({"action": "skip_draft", "code": match.group(1).lower()})
             continue
         match = _PAUSE_RE.match(text)
         if match:

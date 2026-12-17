@@ -42,9 +42,7 @@ _MEIPASS = getattr(sys, "_MEIPASS", None)
 _LIB_DIR = (
     Path(_MEIPASS) / "src" / "libs" / "resume_and_cover_builder"
     if _MEIPASS
-    else Path(__file__).resolve().parent.parent
-    / "libs"
-    / "resume_and_cover_builder"
+    else Path(__file__).resolve().parent.parent / "libs" / "resume_and_cover_builder"
 )
 
 
@@ -64,11 +62,7 @@ def strip_signature(letter: str) -> str:
     lines = letter.rstrip().splitlines()
     for index in range(len(lines) - 1, max(len(lines) - 5, -1), -1):
         # Прощание — короткая строка и не начало письма.
-        if (
-            index > 0
-            and len(lines[index]) <= 60
-            and _SIGN_OFF_RE.match(lines[index])
-        ):
+        if index > 0 and len(lines[index]) <= 60 and _SIGN_OFF_RE.match(lines[index]):
             return "\n".join(lines[:index]).rstrip()
     return letter
 
@@ -77,9 +71,7 @@ def generate_cover_letter_for_job(
     resume_pdf_path: Path,
     job: Job,
     llm_api_key: str,
-    template: Literal[
-        "ru_plain", "en_plain", "auto_plain", "html"
-    ] = "ru_plain",
+    template: Literal["ru_plain", "en_plain", "auto_plain", "html"] = "ru_plain",
 ) -> str:
     """template="ru_plain" (по умолчанию) — обычный текстовый ответ
     для поля отклика на русскоязычных площадках (HH/GetMatch/
@@ -148,9 +140,7 @@ def generate_cover_letter_for_job(
         if template == "auto_plain":
             from src.job_sources.hr_replies import _looks_russian
 
-            language = (
-                "ru" if _looks_russian(job.description or job.role) else "en"
-            )
+            language = "ru" if _looks_russian(job.description or job.role) else "en"
         else:
             language = "ru" if template == "ru_plain" else "en"
         strings.cover_letter_template = cover_letter_template_for(

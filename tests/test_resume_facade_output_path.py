@@ -19,9 +19,7 @@ import main
 def _base_parameters(tmp: str) -> dict:
     output_folder = Path(tmp) / "data_folder" / "output"
     output_folder.mkdir(parents=True)
-    plain_text_resume_file = (
-        Path(tmp) / "data_folder" / "plain_text_resume.yaml"
-    )
+    plain_text_resume_file = Path(tmp) / "data_folder" / "plain_text_resume.yaml"
     plain_text_resume_file.write_text("resume: text\n", encoding="utf-8")
     return {
         "outputFileDirectory": output_folder,

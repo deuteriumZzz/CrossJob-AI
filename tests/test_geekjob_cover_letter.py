@@ -15,13 +15,9 @@ from src.job_sources.geekjob.client import GeekjobClient
 
 
 def test_apply_fills_textarea_when_present():
-    with patch(
-        "src.job_sources.geekjob.client.init_browser"
-    ) as mock_init, patch(
+    with patch("src.job_sources.geekjob.client.init_browser") as mock_init, patch(
         "src.job_sources.geekjob.client.raise_if_page_blocked"
-    ), patch(
-        "src.job_sources.block_detection.visible_text", return_value=""
-    ), patch(
+    ), patch("src.job_sources.block_detection.visible_text", return_value=""), patch(
         "src.job_sources.geekjob.client.time.sleep"
     ):
         driver = mock_init.return_value
@@ -53,13 +49,9 @@ def test_apply_fills_textarea_when_present():
 
 
 def test_apply_refuses_to_submit_without_letter_field():
-    with patch(
-        "src.job_sources.geekjob.client.init_browser"
-    ) as mock_init, patch(
+    with patch("src.job_sources.geekjob.client.init_browser") as mock_init, patch(
         "src.job_sources.geekjob.client.raise_if_page_blocked"
-    ), patch(
-        "src.job_sources.block_detection.visible_text", return_value=""
-    ), patch(
+    ), patch("src.job_sources.block_detection.visible_text", return_value=""), patch(
         "src.job_sources.geekjob.client.time.sleep"
     ):
         driver = mock_init.return_value
@@ -75,9 +67,7 @@ def test_apply_refuses_to_submit_without_letter_field():
         client = GeekjobClient(profile_dir="profile")
         # Поля письма нет — отклик НЕ отправляется (иначе уйдёт шаблон).
         with pytest.raises(RuntimeError, match="поле сопроводительного"):
-            client.apply(
-                "https://geekjob.ru/vacancy/abc", "profile", "Здравствуйте!"
-            )
+            client.apply("https://geekjob.ru/vacancy/abc", "profile", "Здравствуйте!")
 
         respond_button.click.assert_not_called()
 
@@ -85,13 +75,9 @@ def test_apply_refuses_to_submit_without_letter_field():
 def test_apply_not_counted_until_geekjob_shows_already_applied():
     """Клик «Отправить» — ещё не отклик: если кнопка вакансии не стала
     «УЖЕ ОТКЛИКНУЛИСЬ», отклик не засчитываем (6.11, как на HH)."""
-    with patch(
-        "src.job_sources.geekjob.client.init_browser"
-    ) as mock_init, patch(
+    with patch("src.job_sources.geekjob.client.init_browser") as mock_init, patch(
         "src.job_sources.geekjob.client.raise_if_page_blocked"
-    ), patch(
-        "src.job_sources.geekjob.client.time.sleep"
-    ):
+    ), patch("src.job_sources.geekjob.client.time.sleep"):
         driver = mock_init.return_value
         driver.find_elements.side_effect = lambda by, value: [MagicMock()]
         driver.find_element.return_value.text = "Python · Откликнуться"

@@ -91,8 +91,7 @@ class TalantoSource:
                         raise
                     except Exception as e:
                         logger.exception(
-                            f"talanto: вакансия {job_id} упала — "
-                            f"пропускаю: {e}"
+                            f"talanto: вакансия {job_id} упала — " f"пропускаю: {e}"
                         )
                         continue
                     job = talanto_vacancy_to_job(raw, job_id)

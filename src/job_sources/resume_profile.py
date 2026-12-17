@@ -22,14 +22,10 @@ _POSITIONS_PROMPT = ChatPromptTemplate.from_template(
 
 
 def _parse_positions(llm_output: str) -> list[str]:
-    return [
-        line.strip("-•\t ") for line in llm_output.splitlines() if line.strip()
-    ]
+    return [line.strip("-•\t ") for line in llm_output.splitlines() if line.strip()]
 
 
-def infer_positions_from_resume(
-    resume_pdf_path: Path, llm_api_key: str
-) -> list[str]:
+def infer_positions_from_resume(resume_pdf_path: Path, llm_api_key: str) -> list[str]:
     """Приблизительно: определяем поисковые должности по тексту резюме,
     когда в work_preferences.yaml поле `positions` оставлено пустым."""
     resume_text = extract_text(str(resume_pdf_path))

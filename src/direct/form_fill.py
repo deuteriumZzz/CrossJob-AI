@@ -50,9 +50,7 @@ def prefill_application(
     заполненных полей (пустой — форма не распознана)."""
     phone = f"{person.get('phone_prefix', '')}{person.get('phone', '')}"
     full_name = f"{person.get('name', '')} {person.get('surname', '')}".strip()
-    location = ", ".join(
-        filter(None, [person.get("city"), person.get("country")])
-    )
+    location = ", ".join(filter(None, [person.get("city"), person.get("country")]))
 
     if "greenhouse.io" in job_link:
         driver.get(job_link)

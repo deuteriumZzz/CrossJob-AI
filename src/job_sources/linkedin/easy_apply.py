@@ -105,9 +105,7 @@ def run_easy_apply(
             By.XPATH, "//*[contains(text(),'No longer accepting')]"
         )
         if closed:
-            logger.info(
-                f"{job.link} is no longer accepting applications, skipping."
-            )
+            logger.info(f"{job.link} is no longer accepting applications, skipping.")
             return False, "closed"
         logger.warning(f"No Easy Apply button on {job.link}, skipping.")
         log_failure(driver, job, "no_button", 0, [], failure_log)
@@ -163,12 +161,8 @@ def run_easy_apply(
             # их (в том числе уже заполненные поля), а не повторяем тот
             # же ответ до лимита шагов.
             errors = validation_errors(driver, form)
-            check_required_consent_checkboxes(
-                driver, form, labelled=bool(errors)
-            )
-            fields = scrape_visible_fields(
-                driver, form, include_filled=bool(errors)
-            )
+            check_required_consent_checkboxes(driver, form, labelled=bool(errors))
+            fields = scrape_visible_fields(driver, form, include_filled=bool(errors))
             if fields:
                 answers = draft_answers(
                     fields,
@@ -190,17 +184,14 @@ def run_easy_apply(
                         if f.index in answers
                     )
                 )
-                apply_answers(
-                    driver, fields, answers, clear_first=bool(errors)
-                )
+                apply_answers(driver, fields, answers, clear_first=bool(errors))
         repeated_errors = (
             repeated_errors + 1 if errors and errors == previous_errors else 0
         )
         previous_errors = errors
         if repeated_errors >= 2:
             logger.warning(
-                f"Easy Apply: форма трижды отклонила ответы на {job.link}: "
-                f"{errors}"
+                f"Easy Apply: форма трижды отклонила ответы на {job.link}: " f"{errors}"
             )
             log_failure(driver, job, "validation", step, fields, failure_log)
             _dismiss(driver)
@@ -360,9 +351,7 @@ def _click(driver, xpath: str) -> bool:
                     el.click()
                     return True
                 except Exception as e:
-                    logger.debug(
-                        f"_click intercepted+scroll failed on {xpath}: {e}"
-                    )
+                    logger.debug(f"_click intercepted+scroll failed on {xpath}: {e}")
             except StaleElementReferenceException:
                 break
             except Exception as e:
@@ -420,9 +409,7 @@ def _upload_resume_if_present(driver, resume_pdf_path) -> None:
             driver.execute_script("arguments[0].click();", btn)
             time.sleep(1)
             break
-    for file_input in driver.find_elements(
-        By.CSS_SELECTOR, "input[type='file']"
-    ):
+    for file_input in driver.find_elements(By.CSS_SELECTOR, "input[type='file']"):
         try:
             file_input.send_keys(str(resume_pdf_path))
         except Exception:

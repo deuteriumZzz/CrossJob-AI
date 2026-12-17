@@ -15,15 +15,17 @@ from tests.test_webui_api import client  # noqa: F401  (fixture)
 
 
 def test_find_ats_in_html():
-    assert ats.find_ats_in_html(
-        '<a href="https://jobs.lever.co/acme/123">'
-    ) == ("lever", "acme")
+    assert ats.find_ats_in_html('<a href="https://jobs.lever.co/acme/123">') == (
+        "lever",
+        "acme",
+    )
     assert ats.find_ats_in_html(
         'src="https://boards.greenhouse.io/embed/job_board?for=acme"'
     ) == ("greenhouse", "acme")
-    assert ats.find_ats_in_html(
-        "https://job-boards.greenhouse.io/gitlab/jobs/1"
-    ) == ("greenhouse", "gitlab")
+    assert ats.find_ats_in_html("https://job-boards.greenhouse.io/gitlab/jobs/1") == (
+        "greenhouse",
+        "gitlab",
+    )
     assert ats.find_ats_in_html("https://jobs.ashbyhq.com/Linear") == (
         "ashby",
         "Linear",
@@ -82,9 +84,7 @@ def test_matches_positions():
 
 
 def test_build_message_threads_follow_up():
-    msg = build_message(
-        "me@x.io", "hr@acme.io", "Re: Dev", "Hi", in_reply_to="<abc@x>"
-    )
+    msg = build_message("me@x.io", "hr@acme.io", "Re: Dev", "Hi", in_reply_to="<abc@x>")
     assert msg["In-Reply-To"] == "<abc@x>"
     assert msg["References"] == "<abc@x>"
     assert msg["Message-ID"]
@@ -166,16 +166,12 @@ def test_companies_api(client, monkeypatch):  # noqa: F811
         "slug": "acme",
         "jobs": 3,
     }
-    assert [c["slug"] for c in client.get("/api/direct/companies").json()] == [
-        "acme"
-    ]
+    assert [c["slug"] for c in client.get("/api/direct/companies").json()] == ["acme"]
     client.delete("/api/direct/companies/acme")
     assert client.get("/api/direct/companies").json() == []
     monkeypatch.setattr(api, "discover_ats", lambda site: None)
     assert (
-        client.post(
-            "/api/direct/companies", json={"website": "x.io"}
-        ).status_code
+        client.post("/api/direct/companies", json={"website": "x.io"}).status_code
         == 404
     )
 
@@ -212,9 +208,9 @@ def test_prefill_direct_application_passes_profile_and_letter(monkeypatch):
             lambda *a: calls.append(a) or ["first_name"],
         )
         params = {"dataFolder": data, "outputFileDirectory": out}
-        assert main.prefill_direct_application(
-            params, "direct", "gh-co-1"
-        ) == ["first_name"]
+        assert main.prefill_direct_application(params, "direct", "gh-co-1") == [
+            "first_name"
+        ]
         driver, link, person, resume, letter = calls[0]
         assert link.endswith("/jobs/1")
         assert person == {"name": "Ann", "email": "ann@x.io"}

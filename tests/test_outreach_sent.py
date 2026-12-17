@@ -55,9 +55,7 @@ def test_deleting_companies_closes_their_pending_letters(tmp_path):
             {"key": drop, "email": "b@drop.io", "company": "Drop"},
         ],
     )
-    post_contacts_bulk(
-        ContactsBulk(keys=[drop], action="delete"), _Ctx(tmp_path)
-    )
+    post_contacts_bulk(ContactsBulk(keys=[drop], action="delete"), _Ctx(tmp_path))
     items = store.get(cid)["items"]
     assert items["a@keep.io"]["status"] == "pending"
     assert items["b@drop.io"]["status"] == "skipped"

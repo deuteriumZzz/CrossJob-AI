@@ -12,9 +12,7 @@ def _counts_toward_limit(message: dict) -> bool:
         return False
     # Older history stored a resume-file event as a plain outbound line.
     text = str(message.get("text") or "")
-    return not text.startswith(
-        ("Отправлено резюме (", "📎 Отправлено резюме (")
-    )
+    return not text.startswith(("Отправлено резюме (", "📎 Отправлено резюме ("))
 
 
 def _preserve_sent_days(data: dict, conv: dict | None) -> None:
@@ -84,9 +82,7 @@ class TelegramConversations:
         )
 
     def is_dismissed(self, contact: str) -> bool:
-        return contact.lower().lstrip("@") in self._data.get(
-            "dismissed_contacts", []
-        )
+        return contact.lower().lstrip("@") in self._data.get("dismissed_contacts", [])
 
     def record_outbound(
         self,
@@ -153,9 +149,7 @@ class TelegramConversations:
             conv["messages"].append(
                 {"direction": "in", "text": text, "at": at.isoformat()}
             )
-            conv["last_incoming_id"] = max(
-                conv.get("last_incoming_id", 0), message_id
-            )
+            conv["last_incoming_id"] = max(conv.get("last_incoming_id", 0), message_id)
             conv["last_activity_at"] = at.isoformat()
             conv["unread"] = True
 
@@ -222,15 +216,11 @@ class TelegramConversations:
         """Учесть диалоги, найденные напрямую в Telegram, без копирования
         их сообщений в локальный журнал."""
         normalized = {contact.lower() for contact in contacts if contact}
-        if not normalized or normalized.issubset(
-            set(self._data.get("contacted", []))
-        ):
+        if not normalized or normalized.issubset(set(self._data.get("contacted", []))):
             return
 
         def _mutate(data: dict) -> None:
-            data["contacted"] = sorted(
-                set(data.get("contacted", [])) | normalized
-            )
+            data["contacted"] = sorted(set(data.get("contacted", [])) | normalized)
 
         self._write_locked(_mutate)
 
@@ -263,9 +253,7 @@ class TelegramConversations:
         telegram.daily_message_limit), общего на все прогоны за день,
         а не только на этот запуск."""
         today = datetime.now().astimezone().date()
-        return self._data.get("removed_sent_days", {}).get(
-            today.isoformat(), 0
-        ) + sum(
+        return self._data.get("removed_sent_days", {}).get(today.isoformat(), 0) + sum(
             1
             for conv in self._data["conversations"]
             for m in conv["messages"]

@@ -16,9 +16,7 @@ def _card(
     avito.ru/all/vakansii — data-marker атрибуты стабильны (Avito сам
     использует их для своих e2e-тестов), классы вокруг — CSS-modules
     хэши, меняющиеся от сборки к сборке."""
-    apply_marker = (
-        "<p>Отклик с резюме</p>" if has_resume_apply else "<p>Написать</p>"
-    )
+    apply_marker = "<p>Отклик с резюме</p>" if has_resume_apply else "<p>Написать</p>"
     company_html = (
         f'<div class="userInfoStep-abc123">'
         f'<a href="/c/{company}">{company}</a></div>'
@@ -93,7 +91,5 @@ def test_parse_search_html_dedupes_repeated_ids():
 
 
 def test_parse_search_html_skips_items_without_id_or_link():
-    jobs = parse_search_html(
-        '<div data-marker="item"><p>Отклик с резюме</p></div>'
-    )
+    jobs = parse_search_html('<div data-marker="item"><p>Отклик с резюме</p></div>')
     assert jobs == []

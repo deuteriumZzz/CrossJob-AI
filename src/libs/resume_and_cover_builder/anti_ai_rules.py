@@ -177,9 +177,7 @@ def humanize(text: str, llm_api_key: str) -> str:
 
         from src.job_sources.llm_provider import get_chat_llm
 
-        russian = (
-            len(re.findall(r"[а-яё]", text, re.IGNORECASE)) > len(text) * 0.3
-        )
+        russian = len(re.findall(r"[а-яё]", text, re.IGNORECASE)) > len(text) * 0.3
         chain = (
             ChatPromptTemplate.from_template(_REWRITE_PROMPT)
             | get_chat_llm(llm_api_key, temperature=0.3)
@@ -188,18 +186,14 @@ def humanize(text: str, llm_api_key: str) -> str:
         rewritten = chain.invoke(
             {
                 "tells": ", ".join(tells),
-                "rules": (
-                    ANTI_AI_STRUCTURE_RU if russian else ANTI_AI_STRUCTURE_EN
-                ),
+                "rules": (ANTI_AI_STRUCTURE_RU if russian else ANTI_AI_STRUCTURE_EN),
                 "text": text,
             }
         ).strip()
     except Exception as e:
         from src.logging import logger
 
-        logger.warning(
-            f"Правка «как человек» не удалась, оставляю текст как есть: {e}"
-        )
+        logger.warning(f"Правка «как человек» не удалась, оставляю текст как есть: {e}")
         return text
     # Пустой ответ или текст раздуло больше чем в полтора раза — не рискуем.
     if not rewritten or len(rewritten) > len(text) * 1.6:

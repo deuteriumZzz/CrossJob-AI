@@ -35,9 +35,7 @@ def test_prepare_interview_generates_once_and_stores(monkeypatch):
             "generate_interview_prep",
             lambda *a: calls.append(a) or "1. Вопрос",
         )
-        monkeypatch.setattr(
-            main, "notify", lambda p, t, *a, **k: sent.append(t)
-        )
+        monkeypatch.setattr(main, "notify", lambda p, t, *a, **k: sent.append(t))
         params = {"dataFolder": data, "outputFileDirectory": out}
         entry = log.find_by_source_and_external_id("headhunter", "1")
 
@@ -48,10 +46,7 @@ def test_prepare_interview_generates_once_and_stores(monkeypatch):
         assert stored["interview_prep"] == "1. Вопрос"
         assert main.prepare_interview(params, "key", stored) == "1. Вопрос"
         assert len(calls) == 1
-        assert (
-            main.prepare_interview(params, "", {**entry, "interview_prep": ""})
-            == ""
-        )
+        assert main.prepare_interview(params, "", {**entry, "interview_prep": ""}) == ""
 
 
 def test_compare_with_market():
@@ -118,9 +113,7 @@ def test_build_ics_utc_and_escaping():
     from src.job_sources.interview_calendar import build_ics
 
     start = datetime(2030, 1, 15, 15, 0, tzinfo=timezone(timedelta(hours=3)))
-    ics = build_ics(
-        start, "Интервью, Acme; Dev", "line1\nline2", "https://j/1", 45
-    )
+    ics = build_ics(start, "Интервью, Acme; Dev", "line1\nline2", "https://j/1", 45)
     assert "DTSTART:20300115T120000Z" in ics
     assert "DTEND:20300115T124500Z" in ics
     assert "SUMMARY:Интервью\\, Acme\; Dev" in ics
@@ -136,9 +129,7 @@ def test_interview_invite_sent_only_with_exact_time(monkeypatch):
     monkeypatch.setattr(
         main,
         "send_document_from_secrets",
-        lambda p, name, content, caption: docs.append(
-            (name, content, caption)
-        ),
+        lambda p, name, content, caption: docs.append((name, content, caption)),
     )
     job = {"company": "Acme", "title": "Dev", "link": "https://j/1"}
     monkeypatch.setattr(main, "extract_interview_time", lambda t, k: None)
@@ -227,9 +218,7 @@ def test_ics_and_trainer_endpoints(client, monkeypatch):  # noqa: F811
 
     # LinkedIn-источник должен читать resume_linkedin.pdf, не общий
     # resume.pdf — раньше было захардкожено на resume.pdf всегда.
-    (ctx.config["dataFolder"] / "resume_linkedin.pdf").write_bytes(
-        b"%PDF-fake-en"
-    )
+    (ctx.config["dataFolder"] / "resume_linkedin.pdf").write_bytes(b"%PDF-fake-en")
     resumes_used = []
     monkeypatch.setattr(
         api,

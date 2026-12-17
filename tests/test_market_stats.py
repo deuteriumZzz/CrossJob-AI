@@ -55,10 +55,7 @@ def test_salary_stats_medians_per_currency():
 
 
 def test_remote_region():
-    assert (
-        remote_region("Remote (US only). Must be located in the US.")
-        == "us_only"
-    )
+    assert remote_region("Remote (US only). Must be located in the US.") == "us_only"
     assert (
         remote_region("You must be authorized to work in the United States")
         == "us_only"

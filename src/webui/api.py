@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pdfminer.high_level import extract_text as extract_pdf_text
 from pdfminer.pdftypes import PDFException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from config import (
     APPLICATION_RETENTION_DAYS,
@@ -49,7 +49,6 @@ from main import _total_daily_limit as _effective_total_daily_limit
 from main import append_to_company_blacklist as _append_to_blacklist
 from main import (
     apply_llm_provider_override,
-    block_headhunter_employer,
 )
 from main import bootstrap_data_folder as _bootstrap_data_folder
 from main import (
@@ -68,7 +67,6 @@ from main import prepare_interview as _prepare_interview
 from main import (
     run_selected_sources,
 )
-from main import send_headhunter_reminders as _send_headhunter_reminders
 from main import send_hr_draft as _send_hr_draft
 from main import start_campaign_job as _start_campaign_job
 from src.config_patch import (
@@ -101,6 +99,9 @@ from src.direct.importer import preview as import_preview
 from src.direct.importer import read_file, rows_from_table, rows_from_text
 from src.direct.importer import table_mapping as import_table_mapping
 from src.hh_engine import ai_config as hh_ai
+from src.hh_engine import interview as hh_interview
+from src.hh_engine import journal as hh_journal
+from src.hh_engine import schedule as hh_schedule
 from src.hh_engine.session import HHSession, query_worker
 from src.job_sources.applied_log import (
     STAGES,
@@ -203,7 +204,11 @@ from src.job_sources.telegram_connect import (
 )
 from src.job_sources.telegram_control import HELP_TEXT as _TELEGRAM_HELP_TEXT
 from src.job_sources.telegram_conversations import TelegramConversations
-from src.job_sources.telegram_notify import bot_credentials, send_notification
+from src.job_sources.telegram_notify import (
+    bot_credentials,
+    notify_from_secrets,
+    send_notification,
+)
 from src.libs.resume_and_cover_builder import StyleManager
 from src.libs.resume_and_cover_builder.letter_styles import STYLE_LABELS
 from src.logging import logger
@@ -225,14 +230,9 @@ from src.utils.vocabulary import error_kind
 # без фикса дашборд молча не смонтировал бы статику, без единой
 # ошибки в логах: просто пустое окно.
 _MEIPASS = getattr(sys, "_MEIPASS", None)
-NEXT_UI_DIR = (
+STATIC_DIR = (
     Path(_MEIPASS) if _MEIPASS else Path(__file__).resolve().parents[2]
 ) / "ui-next"
-STATIC_DIR = (
-    Path(_MEIPASS) / "src" / "webui" / "static"
-    if _MEIPASS
-    else Path(__file__).parent / "static"
-)
 LOG_FILE = Path("log/app.log")
 
 
@@ -264,9 +264,7 @@ class AppContext:
             ConfigValidator.load_yaml(self.secrets_file).get("llm_api_keys")
         )
         _set_llm_fallback_base_urls(
-            ConfigValidator.load_yaml(self.secrets_file).get(
-                "llm_provider_base_urls"
-            )
+            ConfigValidator.load_yaml(self.secrets_file).get("llm_provider_base_urls")
         )
         self.llm_api_key = self._resolve_llm_api_key()
         self.applied_log = AppliedLog(self.output_folder / "applied_log.json")
@@ -295,9 +293,7 @@ class AppContext:
             ConfigValidator.load_yaml(self.secrets_file).get("llm_api_keys")
         )
         _set_llm_fallback_base_urls(
-            ConfigValidator.load_yaml(self.secrets_file).get(
-                "llm_provider_base_urls"
-            )
+            ConfigValidator.load_yaml(self.secrets_file).get("llm_provider_base_urls")
         )
         self.llm_api_key = self._resolve_llm_api_key()
 
@@ -309,9 +305,7 @@ class AppContext:
         что выбранного в дашборде провайдера не должно ронять весь
         процесс — пользователь ещё не успел вписать ключ для него."""
         try:
-            return ConfigValidator.validate_secrets(
-                self.secrets_file, _active_llm()
-            )
+            return ConfigValidator.validate_secrets(self.secrets_file, _active_llm())
         except ConfigError:
             return ""
 
@@ -393,9 +387,7 @@ def _start_mail_ticker() -> None:
                 _check_campaign_sending(ctx.config, ctx.llm_api_key)
                 _flush_telegram_scheduled(ctx.config)
             except Exception as e:  # noqa: BLE001 — тикер не должен падать
-                logger.warning(
-                    f"Рассылка: проверка продолжения не удалась: {e}"
-                )
+                logger.warning(f"Рассылка: проверка продолжения не удалась: {e}")
             time.sleep(300)
 
     threading.Thread(target=loop, name="mail-ticker", daemon=True).start()
@@ -404,6 +396,7 @@ def _start_mail_ticker() -> None:
 @asynccontextmanager
 async def _lifespan(_app):
     _start_mail_ticker()
+    hh_schedule.start(_data_folder / "hh", _hh, _hh_news)
     yield
 
 
@@ -427,9 +420,7 @@ def get_setup_status() -> dict:
     пока data_folder не настроен. Фронтенд дергает это первым делом,
     до любого другого /api/*, чтобы показать визард вместо падающего
     дашборда."""
-    needs_setup = not (
-        _data_folder.exists() and (_data_folder / SECRETS_YAML).exists()
-    )
+    needs_setup = not (_data_folder.exists() and (_data_folder / SECRETS_YAML).exists())
     return {"needs_setup": needs_setup}
 
 
@@ -581,8 +572,7 @@ _ERROR_PATTERNS = (
         # Реальный случай из лога: Chrome закрылся сам во время
         # прогона (упал/убит системой) — сессия Selenium теряется.
         ("invalid session id",),
-        "Chrome закрылся во время работы — бот повторит на следующем "
-        "прогоне.",
+        "Chrome закрылся во время работы — бот повторит на следующем " "прогоне.",
     ),
 )
 
@@ -601,9 +591,7 @@ def _classify_error(raw: Optional[str]) -> Optional[dict]:
         if any(needle in lowered for needle in needles):
             return {"summary": summary, "detail": raw, "kind": kind}
     first_line = raw.strip().splitlines()[0]
-    summary = (
-        first_line if len(first_line) <= 160 else first_line[:157] + "..."
-    )
+    summary = first_line if len(first_line) <= 160 else first_line[:157] + "..."
     return {"summary": summary, "detail": raw, "kind": kind}
 
 
@@ -628,9 +616,7 @@ def _last_run_summaries(ctx: AppContext) -> dict:
 
     try:
         return json.loads(
-            (ctx.output_folder / ".last_run_summary.json").read_text(
-                encoding="utf-8"
-            )
+            (ctx.output_folder / ".last_run_summary.json").read_text(encoding="utf-8")
         )
     except (OSError, ValueError):
         return {}
@@ -647,9 +633,7 @@ def get_status(ctx: AppContext = Depends(get_ctx)) -> dict:
         sources.append(
             {
                 "name": name,
-                "schedule_enabled": bool(
-                    source_config.get("schedule_enabled")
-                ),
+                "schedule_enabled": bool(source_config.get("schedule_enabled")),
                 "auto_apply": bool(source_config.get("auto_apply")),
                 # Только у telegram (auto_message) — остальные площадки
                 # ключа не имеют, будет False, безвредно. Фронтенд
@@ -662,9 +646,7 @@ def get_status(ctx: AppContext = Depends(get_ctx)) -> dict:
                 # источника: для остальных площадок просто останутся
                 # false, фронтенд их там и не показывает (см. app.js).
                 "auto_reply": bool(source_config.get("auto_reply")),
-                "auto_bump_resume": bool(
-                    source_config.get("auto_bump_resume")
-                ),
+                "auto_bump_resume": bool(source_config.get("auto_bump_resume")),
                 "chat_cover_letter_followup": bool(
                     source_config.get("chat_cover_letter_followup")
                 ),
@@ -674,9 +656,7 @@ def get_status(ctx: AppContext = Depends(get_ctx)) -> dict:
                 "auto_reminder": bool(source_config.get("auto_reminder")),
                 "continuous_cycle_active": name in CONTINUOUS_CYCLE_SOURCES
                 and bool(
-                    (ctx.config.get("limits") or {}).get(
-                        "continuous_cycle_enabled"
-                    )
+                    (ctx.config.get("limits") or {}).get("continuous_cycle_enabled")
                 ),
                 "resume_id": source_config.get("resume_id") or "",
                 "interval_hours": source_config.get(
@@ -699,16 +679,11 @@ def get_status(ctx: AppContext = Depends(get_ctx)) -> dict:
                 "remote_only": remote_only_filter(ctx.config, name),
                 "remote_only_managed": bool(work_formats(ctx.config)),
                 "levels_managed": bool(ctx.config.get("levels")),
-                "experience_level": source_config.get("experience_level")
-                or [],
+                "experience_level": source_config.get("experience_level") or [],
                 "qualification": source_config.get("qualification") or "",
                 "employment_type": source_config.get("employment_type") or "",
-                "effective_positions": effective_list(
-                    ctx.config, name, "positions"
-                ),
-                "effective_locations": effective_list(
-                    ctx.config, name, "locations"
-                ),
+                "effective_positions": effective_list(ctx.config, name, "positions"),
+                "effective_locations": effective_list(ctx.config, name, "locations"),
                 "last_run": entry.get("last_run"),
                 "last_summary": _last_run_summaries(ctx).get(name),
                 "duration_seconds": entry.get("duration_seconds"),
@@ -726,13 +701,10 @@ def get_status(ctx: AppContext = Depends(get_ctx)) -> dict:
                 # число выше вычислено из общего дефолта
                 # (limits.daily_application_limit/job_max_applications)
                 # и меняется вместе с ним.
-                "daily_limit_override": "daily_application_limit"
-                in source_config,
+                "daily_limit_override": "daily_application_limit" in source_config,
                 "job_max_applications_override": "job_max_applications"
                 in source_config,
-                "readiness": _readiness(
-                    secrets, ctx.config["dataFolder"], name
-                ),
+                "readiness": _readiness(secrets, ctx.config["dataFolder"], name),
                 # На паузе после капчи/блокировки — пока не /resume.
                 "paused": is_still_blocked(ctx.output_folder, name),
             }
@@ -743,15 +715,6 @@ def get_status(ctx: AppContext = Depends(get_ctx)) -> dict:
     # дашборде вообще — только правкой YAML — из-за чего непонятно,
     # включена ли реально проверка чата HH или нет.
     chat_checks: list[dict[str, Any]] = [
-        {
-            "name": "check_hh_replies",
-            "label": "HeadHunter — статусы откликов и чат",
-            "note": (
-                "Приглашения и отказы — в «Общение». Автоответ в чате — "
-                "если включён headhunter.auto_reply, напоминания молчащим "
-                "работодателям — если включён headhunter.auto_reminder."
-            ),
-        },
         {
             "name": "check_telegram_replies",
             "label": "Telegram — ответы HR в диалогах",
@@ -790,9 +753,7 @@ def get_status(ctx: AppContext = Depends(get_ctx)) -> dict:
         "daemon_running": daemon_running,
         "daemon_started_at": ctx.daemon_started_at if daemon_running else None,
         "daemon_paused": bool(
-            daemon_running
-            and ctx.scheduler is not None
-            and ctx.scheduler.paused
+            daemon_running and ctx.scheduler is not None and ctx.scheduler.paused
         ),
         "sources": sources,
         "pause_all": pause_state(ctx.output_folder),
@@ -811,14 +772,10 @@ def get_status(ctx: AppContext = Depends(get_ctx)) -> dict:
         # Для карточек-счётчиков на Главной — чтобы не заходить в
         # «Общение» и «Входящие» каждый раз, только чтобы узнать, что
         # там скопилось.
-        "pending_telegram_sends": pending_telegram_sends_count(
-            ctx.output_folder
-        ),
+        "pending_telegram_sends": pending_telegram_sends_count(ctx.output_folder),
         "hh_reminders_due": len(
             due_hh_reminders(
-                ctx.applied_log.entries_by_source_and_status(
-                    "headhunter", "applied"
-                ),
+                ctx.applied_log.entries_by_source_and_status("headhunter", "applied"),
                 int(
                     (ctx.config.get("headhunter") or {}).get(
                         "reminder_follow_up_days", 7
@@ -998,8 +955,7 @@ def post_application_apply_anyway(
         (
             e
             for e in reversed(ctx.applied_log.find_by_company(""))
-            if e["source"] == body.source
-            and e["external_id"] == body.external_id
+            if e["source"] == body.source and e["external_id"] == body.external_id
         ),
         None,
     )
@@ -1007,9 +963,7 @@ def post_application_apply_anyway(
         raise HTTPException(404, "Заявка не найдена")
     if body.on and current["status"] in ("applied", "dry_run"):
         raise HTTPException(409, "На эту вакансию уже откликнулись")
-    entry = ctx.applied_log.set_apply_anyway(
-        body.source, body.external_id, body.on
-    )
+    entry = ctx.applied_log.set_apply_anyway(body.source, body.external_id, body.on)
     assert entry is not None
     return {**entry, "effective_stage": effective_stage(entry)}
 
@@ -1019,9 +973,7 @@ class PauseAllUpdate(BaseModel):
 
 
 @app.post("/api/pause-all")
-def post_pause_all(
-    body: PauseAllUpdate, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def post_pause_all(body: PauseAllUpdate, ctx: AppContext = Depends(get_ctx)) -> dict:
     """«Пауза на всё»: отклики, рассылка и переписка от вашего имени разом.
     Флаг в файле — его видит и бот в фоне (служба автозапуска)."""
     from main import stop_campaign_sending
@@ -1035,9 +987,7 @@ def post_pause_all(
 @app.get("/api/replies")
 def get_replies(ctx: AppContext = Depends(get_ctx)) -> list[dict]:
     entries = [
-        e
-        for e in ctx.applied_log.find_by_company("")
-        if e.get("last_known_state")
+        e for e in ctx.applied_log.find_by_company("") if e.get("last_known_state")
     ]
     return sorted(entries, key=lambda e: e["applied_at"], reverse=True)
 
@@ -1075,9 +1025,7 @@ def get_inbox(ctx: AppContext = Depends(get_ctx)) -> list[dict]:
     )
     draft_by_contact = {
         d["contact"]: {"code": code, **d}
-        for code, d in DraftStore(ctx.output_folder / HR_DRAFTS_FILE)
-        .all()
-        .items()
+        for code, d in DraftStore(ctx.output_folder / HR_DRAFTS_FILE).all().items()
         if not d.get("starter")
     }
     for conv in conversations.all():
@@ -1190,9 +1138,7 @@ def get_outreach_settings(ctx: AppContext = Depends(get_ctx)) -> dict:
     hunter = secrets.get("hunter_api_key") or ""
     return {
         "email_address": email.get("address") or "",
-        "email_connected": bool(
-            email.get("address") and email.get("app_password")
-        ),
+        "email_connected": bool(email.get("address") and email.get("app_password")),
         "hunter_preview": _mask_api_key(hunter) if hunter else "",
         **{
             k: v
@@ -1208,13 +1154,9 @@ def get_outreach_settings(ctx: AppContext = Depends(get_ctx)) -> dict:
         "digest_enabled": digest.get("enabled", True) is not False,
         "digest_hour": int(digest.get("hour", 9)),
         "digest_quiet": bool(digest.get("quiet")),
-        "notify_activity": (ctx.config.get("notify") or {}).get(
-            "activity", True
-        )
+        "notify_activity": (ctx.config.get("notify") or {}).get("activity", True)
         is not False,
-        "notify_failures": (ctx.config.get("notify") or {}).get(
-            "failures", True
-        )
+        "notify_failures": (ctx.config.get("notify") or {}).get("failures", True)
         is not False,
         "letter_instructions": (ctx.config.get("direct") or {}).get(
             "letter_instructions", ""
@@ -1296,9 +1238,7 @@ def post_outreach_settings(
     if body.weekdays_only is not None:
         set_source_field(prefs, "direct", "weekdays_only", body.weekdays_only)
     if body.send_hours_enabled is not None:
-        set_source_field(
-            prefs, "direct", "send_hours_enabled", body.send_hours_enabled
-        )
+        set_source_field(prefs, "direct", "send_hours_enabled", body.send_hours_enabled)
     if (
         body.send_from is not None
         and body.send_to is not None
@@ -1314,9 +1254,7 @@ def post_outreach_settings(
     if body.digest_enabled is not None:
         set_source_field(prefs, "digest", "enabled", body.digest_enabled)
     if body.digest_hour is not None:
-        set_source_field(
-            prefs, "digest", "hour", min(23, max(0, body.digest_hour))
-        )
+        set_source_field(prefs, "digest", "hour", min(23, max(0, body.digest_hour)))
     if body.digest_quiet is not None:
         set_source_field(prefs, "digest", "quiet", body.digest_quiet)
     if body.notify_activity is not None:
@@ -1433,9 +1371,7 @@ def _draft_resume_display(config: dict, draft: dict) -> dict:
     поэтому подпись считаем отдельно и отдаём вместе с именем."""
     if draft.get("channel") != "email" or draft.get("kind") == "follow_up":
         return {"name": "", "russian": None}
-    russian = bool(
-        draft.get("russian", _looks_russian(draft.get("subject", "")))
-    )
+    russian = bool(draft.get("russian", _looks_russian(draft.get("subject", ""))))
     resume_path = resolve_resume_name(config, draft.get("resume"))
     if resume_path is None:
         resume_path = resolve_resume(config, "email", russian)
@@ -1452,9 +1388,7 @@ def get_hr_drafts(ctx: AppContext = Depends(get_ctx)) -> list[dict]:
     by_link = {e["link"]: e for e in ctx.applied_log.find_by_company("")}
     drafts = {
         code: d
-        for code, d in DraftStore(ctx.output_folder / HR_DRAFTS_FILE)
-        .all()
-        .items()
+        for code, d in DraftStore(ctx.output_folder / HR_DRAFTS_FILE).all().items()
         if not d.get("campaign") and not d.get("starter")
     }
 
@@ -1525,9 +1459,7 @@ def _contact_status(
         return "bounced"
     if value in draft_contacts:
         return "draft"
-    if contact.get("sent_at") or (
-        campaign and value in campaign.get("sent", ())
-    ):
+    if contact.get("sent_at") or (campaign and value in campaign.get("sent", ())):
         return "written"
     if contact["kind"] == "telegram":
         conv = conversations.get(contact["value"])
@@ -1556,21 +1488,15 @@ def _contact_events(
 
     def add(value: str, at: str, text: str) -> None:
         if value and at:
-            events.setdefault(value.lower(), []).append(
-                {"at": at, "text": text}
-            )
+            events.setdefault(value.lower(), []).append({"at": at, "text": text})
 
     for campaign in CampaignStore(ctx.output_folder).all().values():
         for email, item in campaign["items"].items():
             add(email, item.get("sent_at", ""), "письмо отправлено")
-            add(
-                email, item.get("followed_up_at", ""), "напоминание отправлено"
-            )
+            add(email, item.get("followed_up_at", ""), "напоминание отправлено")
             add(email, item.get("replied_at", ""), "ответили на письмо")
             if item["status"] == "bounced":
-                add(
-                    email, item.get("sent_at", ""), "письмо не дошло (возврат)"
-                )
+                add(email, item.get("sent_at", ""), "письмо не дошло (возврат)")
     for draft in drafts.values():
         add(
             draft["contact"],
@@ -1750,10 +1676,7 @@ def _build_contacts(ctx: AppContext, book: ContactBook) -> list[dict]:
                     {c["source_kind"] for c in contacts}
                     | (
                         {"sites"}
-                        if any(
-                            v.get("source") == "direct"
-                            for v in card["vacancies"]
-                        )
+                        if any(v.get("source") == "direct" for v in card["vacancies"])
                         else set()
                     )
                 ),
@@ -1764,9 +1687,7 @@ def _build_contacts(ctx: AppContext, book: ContactBook) -> list[dict]:
                 # резюме) — видно прямо на карточке, не только в
                 # отдельной вкладке настроек.
                 "resume_hint": (lambda resume: resume.name if resume else "")(
-                    resolve_resume(
-                        ctx.config, "email", company_uses_russian(card)
-                    )
+                    resolve_resume(ctx.config, "email", company_uses_russian(card))
                 ),
             }
         )
@@ -1779,9 +1700,7 @@ class ContactsBulk(BaseModel):
 
 
 @app.post("/api/contacts/bulk")
-def post_contacts_bulk(
-    body: ContactsBulk, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def post_contacts_bulk(body: ContactsBulk, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Действия над выбранными компаниями базы. delete возвращает
     удалённые карточки — UI может «Отменить» через /api/contacts/restore."""
     book = ContactBook(ctx.output_folder)
@@ -1796,15 +1715,9 @@ def post_contacts_bulk(
         for key in body.keys:
             for c in (cards.get(key) or {}).get("contacts", []):
                 if body.action == "mark_written" and not c.get("sent_at"):
-                    book.update_contact(
-                        c["value"], sent_at=now, manual_written=True
-                    )
-                elif body.action == "unmark_written" and c.get(
-                    "manual_written"
-                ):
-                    book.update_contact(
-                        c["value"], sent_at="", manual_written=False
-                    )
+                    book.update_contact(c["value"], sent_at=now, manual_written=True)
+                elif body.action == "unmark_written" and c.get("manual_written"):
+                    book.update_contact(c["value"], sent_at="", manual_written=False)
         return {"ok": True}
     if body.action == "delete":
         removed = book.delete(body.keys)
@@ -1861,9 +1774,7 @@ def get_contacts_export(ctx: AppContext = Depends(get_ctx)) -> Response:
     for card in get_contacts(ctx):
 
         def by_kind(kind: str, card: dict = card) -> str:
-            return ", ".join(
-                c["value"] for c in card["contacts"] if c["kind"] == kind
-            )
+            return ", ".join(c["value"] for c in card["contacts"] if c["kind"] == kind)
 
         last = card["last"] or {}
         writer.writerow(
@@ -1874,9 +1785,7 @@ def get_contacts_export(ctx: AppContext = Depends(get_ctx)) -> Response:
                 card["hr"],
                 card.get("website", ""),
                 card.get("emphasis", ""),
-                "; ".join(
-                    sorted({c.get("source", "") for c in card["contacts"]})
-                ),
+                "; ".join(sorted({c.get("source", "") for c in card["contacts"]})),
                 _STATUS_TEXT.get(card["status"], card["status"]),
                 last.get("text", ""),
                 (last.get("at") or "")[:10],
@@ -1908,9 +1817,7 @@ def post_contact_dossier(
         raise HTTPException(404, "Компания не найдена")
     if body.website.strip():
         card = {**card, "website": body.website.strip()}
-    hunter = (
-        ConfigValidator.load_yaml(ctx.secrets_file).get("hunter_api_key") or ""
-    )
+    hunter = ConfigValidator.load_yaml(ctx.secrets_file).get("hunter_api_key") or ""
     dossier = collect_dossier(card, hunter)
     if not dossier["website"]:
         raise HTTPException(
@@ -2041,18 +1948,14 @@ def get_todo(ctx: AppContext = Depends(get_ctx)) -> dict:
                 "id": "interviews",
                 "count": len(interviews),
                 "view": "replies",
-                "text": _plural(
-                    len(interviews), "интервью", "интервью", "интервью"
-                )
+                "text": _plural(len(interviews), "интервью", "интервью", "интервью")
                 + " — справка к интервью у каждого в «Общении»",
             }
         )
     # «Кому ещё не писали» — в карточке «Компании и рассылка» с кнопкой
     # «Написать письма»; второй раз в «Что сделать сейчас» не дублируем.
     paused = [
-        name
-        for name, _ in ALL_SOURCES
-        if is_still_blocked(ctx.output_folder, name)
+        name for name, _ in ALL_SOURCES if is_still_blocked(ctx.output_folder, name)
     ]
     if paused:
         items.append(
@@ -2094,11 +1997,7 @@ def _setup_checklist(ctx: AppContext) -> list[dict]:
     telegram = ctx.config.get("telegram") or {}
     tg_logged_in = (ctx.output_folder / ".telegram_session.session").exists()
     profile_file = data_folder / "job_application_profile.yaml"
-    profile = (
-        ConfigValidator.load_yaml(profile_file)
-        if profile_file.exists()
-        else {}
-    )
+    profile = ConfigValidator.load_yaml(profile_file) if profile_file.exists() else {}
     # Порядок — это порядок шагов мастера на Главной. Первые три — нужные:
     # без них бот бесполезен; остальные — дополнительные каналы. «Запустить
     # бота» — не шаг настройки, а состояние: оно видно по кнопке в меню.
@@ -2135,9 +2034,7 @@ def _setup_checklist(ctx: AppContext) -> list[dict]:
             "Зарплатные ожидания",
             bool(
                 ctx.config.get("salary_expectations")
-                or (profile.get("salary_expectations") or {}).get(
-                    "salary_range_usd"
-                )
+                or (profile.get("salary_expectations") or {}).get("salary_range_usd")
             ),
             "нужны для подбора вакансий и ответов на анкеты",
             "settings-table",
@@ -2163,10 +2060,8 @@ def _setup_checklist(ctx: AppContext) -> list[dict]:
             (
                 "watch",
                 "Telegram-парсер",
-                bool(telegram.get("watch_enabled"))
-                and bool(telegram.get("channels")),
-                "включите и добавьте каналы — вакансии будут приходить за "
-                "секунды",
+                bool(telegram.get("watch_enabled")) and bool(telegram.get("channels")),
+                "включите и добавьте каналы — вакансии будут приходить за " "секунды",
                 "settings-tg-quick",
             )
         )
@@ -2186,12 +2081,9 @@ def _setup_checklist(ctx: AppContext) -> list[dict]:
     # этих трёх — короткое постоянное описание роли.
     _ok_hint = {
         "bot": (
-            "личный бот в Telegram — сюда приходят вакансии с кнопками "
-            "и ответы HR"
+            "личный бот в Telegram — сюда приходят вакансии с кнопками " "и ответы HR"
         ),
-        "telegram": (
-            "вход в Telegram под вашим аккаунтом — им читаются каналы ниже"
-        ),
+        "telegram": ("вход в Telegram под вашим аккаунтом — им читаются каналы ниже"),
         "watch": "мониторит добавленные каналы по словам-фильтрам",
     }
     return [
@@ -2411,9 +2303,7 @@ def _save_import_preview(
     (ctx.output_folder / IMPORT_PREVIEW_FILE).write_text(
         _json.dumps(payload, ensure_ascii=False), encoding="utf-8"
     )
-    job.update(
-        state="done", stats=result["stats"], items=result["items"][:300]
-    )
+    job.update(state="done", stats=result["stats"], items=result["items"][:300])
 
 
 def _run_table_import(
@@ -2439,14 +2329,10 @@ def _run_table_import(
             headers=headers,
             column_mapping=selected,
         )
-        if not any(
-            selected.get(field) is not None for field in ("company", "email")
-        ):
+        if not any(selected.get(field) is not None for field in ("company", "email")):
             job.update(
                 state="needs_mapping",
-                detail=(
-                    "Выберите столбец компании или email, чтобы продолжить."
-                ),
+                detail=("Выберите столбец компании или email, чтобы продолжить."),
             )
             return
         rows = rows_from_table(
@@ -2465,17 +2351,13 @@ def _run_table_import(
             },
         )
     except (ValueError, KeyError, IndexError) as e:
-        job.update(
-            state="error", detail=str(e) or "Не удалось разобрать таблицу"
-        )
+        job.update(state="error", detail=str(e) or "Не удалось разобрать таблицу")
     except Exception as e:
         logger.exception("Сопоставление столбцов импорта упало")
         job.update(state="error", detail=f"Не удалось разобрать таблицу: {e}")
 
 
-def _run_import(
-    ctx: AppContext, token: str, filename: str, data: bytes
-) -> None:
+def _run_import(ctx: AppContext, token: str, filename: str, data: bytes) -> None:
     """Разбор файла в фоне: большой PDF идёт к LLM частями, адреса
     проверяются параллельно — дашборд при этом не замирает."""
     job = IMPORT_JOBS[token]
@@ -2511,9 +2393,7 @@ def _run_import(
                 )
 
             def progress(done: int, total: int) -> None:
-                job.update(
-                    stage="Раскладываю по компаниям", done=done, total=total
-                )
+                job.update(stage="Раскладываю по компаниям", done=done, total=total)
 
             rows = rows_from_text(text, ctx.llm_api_key, progress)
         _save_import_preview(ctx, token, filename, rows)
@@ -2540,26 +2420,18 @@ def post_import_column_mapping(
     saved = IMPORT_TABLES.get(token)
     job = IMPORT_JOBS.get(token)
     if saved is None or job is None:
-        raise HTTPException(
-            404, "Разбор таблицы устарел — загрузите файл ещё раз"
-        )
+        raise HTTPException(404, "Разбор таблицы устарел — загрузите файл ещё раз")
     filename, table = saved
     width = len(table[job.get("header_row", 1) - 1])
     for field, column in body.mapping.items():
         if field not in IMPORT_FIELDS:
             raise HTTPException(422, f"Неизвестное поле: {field}")
         if column is not None and not 0 <= column < width:
-            raise HTTPException(
-                422, "Номер столбца выходит за границы таблицы"
-            )
-    used_columns = [
-        column for column in body.mapping.values() if column is not None
-    ]
+            raise HTTPException(422, "Номер столбца выходит за границы таблицы")
+    used_columns = [column for column in body.mapping.values() if column is not None]
     if len(used_columns) != len(set(used_columns)):
         raise HTTPException(422, "Один столбец нельзя назначить двум полям")
-    job.update(
-        state="running", stage="Применяю сопоставление", done=0, total=0
-    )
+    job.update(state="running", stage="Применяю сопоставление", done=0, total=0)
     threading.Thread(
         target=_run_table_import,
         args=(ctx, token, filename, table, body.mapping),
@@ -2589,9 +2461,7 @@ async def post_import_preview(
     if not data:
         raise HTTPException(400, "Файл пустой.")
     if len(data) > MAX_CONTACT_IMPORT_BYTES:
-        raise HTTPException(
-            413, "Файл слишком большой. Максимальный размер — 25 МБ."
-        )
+        raise HTTPException(413, "Файл слишком большой. Максимальный размер — 25 МБ.")
     token = _secrets.token_hex(16)
     IMPORT_JOBS[token] = {
         "state": "running",
@@ -2620,9 +2490,7 @@ class ImportCommit(BaseModel):
 
 
 @app.post("/api/import/commit")
-def post_import_commit(
-    body: ImportCommit, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def post_import_commit(body: ImportCommit, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Шаг 2: сохранить разобранное в общую базу контактов. Адреса с
     ошибкой (нет почтового сервера, неверный формат) не добавляются."""
     import json as _json
@@ -2709,14 +2577,9 @@ def _drop_lost_drafts(ctx: AppContext) -> None:
     for cid, campaign in store.all().items():
         for email, item in campaign["items"].items():
             if item["status"] == "draft" and item.get("code") not in drafts:
-                store.update_item(
-                    cid, email, status="skipped", reason="письмо удалено"
-                )
+                store.update_item(cid, email, status="skipped", reason="письмо удалено")
             elif item.get("code") in drafts and (
-                (
-                    item["status"] == "skipped"
-                    and item.get("reason") == "письмо удалено"
-                )
+                (item["status"] == "skipped" and item.get("reason") == "письмо удалено")
                 # Gmail был недоступен (VPN) — письмо не виновато, повторим.
                 or (
                     item["status"] == "failed"
@@ -2738,9 +2601,7 @@ def _campaign_view(ctx: AppContext, campaign: Optional[dict]) -> dict:
         "stats": {
             **campaign_stats(campaign),
             "followed_up": sum(
-                1
-                for i in campaign["items"].values()
-                if i.get("followed_up_at")
+                1 for i in campaign["items"].values() if i.get("followed_up_at")
             ),
         },
         "progress": CampaignJob.progress(campaign["id"]),
@@ -2753,9 +2614,7 @@ def _campaign_view(ctx: AppContext, campaign: Optional[dict]) -> dict:
                 "text": drafts.get(item["code"], {}).get("text", ""),
                 # Готовое напоминание (молчат N дней) — если его не убрали.
                 "follow_up_text": (
-                    drafts.get(item.get("follow_up_code", ""), {}).get(
-                        "text", ""
-                    )
+                    drafts.get(item.get("follow_up_code", ""), {}).get("text", "")
                     if not item.get("followed_up_at")
                     else ""
                 ),
@@ -2832,9 +2691,9 @@ def get_campaigns(ctx: AppContext = Depends(get_ctx)) -> dict:
         # Сколько дней отправки займёт всё, что можно написать, — с разогревом.
         "days_needed": mail_guard.days_needed(plan, available),
         "email_connected": bool(
-            (
-                ConfigValidator.load_yaml(ctx.secrets_file).get("email") or {}
-            ).get("app_password")
+            (ConfigValidator.load_yaml(ctx.secrets_file).get("email") or {}).get(
+                "app_password"
+            )
         ),
     }
 
@@ -2885,9 +2744,7 @@ def _campaign_targets(
                 if c["kind"] == "email"
                 and c["status"] == "new"
                 and c["value"].lower() not in in_campaigns
-                and (
-                    not source or _source_group(c.get("source", "")) == source
-                )
+                and (not source or _source_group(c.get("source", "")) == source)
             ),
             None,
         )
@@ -2912,9 +2769,7 @@ def _close_orphan_letters(ctx: AppContext) -> int:
         for c in card["contacts"]
         if c["kind"] == "email"
     }
-    count, codes = CampaignStore(ctx.output_folder).skip_orphans(
-        set(cards), emails
-    )
+    count, codes = CampaignStore(ctx.output_folder).skip_orphans(set(cards), emails)
     if codes:
         drafts = DraftStore(ctx.output_folder / HR_DRAFTS_FILE)
         for code in codes:
@@ -2948,9 +2803,7 @@ def _absorb_new_companies(ctx: AppContext) -> int:
 
 
 @app.post("/api/campaigns")
-def post_campaign(
-    body: CampaignCreate, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def post_campaign(body: CampaignCreate, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Новая рассылка: по одному адресу на компанию, кому ещё не писали."""
     store = CampaignStore(ctx.output_folder)
     targets = _campaign_targets(ctx, body.source, body.keys)
@@ -2970,33 +2823,23 @@ def post_campaign(
         raise HTTPException(
             400,
             (
-                "Среди выбранных нет компаний с email, которым вы ещё не "
-                "писали"
+                "Среди выбранных нет компаний с email, которым вы ещё не " "писали"
                 if body.keys
                 else "Нет компаний с email, которым вы ещё не писали"
             ),
         )
     label = (
-        f"Выбранные ({len(targets)})"
-        if body.keys
-        else body.source or "Все источники"
+        f"Выбранные ({len(targets)})" if body.keys else body.source or "Все источники"
     )
-    name = (
-        body.name.strip()
-        or f"{label} — {datetime.now().strftime('%d.%m %H:%M')}"
-    )
+    name = body.name.strip() or f"{label} — {datetime.now().strftime('%d.%m %H:%M')}"
     campaign_id = store.create(name, targets)
     if not body.source and not body.keys:
-        store.update(
-            campaign_id, scope="all"
-        )  # сюда же пойдут новые компании Базы
+        store.update(campaign_id, scope="all")  # сюда же пойдут новые компании Базы
     return _campaign_view(ctx, store.get(campaign_id))
 
 
 class CampaignRun(BaseModel):
-    resume: str = (
-        ""  # имя PDF из data_folder/telegram или "" — основное резюме
-    )
+    resume: str = ""  # имя PDF из data_folder/telegram или "" — основное резюме
 
 
 @app.post("/api/campaigns/{campaign_id}/{action}")
@@ -3020,30 +2863,20 @@ def post_campaign_action(
         raise HTTPException(409, "По этой рассылке уже идёт работа")
     if action == "prepare":
         if not ctx.llm_api_key:
-            raise HTTPException(
-                400, "Нужен ключ ИИ (Настройки → Провайдер ИИ)"
-            )
+            raise HTTPException(400, "Нужен ключ ИИ (Настройки → Провайдер ИИ)")
         _absorb_new_companies(ctx)
-        _start_campaign_job(
-            ctx.config, ctx.llm_api_key, campaign_id, "prepare"
-        )
+        _start_campaign_job(ctx.config, ctx.llm_api_key, campaign_id, "prepare")
     elif action == "followups":
-        if not (
-            ConfigValidator.load_yaml(ctx.secrets_file).get("email") or {}
-        ).get("app_password"):
-            raise HTTPException(
-                400, "Подключите почту: Настройки → Контакты и письма"
-            )
-        _start_campaign_job(
-            ctx.config, ctx.llm_api_key, campaign_id, "followups"
-        )
+        if not (ConfigValidator.load_yaml(ctx.secrets_file).get("email") or {}).get(
+            "app_password"
+        ):
+            raise HTTPException(400, "Подключите почту: Настройки → Контакты и письма")
+        _start_campaign_job(ctx.config, ctx.llm_api_key, campaign_id, "followups")
     elif action == "send":
-        if not (
-            ConfigValidator.load_yaml(ctx.secrets_file).get("email") or {}
-        ).get("app_password"):
-            raise HTTPException(
-                400, "Подключите почту: Настройки → Контакты и письма"
-            )
+        if not (ConfigValidator.load_yaml(ctx.secrets_file).get("email") or {}).get(
+            "app_password"
+        ):
+            raise HTTPException(400, "Подключите почту: Настройки → Контакты и письма")
         resume = None
         if body.resume:
             candidate = (
@@ -3055,18 +2888,14 @@ def post_campaign_action(
                 and candidate.exists()
             ):
                 resume = candidate
-        _start_campaign_job(
-            ctx.config, ctx.llm_api_key, campaign_id, "send", resume
-        )
+        _start_campaign_job(ctx.config, ctx.llm_api_key, campaign_id, "send", resume)
     else:
         raise HTTPException(400, "Неизвестное действие")
     return _campaign_view(ctx, store.get(campaign_id))
 
 
 @app.delete("/api/campaigns/{campaign_id}")
-def delete_campaign(
-    campaign_id: str, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def delete_campaign(campaign_id: str, ctx: AppContext = Depends(get_ctx)) -> dict:
     if CampaignJob.RUNNING.get(campaign_id):
         raise HTTPException(409, "Сначала остановите рассылку")
     store = CampaignStore(ctx.output_folder)
@@ -3109,9 +2938,7 @@ def post_contact_draft(
     if resume is None:
         resume = ctx.config["dataFolder"] / RESUME_PDF
     if not resume.exists():
-        raise HTTPException(
-            404, "Резюме не найдено — загрузите в «Мои резюме»"
-        )
+        raise HTTPException(404, "Резюме не найдено — загрузите в «Мои резюме»")
     name = candidate_name(ctx.config, resume)
     try:
         message = generate_first_message(
@@ -3222,12 +3049,8 @@ def get_headhunter_reminders(ctx: AppContext = Depends(get_ctx)) -> list[dict]:
     """Отклики HH, которые никто не просмотрел дольше
     headhunter.reminder_follow_up_days (0 — выключено) — с готовым
     текстом напоминания. Отправка — только по кнопке, вручную."""
-    days = int(
-        (ctx.config.get("headhunter") or {}).get("reminder_follow_up_days", 7)
-    )
-    entries = ctx.applied_log.entries_by_source_and_status(
-        "headhunter", "applied"
-    )
+    days = int((ctx.config.get("headhunter") or {}).get("reminder_follow_up_days", 7))
+    entries = ctx.applied_log.entries_by_source_and_status("headhunter", "applied")
     return [
         {
             "external_id": e["external_id"],
@@ -3248,64 +3071,6 @@ class HeadhunterReminderSend(BaseModel):
 
 class HeadhunterRemindersSend(BaseModel):
     reminders: list[HeadhunterReminderSend]
-
-
-@app.post("/api/headhunter/reminders/send")
-def post_headhunter_reminder_send(
-    body: HeadhunterReminderSend, ctx: AppContext = Depends(get_ctx)
-) -> dict:
-    results = _send_headhunter_reminders(
-        ctx.config,
-        [{"external_id": body.external_id, "text": body.text.strip()}],
-    )
-    result = results[0] if results else {"sent": False}
-    if not result["sent"]:
-        detail = result.get(
-            "error",
-            "Не нашли чат этого отклика — разметка HH могла измениться",
-        )
-        raise HTTPException(
-            (
-                409
-                if detail
-                in (
-                    "Вакансия в архиве",
-                    "Вакансия недоступна для текущего аккаунта",
-                )
-                else 502
-            ),
-            detail,
-        )
-    return {"ok": True}
-
-
-@app.post("/api/headhunter/reminders/send-all")
-def post_headhunter_reminders_send_all(
-    body: HeadhunterRemindersSend, ctx: AppContext = Depends(get_ctx)
-) -> dict:
-    """Отправляет выбранные HH-напоминания в единственной сессии Chrome."""
-    if not body.reminders:
-        raise HTTPException(422, "Нужно выбрать хотя бы одно напоминание")
-
-    reminders: list[dict[str, str]] = []
-    external_ids: set[str] = set()
-    for reminder in body.reminders:
-        external_id = reminder.external_id.strip()
-        text = reminder.text.strip()
-        if not external_id or not text:
-            raise HTTPException(
-                422, "У каждого напоминания нужны отклик и текст"
-            )
-        if len(text) > 4_000:
-            raise HTTPException(
-                422, "Текст напоминания не должен превышать 4000 символов"
-            )
-        if external_id in external_ids:
-            raise HTTPException(422, "Один отклик нельзя отправить дважды")
-        external_ids.add(external_id)
-        reminders.append({"external_id": external_id, "text": text})
-
-    return {"results": _send_headhunter_reminders(ctx.config, reminders)}
 
 
 class CompanyAdd(BaseModel):
@@ -3352,9 +3117,7 @@ def get_outreach_summary(ctx: AppContext = Depends(get_ctx)) -> dict:
         "available": campaigns["available"],
         "added_week": added_week,
         "added_week_total": added_week_total,
-        "sites_enabled": bool(
-            (ctx.config.get("direct") or {}).get("schedule_enabled")
-        ),
+        "sites_enabled": bool((ctx.config.get("direct") or {}).get("schedule_enabled")),
         "auto_send": bool((ctx.config.get("direct") or {}).get("auto_send")),
         "email_connected": campaigns["email_connected"],
         "current": (
@@ -3370,8 +3133,7 @@ def get_outreach_summary(ctx: AppContext = Depends(get_ctx)) -> dict:
                     CampaignStore(ctx.output_folder).get(current["id"]) or {}
                 ).get("batch_day", ""),
                 "reviewed": any(
-                    current["stats"].get(k)
-                    for k in ("sent", "replied", "bounced")
+                    current["stats"].get(k) for k in ("sent", "replied", "bounced")
                 ),
                 "sending": current["sending"],
                 "drafts": [
@@ -3418,23 +3180,16 @@ def get_direct_summary(ctx: AppContext = Depends(get_ctx)) -> dict:
         "companies": len(all_companies(ctx.config)),
         "wwr": direct.get("wwr", True) is not False,
         "hn": direct.get("hn", True) is not False,
-        "talanto": bool(
-            (ctx.config.get("talanto") or {}).get("schedule_enabled")
-        ),
-        "hirify": bool(
-            (ctx.config.get("hirify") or {}).get("schedule_enabled")
-        ),
+        "talanto": bool((ctx.config.get("talanto") or {}).get("schedule_enabled")),
+        "hirify": bool((ctx.config.get("hirify") or {}).get("schedule_enabled")),
         "in_base": len(cards),
-        "added_week": sum(
-            1 for c in cards if c.get("created_at", "") >= week_ago
-        ),
+        "added_week": sum(1 for c in cards if c.get("created_at", "") >= week_ago),
         "ready": sum(
             1
             for c in cards
             if c["status"] != "skip"
             and any(
-                x["kind"] == "email" and x["status"] == "new"
-                for x in c["contacts"]
+                x["kind"] == "email" and x["status"] == "new" for x in c["contacts"]
             )
         ),
     }
@@ -3458,13 +3213,9 @@ def post_direct_settings(
         if value is not None:
             set_source_field(ctx.config_file, "direct", field, value)
     if body.talanto is not None:
-        set_source_field(
-            ctx.config_file, "talanto", "schedule_enabled", body.talanto
-        )
+        set_source_field(ctx.config_file, "talanto", "schedule_enabled", body.talanto)
     if body.hirify is not None:
-        set_source_field(
-            ctx.config_file, "hirify", "schedule_enabled", body.hirify
-        )
+        set_source_field(ctx.config_file, "hirify", "schedule_enabled", body.hirify)
     ctx.reload_config()
     return get_direct_summary(ctx)
 
@@ -3475,9 +3226,7 @@ def get_direct_companies(ctx: AppContext = Depends(get_ctx)) -> list[dict]:
 
 
 @app.post("/api/direct/companies")
-def post_direct_company(
-    body: CompanyAdd, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def post_direct_company(body: CompanyAdd, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Добавляет компанию: ATS определяется по сайту (или задаётся
     явно), сразу считаем её открытые вакансии — видно, что доска
     найдена и работает."""
@@ -3505,17 +3254,15 @@ def post_direct_company(
     except Exception as e:
         raise HTTPException(502, f"Доска {ats}/{slug} не отвечает: {e}")
     data_folder = ctx.config["dataFolder"]
-    companies = [
-        c for c in load_companies(data_folder) if c["slug"] != slug
-    ] + [company]
+    companies = [c for c in load_companies(data_folder) if c["slug"] != slug] + [
+        company
+    ]
     save_companies(data_folder, companies)
     return {**company, "jobs": count}
 
 
 @app.delete("/api/direct/companies/{slug}")
-def delete_direct_company(
-    slug: str, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def delete_direct_company(slug: str, ctx: AppContext = Depends(get_ctx)) -> dict:
     data_folder = ctx.config["dataFolder"]
     save_companies(
         data_folder,
@@ -3530,9 +3277,7 @@ class PrepRequest(BaseModel):
 
 
 @app.post("/api/applications/prep")
-def post_interview_prep(
-    body: PrepRequest, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def post_interview_prep(body: PrepRequest, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Справка к интервью: готовая из журнала или новая (~20 с на LLM)."""
     entry = ctx.applied_log.find_by_source_and_external_id(
         body.source, body.external_id
@@ -3541,21 +3286,102 @@ def post_interview_prep(
         raise HTTPException(404, "Заявка не найдена")
     prep = _prepare_interview(ctx.config, ctx.llm_api_key, entry)
     if not prep:
-        raise HTTPException(
-            502, "Не удалось подготовить справку — ИИ не ответил"
-        )
+        raise HTTPException(502, "Не удалось подготовить справку — ИИ не ответил")
     return {"prep": prep}
 
 
+_FORMS_RUN: dict[str, Any] = {"thread": None, "last": {}}
+
+
+class FormSettings(BaseModel):
+    form_mode: Optional[Literal["me", "sure", "agent"]] = None
+    form_conf: Optional[Literal[80, 90, 95]] = None
+    form_unknown: Optional[bool] = None
+    form_notify: Optional[bool] = None
+
+
+class FormLink(BaseModel):
+    link: str = Field(pattern=r"^https://")
+    state: Literal["gone", "fail", ""] = ""
+
+
+@app.get("/api/forms")
+def get_forms(ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Доска «Анкеты»: очередь из Базы и состояние каждой анкеты."""
+    from src.direct import forms_agent
+
+    output = ctx.config["outputFileDirectory"]
+    store = forms_agent.FormStore(output)
+    states = store.all()
+    queued = forms_agent.queue(ContactBook(output).all(), store)
+    items = [{"link": k, **v} for k, v in states.items()]
+    items += [
+        {**q, "state": "queued", "note": "В очереди"}
+        for q in queued
+        if q["link"] not in states
+    ]
+    thread = _FORMS_RUN["thread"]
+    return {
+        "settings": forms_agent.settings(ctx.config),
+        "items": items,
+        "running": bool(thread and thread.is_alive()),
+        "last": _FORMS_RUN["last"],
+    }
+
+
+@app.post("/api/forms/settings")
+def post_forms_settings(body: FormSettings, ctx: AppContext = Depends(get_ctx)) -> dict:
+    for key, value in body.model_dump(exclude_none=True).items():
+        set_source_field(ctx.config_file, "direct", key, value)
+    ctx.reload_config()
+    return get_forms(ctx)
+
+
+@app.post("/api/forms/run")
+def post_forms_run(ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Запускает агента анкет в фоне; второй запуск, пока идёт первый, — нет."""
+    from main import run_direct_forms
+
+    thread = _FORMS_RUN["thread"]
+    if thread and thread.is_alive():
+        raise HTTPException(409, "Агент уже заполняет анкеты")
+
+    def work() -> None:
+        try:
+            _FORMS_RUN["last"] = run_direct_forms(ctx.config)
+        except Exception as e:  # noqa: BLE001 — показываем на доске
+            _FORMS_RUN["last"] = {"error": str(e)[:200]}
+
+    _FORMS_RUN["thread"] = threading.Thread(target=work, daemon=True)
+    _FORMS_RUN["thread"].start()
+    return get_forms(ctx)
+
+
+@app.post("/api/forms/open")
+def post_forms_open(body: FormLink, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Окно с предзаполненной анкетой — дозаполнить и отправить самому."""
+    from main import open_direct_form
+
+    return {"filled": open_direct_form(ctx.config, body.link)}
+
+
+@app.post("/api/forms/mark")
+def post_forms_mark(body: FormLink, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Человек отвечает «ушла / не ушла» на анкету, отправленную им самим."""
+    from src.direct import forms_agent
+
+    note = {"gone": "Вы проверили и отправили", "fail": "Не ушла"}.get(body.state, "")
+    forms_agent.FormStore(ctx.config["outputFileDirectory"]).set(
+        body.link, state=body.state or "need", by="you", note=note
+    )
+    return get_forms(ctx)
+
+
 @app.post("/api/direct/prefill")
-def post_direct_prefill(
-    body: PrepRequest, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def post_direct_prefill(body: PrepRequest, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Открывает окно с формой отклика и заполняет, что можно."""
     try:
-        filled = _prefill_direct_application(
-            ctx.config, body.source, body.external_id
-        )
+        filled = _prefill_direct_application(ctx.config, body.source, body.external_id)
     except ValueError as e:
         raise HTTPException(404, str(e))
     return {"filled": filled}
@@ -3589,9 +3415,7 @@ def get_interview_ics(
     return Response(
         build_ics(moment, title, entry["link"], entry["link"], duration),
         media_type="text/calendar",
-        headers={
-            "Content-Disposition": 'attachment; filename="interview.ics"'
-        },
+        headers={"Content-Disposition": 'attachment; filename="interview.ics"'},
     )
 
 
@@ -3639,15 +3463,11 @@ def post_interview_feedback(
     # resume_linkedin.pdf), падало с "ИИ не ответил" — вводящей в
     # заблуждение ошибкой не про ИИ, а про отсутствующий файл. Тот же
     # выбор файла по площадке, что уже в _resume_readiness().
-    resume = data_folder / _RESUME_FILENAME_BY_SOURCE.get(
-        body.source, RESUME_PDF
-    )
+    resume = data_folder / _RESUME_FILENAME_BY_SOURCE.get(body.source, RESUME_PDF)
     if not resume.exists():
         resume = data_folder / RESUME_PDF
     if not resume.exists():
-        raise HTTPException(
-            404, "Резюме не найдено — загрузите в «Мои резюме»"
-        )
+        raise HTTPException(404, "Резюме не найдено — загрузите в «Мои резюме»")
     try:
         feedback = evaluate_answer(
             resume, entry["title"], body.question, body.answer, ctx.llm_api_key
@@ -3754,31 +3574,12 @@ class BlockEmployerRequest(BaseModel):
     company: str
 
 
-@app.post("/api/headhunter/block-employer")
-def post_block_employer(
-    body: BlockEmployerRequest, ctx: AppContext = Depends(get_ctx)
-) -> dict:
-    """Блокирует работодателя на стороне hh.ru (серверный бан) — явное
-    ручное действие пользователя из списка кандидатов в блэклист
-    (get_blacklist_candidates), никогда не срабатывает автоматически.
-    Открывает реальный браузер (~5-10с), поэтому фоновым потоком, тем
-    же паттерном, что и /api/run-now."""
-
-    def _run() -> None:
-        block_headhunter_employer(ctx.config, body.company)
-
-    threading.Thread(target=_run, daemon=True).start()
-    return {"started": True, "company": body.company}
-
-
 class BlacklistRequest(BaseModel):
     companies: list[str]
 
 
 @app.post("/api/blacklist")
-def post_blacklist(
-    body: BlacklistRequest, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def post_blacklist(body: BlacklistRequest, ctx: AppContext = Depends(get_ctx)) -> dict:
     if body.companies:
         _append_to_blacklist(ctx.config_file, body.companies)
         ctx.reload_config()
@@ -3830,9 +3631,7 @@ class SourceSettingsUpdate(BaseModel):
 
 
 @app.post("/api/sources/{source}/resume")
-def post_source_resume(
-    source: str, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def post_source_resume(source: str, ctx: AppContext = Depends(get_ctx)) -> dict:
     """«Снять паузу» в шторке площадки — то же, что /resume в боте:
     человек прошёл капчу или проверку на сайте сам. Включает площадку,
     снимает кулдаун block_detection и ставит её в очередь на ближайший
@@ -3913,13 +3712,9 @@ def post_settings(
             quote=True,
         )
     if body.positions is not None:
-        set_source_list_field(
-            ctx.config_file, body.source, "positions", body.positions
-        )
+        set_source_list_field(ctx.config_file, body.source, "positions", body.positions)
     if body.locations is not None:
-        set_source_list_field(
-            ctx.config_file, body.source, "locations", body.locations
-        )
+        set_source_list_field(ctx.config_file, body.source, "locations", body.locations)
     if body.experience_level is not None:
         set_source_list_field(
             ctx.config_file,
@@ -3959,9 +3754,7 @@ def _limits_snapshot(ctx: AppContext) -> dict:
         # None — общий лимит выключен (обратная совместимость, см.
         # main._total_daily_limit()): площадки по-прежнему считают
         # свой дневной лимит независимо, без единого бюджета на всех.
-        "total_daily_application_limit": limits.get(
-            "total_daily_application_limit"
-        ),
+        "total_daily_application_limit": limits.get("total_daily_application_limit"),
         "job_max_applications": limits.get(
             "job_max_applications", JOB_MAX_APPLICATIONS
         ),
@@ -3990,12 +3783,8 @@ def _limits_snapshot(ctx: AppContext) -> dict:
         # Постоянный цикл вместо расписания — см. src/scheduler.py,
         # CONTINUOUS_CYCLE_SOURCES: пока включён, у площадок игнорируется
         # их собственный interval_hours, все идут по общему кругу.
-        "continuous_cycle_enabled": bool(
-            limits.get("continuous_cycle_enabled")
-        ),
-        "continuous_cycle_gap_minutes": limits.get(
-            "continuous_cycle_gap_minutes", 3
-        ),
+        "continuous_cycle_enabled": bool(limits.get("continuous_cycle_enabled")),
+        "continuous_cycle_gap_minutes": limits.get("continuous_cycle_gap_minutes", 3),
     }
 
 
@@ -4080,10 +3869,7 @@ def post_limits_settings(
             body.application_retention_days,
         )
 
-    if (
-        body.job_min_score is not None
-        or body.job_suitability_score is not None
-    ):
+    if body.job_min_score is not None or body.job_suitability_score is not None:
         for field in ("job_min_score", "job_suitability_score"):
             value = getattr(body, field)
             if value is not None and not (0 <= value <= 10):
@@ -4126,8 +3912,7 @@ def _distribute_total_limit(total: int, sources: list[str]) -> dict[str, int]:
     раздаётся по одной штуке в случайном порядке, чтобы сумма сошлась
     ровно."""
     weights = {
-        s: (0.5 if s in ("linkedin", "himalayas") else 1.0)
-        * random.uniform(0.6, 1.4)
+        s: (0.5 if s in ("linkedin", "himalayas") else 1.0) * random.uniform(0.6, 1.4)
         for s in sources
     }
     weight_sum = sum(weights.values())
@@ -4152,9 +3937,7 @@ def post_distribute_limits(ctx: AppContext = Depends(get_ctx)) -> dict:
     LinkedIn."""
     total = _limits_snapshot(ctx)["total_daily_application_limit"]
     if not total:
-        raise HTTPException(
-            400, "Сначала задайте общий дневной лимит (поле выше)."
-        )
+        raise HTTPException(400, "Сначала задайте общий дневной лимит (поле выше).")
     sources = [
         name
         for name, _ in ALL_SOURCES
@@ -4164,9 +3947,7 @@ def post_distribute_limits(ctx: AppContext = Depends(get_ctx)) -> dict:
         sources = [name for name, _ in ALL_SOURCES]
     shares = _distribute_total_limit(total, sources)
     for source, value in shares.items():
-        set_source_field(
-            ctx.config_file, source, "daily_application_limit", value
-        )
+        set_source_field(ctx.config_file, source, "daily_application_limit", value)
     ctx.reload_config()
     return {"shares": shares}
 
@@ -4211,9 +3992,7 @@ class SearchSettingsUpdate(BaseModel):
 
 
 def _search_snapshot(ctx: AppContext) -> dict:
-    snapshot = {
-        field: ctx.config.get(field) or [] for field in _SEARCH_LIST_FIELDS
-    }
+    snapshot = {field: ctx.config.get(field) or [] for field in _SEARCH_LIST_FIELDS}
     snapshot.update(
         {field: bool(ctx.config.get(field)) for field in _SEARCH_BOOL_FIELDS}
     )
@@ -4238,9 +4017,7 @@ def post_search_settings(
     if body.levels is not None:
         body.levels = [lvl for lvl in LEVELS if lvl in body.levels]
     if body.employment_types is not None:
-        body.employment_types = [
-            e for e in EMPLOYMENT if e in body.employment_types
-        ]
+        body.employment_types = [e for e in EMPLOYMENT if e in body.employment_types]
     for field in _SEARCH_LIST_FIELDS:
         value = getattr(body, field)
         if value is not None:
@@ -4266,9 +4043,7 @@ def post_search_settings(
         watcher = active_watcher()
         if watcher is not None:
             watcher.update_role_filter(
-                target_roles=effective_list(
-                    ctx.config, "telegram", "positions"
-                ),
+                target_roles=effective_list(ctx.config, "telegram", "positions"),
                 allowed_formats=work_formats(ctx.config),
             )
     return _search_snapshot(ctx)
@@ -4310,8 +4085,7 @@ def _normalize_telegram_channels(channels: list[str]) -> list[str]:
         if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", channel):
             raise HTTPException(
                 422,
-                "Канал должен быть публичным username Telegram "
-                "(5–32 символа).",
+                "Канал должен быть публичным username Telegram " "(5–32 символа).",
             )
         key = channel.casefold()
         if key not in seen:
@@ -4494,13 +4268,9 @@ async def post_telegram_resume(
     if not content.startswith(b"%PDF-"):
         raise HTTPException(400, "Файл не похож на PDF.")
     if len(content) > 20 * 1024 * 1024:
-        raise HTTPException(
-            400, "Файл больше 20 МБ — Telegram такой не примет."
-        )
+        raise HTTPException(400, "Файл больше 20 МБ — Telegram такой не примет.")
     stem = (
-        re.sub(r"[^\w\-]+", "_", Path(file.filename or "resume").stem).strip(
-            "_"
-        )
+        re.sub(r"[^\w\-]+", "_", Path(file.filename or "resume").stem).strip("_")
         or "resume"
     )
     folder = ctx.config["dataFolder"] / TELEGRAM_FOLDER
@@ -4510,9 +4280,7 @@ async def post_telegram_resume(
 
 
 @app.delete("/api/telegram/resumes/{name}")
-def delete_telegram_resume(
-    name: str, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def delete_telegram_resume(name: str, ctx: AppContext = Depends(get_ctx)) -> dict:
     folder = ctx.config["dataFolder"] / TELEGRAM_FOLDER
     target = (folder / name).resolve()
     if target.parent != folder.resolve() or target.suffix != ".pdf":
@@ -4568,9 +4336,7 @@ def post_telegram_watch(
     if body.auto_message is not None:
         set_source_field(prefs, "telegram", "auto_message", body.auto_message)
     if body.smart_greeting is not None:
-        set_source_field(
-            prefs, "telegram", "smart_greeting", body.smart_greeting
-        )
+        set_source_field(prefs, "telegram", "smart_greeting", body.smart_greeting)
     if body.llm_vacancy_filter is not None:
         set_source_field(
             prefs, "telegram", "llm_vacancy_filter", body.llm_vacancy_filter
@@ -4609,9 +4375,7 @@ def post_telegram_watch(
 
         watcher = active_watcher()
         if watcher is not None:
-            watcher.update_role_filter(
-                role_bonus=body.role_bonus.strip()[:500]
-            )
+            watcher.update_role_filter(role_bonus=body.role_bonus.strip()[:500])
     daemon_running = (
         ctx.scheduler_thread is not None and ctx.scheduler_thread.is_alive()
     )
@@ -4634,9 +4398,7 @@ def _telegram_session_path(ctx: AppContext) -> Path:
 
 
 def _telegram_secrets(ctx: AppContext) -> tuple[str, str] | None:
-    tg_secrets = (
-        ConfigValidator.load_yaml(ctx.secrets_file).get("telegram") or {}
-    )
+    tg_secrets = ConfigValidator.load_yaml(ctx.secrets_file).get("telegram") or {}
     api_id, api_hash = tg_secrets.get("api_id"), tg_secrets.get("api_hash")
     return (api_id, api_hash) if api_id and api_hash else None
 
@@ -4718,9 +4480,7 @@ class TelegramKeys(BaseModel):
 
 
 @app.post("/api/telegram/keys")
-def post_telegram_keys(
-    body: TelegramKeys, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def post_telegram_keys(body: TelegramKeys, ctx: AppContext = Depends(get_ctx)) -> dict:
     """api_id/api_hash с my.telegram.org — из дашборда, без правки
     secrets.yaml руками. Нужны один раз, дальше — вход по коду."""
     api_id, api_hash = body.api_id.strip(), body.api_hash.strip()
@@ -4731,9 +4491,7 @@ def post_telegram_keys(
             "Скопируйте их с my.telegram.org → API development tools.",
         )
     set_source_field(ctx.secrets_file, "telegram", "api_id", int(api_id))
-    set_source_field(
-        ctx.secrets_file, "telegram", "api_hash", api_hash, quote=True
-    )
+    set_source_field(ctx.secrets_file, "telegram", "api_hash", api_hash, quote=True)
     return {"ok": True}
 
 
@@ -4755,9 +4513,7 @@ def post_telegram_login_start(
     if ctx.telegram_login_session is not None:
         ctx.telegram_login_session.close()
         ctx.telegram_login_session = None
-    session = TelegramLoginSession(
-        int(creds[0]), creds[1], _telegram_session_path(ctx)
-    )
+    session = TelegramLoginSession(int(creds[0]), creds[1], _telegram_session_path(ctx))
     try:
         session.send_code(body.phone.strip())
     except Exception as e:
@@ -4820,9 +4576,7 @@ def get_autostart() -> dict:
 @app.post("/api/settings/autostart")
 def post_autostart(body: AutostartUpdate) -> dict:
     if not autostart.is_supported():
-        raise HTTPException(
-            400, f"Автозапуск не поддерживается на {sys.platform}."
-        )
+        raise HTTPException(400, f"Автозапуск не поддерживается на {sys.platform}.")
     try:
         autostart.set_enabled(body.enabled)
     except Exception as e:
@@ -4846,9 +4600,7 @@ def get_daemon_service() -> dict:
 @app.post("/api/settings/daemon_service")
 def post_daemon_service(body: DaemonServiceUpdate) -> dict:
     if not daemon_service.is_supported():
-        raise HTTPException(
-            400, f"Фоновый демон не поддерживается на {sys.platform}."
-        )
+        raise HTTPException(400, f"Фоновый демон не поддерживается на {sys.platform}.")
     try:
         daemon_service.set_enabled(body.enabled)
     except Exception as e:
@@ -4890,9 +4642,7 @@ def get_telegram_conversations(ctx: AppContext = Depends(get_ctx)) -> list:
         {
             "contact": conv["contact"],
             "last_activity_at": conv["last_activity_at"],
-            "last_message": (
-                conv["messages"][-1] if conv["messages"] else None
-            ),
+            "last_message": (conv["messages"][-1] if conv["messages"] else None),
             "message_count": len(conv["messages"]),
             "unread": conv.get("unread", False),
         }
@@ -4924,9 +4674,7 @@ def get_telegram_conversations(ctx: AppContext = Depends(get_ctx)) -> list:
             logger.warning(f"Не удалось получить диалоги Telegram: {exc}")
             return local
     remote = [
-        row
-        for row in remote
-        if not conversations.is_dismissed(row.get("contact", ""))
+        row for row in remote if not conversations.is_dismissed(row.get("contact", ""))
     ]
     conversations.mark_contacted(
         [row["contact"] for row in remote if row.get("last_message")]
@@ -4943,8 +4691,7 @@ def get_telegram_conversations(ctx: AppContext = Depends(get_ctx)) -> list:
         merged[key_contact] = {
             **existing,
             **row,
-            "unread": existing.get("unread", False)
-            or row.get("unread", False),
+            "unread": existing.get("unread", False) or row.get("unread", False),
         }
     return sorted(
         merged.values(),
@@ -4954,9 +4701,7 @@ def get_telegram_conversations(ctx: AppContext = Depends(get_ctx)) -> list:
 
 
 @app.get("/api/telegram/conversations/{contact}")
-def get_telegram_conversation(
-    contact: str, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def get_telegram_conversation(contact: str, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Открытие треда в UI автоматически гасит его "непрочитано" —
     как в любом мессенджере, отдельной кнопки "прочитано" не нужно."""
     conversations = TelegramConversations(
@@ -5011,9 +4756,7 @@ def get_telegram_history(
                 interactive=False,
             ) as client:
                 messages = (
-                    client.dialog_history(
-                        contact, limit=200, before_id=before_id
-                    )
+                    client.dialog_history(contact, limit=200, before_id=before_id)
                     if before_id
                     else client.dialog_history(contact, limit=200)
                 )
@@ -5025,9 +4768,9 @@ def get_telegram_history(
         except Exception as e:
             logger.warning(f"История @{contact} из Telegram недоступна: {e}")
     conv = (
-        TelegramConversations(
-            ctx.output_folder / "telegram_conversations.json"
-        ).get(contact)
+        TelegramConversations(ctx.output_folder / "telegram_conversations.json").get(
+            contact
+        )
         or {}
     )
     messages = conv.get("messages", [])
@@ -5085,9 +4828,7 @@ def post_telegram_message(
 
 
 @app.post("/api/telegram/conversations/{contact}/send-resume")
-def post_telegram_send_resume(
-    contact: str, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def post_telegram_send_resume(contact: str, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Кнопка "📎 Резюме" в чате — отправляет резюме файлом, только по
     явному нажатию (не автоматически с первым сообщением, см.
     риск-баннер на вкладке Telegram про то, почему). Было жёстко зашито
@@ -5113,9 +4854,7 @@ def post_telegram_send_resume(
     if resume_path is None:
         resume_path = ctx.config["dataFolder"] / RESUME_PDF
     if not resume_path.exists():
-        raise HTTPException(
-            400, "Резюме не найдено — загрузите в «Мои резюме»"
-        )
+        raise HTTPException(400, "Резюме не найдено — загрузите в «Мои резюме»")
     try:
         with TelegramSourceClient(
             int(creds[0]), creds[1], _telegram_session_path(ctx)
@@ -5232,9 +4971,7 @@ def _telegram_post_or_404(ctx: AppContext, post_id: str) -> dict:
 
 def _telegram_post_actionable(post: dict) -> None:
     if post.get("status", "new") != "new":
-        raise HTTPException(
-            409, "Эта вакансия уже обработана или удалена в Telegram"
-        )
+        raise HTTPException(409, "Эта вакансия уже обработана или удалена в Telegram")
 
 
 def _telegram_resume_options(ctx: AppContext) -> list[dict]:
@@ -5273,9 +5010,7 @@ def _draft_view(ctx: AppContext, code: str, draft: dict) -> dict:
 
 def _post_draft(ctx: AppContext, post_id: str) -> tuple[str, dict]:
     """Черновик к посту из DraftStore: (код, черновик) или ("", {})."""
-    for code, draft in (
-        DraftStore(ctx.output_folder / HR_DRAFTS_FILE).all().items()
-    ):
+    for code, draft in DraftStore(ctx.output_folder / HR_DRAFTS_FILE).all().items():
         if draft.get("post_id") == post_id:
             return code, draft
     return "", {}
@@ -5297,9 +5032,7 @@ def _telegram_recipient_options(
     ]
 
 
-def _prepare_telegram_starter_draft(
-    ctx: AppContext, post: dict
-) -> tuple[str, dict]:
+def _prepare_telegram_starter_draft(ctx: AppContext, post: dict) -> tuple[str, dict]:
     """Сохранить первый редактируемый текст без отправки в Telegram."""
     if post.get("status") != "new":
         return "", {}
@@ -5308,9 +5041,7 @@ def _prepare_telegram_starter_draft(
         return "", {}
     contact = options[0]
     tg = ctx.config.get("telegram") or {}
-    template = (
-        tg.get("intro_message_template") or TELEGRAM_INTRO_TEMPLATE_DEFAULT
-    )
+    template = tg.get("intro_message_template") or TELEGRAM_INTRO_TEMPLATE_DEFAULT
     try:
         text = template.format(
             role=post.get("title") or "вакансия", link=post.get("link") or ""
@@ -5372,8 +5103,7 @@ def get_telegram_posts(
             if item.get("kind") == "telegram" and item.get("value")
         ]
         if telegram_contacts and all(
-            conversations.is_dismissed(str(item["value"]))
-            for item in telegram_contacts
+            conversations.is_dismissed(str(item["value"])) for item in telegram_contacts
         ):
             continue
         found_at = post.get("found_at") or ""
@@ -5394,19 +5124,12 @@ def get_telegram_posts(
             and conversations.already_contacted(post.get("contact", ""))
         ):
             continue  # отложенное уже ушло — дальше это обычный диалог
-        waiting.append(
-            (found_at, index, {**post, "id": post_id, "status": status})
-        )
+        waiting.append((found_at, index, {**post, "id": post_id, "status": status}))
     # Новые сверху; найденные в одну секунду — в порядке появления.
     waiting.sort(key=lambda item: (item[0], item[1]), reverse=True)
     total = len(waiting)
-    posts = [
-        post
-        for _, _, post in waiting[offset : offset + max(1, min(200, limit))]
-    ]
-    notes = contact_notes(
-        out, [c for p in posts for c in p.get("contacts") or []]
-    )
+    posts = [post for _, _, post in waiting[offset : offset + max(1, min(200, limit))]]
+    notes = contact_notes(out, [c for p in posts for c in p.get("contacts") or []])
     drafts = {
         d.get("post_id"): _draft_view(ctx, code, d)
         for code, d in DraftStore(out / HR_DRAFTS_FILE).all().items()
@@ -5422,11 +5145,7 @@ def get_telegram_posts(
             code, draft = _prepare_telegram_starter_draft(ctx, p)
             if code:
                 drafts[p["id"]] = _draft_view(ctx, code, draft)
-        elif (
-            scope == "all"
-            and p["id"] in drafts
-            and not p.get("draft_prepared")
-        ):
+        elif scope == "all" and p["id"] in drafts and not p.get("draft_prepared"):
             update_watch_post(ctx.output_folder, p["id"], draft_prepared=True)
         visible_contacts = [
             c
@@ -5443,9 +5162,7 @@ def get_telegram_posts(
             {**c, "note": notes.get(str(c.get("value", "")).lower(), "")}
             for c in visible_contacts
         ]
-        p["recipient_options"] = _telegram_recipient_options(
-            ctx, p, conversations
-        )
+        p["recipient_options"] = _telegram_recipient_options(ctx, p, conversations)
         p["russian"] = _looks_russian(p.get("text") or p.get("title", ""))
         p["draft"] = drafts.get(p["id"])
         p["scheduled"] = (
@@ -5498,16 +5215,12 @@ def open_hirify_login(ctx: AppContext = Depends(get_ctx)) -> dict:
         reveal_shared_browser()
     except Exception as exc:
         logger.warning(f"Hirify: не удалось открыть окно входа: {exc}")
-        raise HTTPException(
-            502, "Не удалось открыть окно входа Hirify"
-        ) from exc
+        raise HTTPException(502, "Не удалось открыть окно входа Hirify") from exc
     return {"message": "Войдите в Hirify в открывшемся окне браузера"}
 
 
 @app.post("/api/telegram/posts/{post_id}/hirify-contacts")
-def refresh_hirify_contacts(
-    post_id: str, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def refresh_hirify_contacts(post_id: str, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Read the Hirify contact dialog with the app's signed-in browser."""
     from src.job_sources.hirify.client import HirifyClient
     from src.job_sources.hirify.workspace import refresh_hirify_post_contacts
@@ -5517,12 +5230,8 @@ def refresh_hirify_contacts(
         if login_driver is not None:
             login_driver.quit()
             ctx.hirify_login_driver = None
-        with HirifyClient(
-            ctx.output_folder / ".chrome_profile_hirify"
-        ) as client:
-            result = refresh_hirify_post_contacts(
-                ctx.output_folder, post_id, client
-            )
+        with HirifyClient(ctx.output_folder / ".chrome_profile_hirify") as client:
+            result = refresh_hirify_post_contacts(ctx.output_folder, post_id, client)
         if result["channels"]:
             try:
                 from src.job_sources.talanto.channels import (
@@ -5538,9 +5247,7 @@ def refresh_hirify_contacts(
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     except Exception as exc:
-        logger.warning(
-            f"Hirify: не удалось получить контакты {post_id}: {exc}"
-        )
+        logger.warning(f"Hirify: не удалось получить контакты {post_id}: {exc}")
         raise HTTPException(
             502, "Не удалось прочитать контакты Hirify. Попробуйте ещё раз"
         ) from exc
@@ -5566,25 +5273,20 @@ def post_telegram_post_contact(
         try:
             value = validate_email(raw, check_deliverability=False).normalized
         except EmailNotValidError:
-            raise HTTPException(
-                400, "Укажите корректный адрес электронной почты"
-            )
+            raise HTTPException(400, "Укажите корректный адрес электронной почты")
     else:
         raise HTTPException(400, "Допустимы Telegram или email")
     contacts = post.get("contacts") or []
     if not any(
         c.get("kind") == kind
-        and str(c.get("value", "")).lower().lstrip("@")
-        == value.lower().lstrip("@")
+        and str(c.get("value", "")).lower().lstrip("@") == value.lower().lstrip("@")
         for c in contacts
     ):
         contacts = [
             *contacts,
             {"kind": kind, "value": value, "source": "manual"},
         ]
-        updated = update_watch_post(
-            ctx.output_folder, post_id, contacts=contacts
-        )
+        updated = update_watch_post(ctx.output_folder, post_id, contacts=contacts)
         if updated is None:
             raise HTTPException(404, "Пост устарел — откройте его по ссылке")
     return {"contacts": contacts}
@@ -5617,9 +5319,7 @@ def post_telegram_post_draft(
             None,
         )
         if contact is None:
-            raise HTTPException(
-                400, "Этого контакта нет среди адресатов поста"
-            )
+            raise HTTPException(400, "Этого контакта нет среди адресатов поста")
     else:
         contact = options[0] if len(options) == 1 else None
     if contact is None:
@@ -5632,20 +5332,12 @@ def post_telegram_post_draft(
         raise HTTPException(400, "Нет ключа ИИ — Настройки → Провайдер ИИ")
     russian = _looks_russian(post.get("text") or post.get("title", ""))
     is_email = contact["kind"] == "email"
-    resume = resolve_resume(
-        ctx.config, "email" if is_email else "telegram", russian
-    )
+    resume = resolve_resume(ctx.config, "email" if is_email else "telegram", russian)
     text, subject, source = "", "", "template"
     if not is_email:
-        template = (
-            tg.get("intro_message_template") or TELEGRAM_INTRO_TEMPLATE_DEFAULT
-        )
-        text = template.format(
-            role=post.get("title", ""), link=post.get("link", "")
-        )
-    if ctx.llm_api_key and (
-        rewrite or is_email or tg.get("smart_greeting", True)
-    ):
+        template = tg.get("intro_message_template") or TELEGRAM_INTRO_TEMPLATE_DEFAULT
+        text = template.format(role=post.get("title", ""), link=post.get("link", ""))
+    if ctx.llm_api_key and (rewrite or is_email or tg.get("smart_greeting", True)):
         resume_for_llm = resume or ctx.config["dataFolder"] / RESUME_PDF
         try:
             message = generate_first_message(
@@ -5724,9 +5416,7 @@ def _resume_path_or_400(ctx: AppContext, name: str) -> Optional[Path]:
         return None
     path = resolve_resume_name(ctx.config, name)
     if path is None or not path.exists():
-        raise HTTPException(
-            400, "Резюме не найдено — загрузите в «Мои резюме»"
-        )
+        raise HTTPException(400, "Резюме не найдено — загрузите в «Мои резюме»")
     return path
 
 
@@ -5804,9 +5494,7 @@ def get_telegram_scheduled(ctx: AppContext = Depends(get_ctx)) -> list[dict]:
                 "text": e.get("text", ""),
                 "send_after": e.get("send_after", ""),
                 "job_link": e.get("job_link", ""),
-                "resume": (
-                    Path(e["resume_path"]).name if e.get("resume_path") else ""
-                ),
+                "resume": (Path(e["resume_path"]).name if e.get("resume_path") else ""),
                 "scheduled": bool(e.get("scheduled")),
             }
             for sid, e in pending_telegram_sends(ctx.output_folder).items()
@@ -5816,9 +5504,7 @@ def get_telegram_scheduled(ctx: AppContext = Depends(get_ctx)) -> list[dict]:
 
 
 @app.post("/api/telegram/conversations/{contact}/suggest")
-def post_telegram_suggest(
-    contact: str, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def post_telegram_suggest(contact: str, ctx: AppContext = Depends(get_ctx)) -> dict:
     """«Ответ от ИИ»: до трёх вариантов на последнее сообщение HR. Вариант
     только подставляется в поле ввода — отправляете вы."""
     from src.job_sources.reply_answerer import (
@@ -5826,9 +5512,9 @@ def post_telegram_suggest(
         suggest_replies,
     )
 
-    conv = TelegramConversations(
-        ctx.output_folder / "telegram_conversations.json"
-    ).get(contact)
+    conv = TelegramConversations(ctx.output_folder / "telegram_conversations.json").get(
+        contact
+    )
     if conv is None:
         raise HTTPException(404, f"No conversation with @{contact}")
     if not ctx.llm_api_key:
@@ -5841,9 +5527,7 @@ def post_telegram_suggest(
         )
         or ctx.config["dataFolder"] / RESUME_PDF
     )
-    job_link = next(
-        (m.get("job_link") for m in messages if m.get("job_link")), ""
-    )
+    job_link = next((m.get("job_link") for m in messages if m.get("job_link")), "")
     job = next(
         (
             e
@@ -5891,13 +5575,9 @@ def _telegram_post_send_args(
     text = body.text.strip()
     if not text:
         raise HTTPException(400, "Текст сообщения пустой")
-    resume = (
-        resolve_resume_name(ctx.config, body.resume) if body.resume else None
-    )
+    resume = resolve_resume_name(ctx.config, body.resume) if body.resume else None
     if body.resume and (resume is None or not resume.exists()):
-        raise HTTPException(
-            400, "Резюме не найдено — загрузите в «Мои резюме»"
-        )
+        raise HTTPException(400, "Резюме не найдено — загрузите в «Мои резюме»")
     return contact, text, resume
 
 
@@ -6084,9 +5764,7 @@ def delete_telegram_scheduled(
     code = _restore_scheduled_draft(ctx, entry)
     for post_id, post in list_watch_posts(ctx.output_folder).items():
         if post.get("send_id") == entry_id:
-            update_watch_post(
-                ctx.output_folder, post_id, status="new", send_id=""
-            )
+            update_watch_post(ctx.output_folder, post_id, status="new", send_id="")
     return {"cancelled": entry_id, "code": code, "text": entry.get("text")}
 
 
@@ -6135,9 +5813,7 @@ def post_telegram_post_status(
         raise HTTPException(409, "Эту вакансию нельзя вернуть к отправке")
     found = True
     if body.status == "blocked":
-        found = block_post_contacts(
-            ctx.output_folder, post.get("contacts") or [], post
-        )
+        found = block_post_contacts(ctx.output_folder, post.get("contacts") or [], post)
     if body.status == "new" and post.get("status") == "later":
         _cancel_post_send(ctx, post)
     elif body.status in ("hidden", "blocked") and post.get("send_id"):
@@ -6171,11 +5847,7 @@ def post_contacts_do_not_contact(
         raise HTTPException(400, "Нет контакта")
     book = ContactBook(ctx.output_folder)
     if body.on:
-        post = (
-            get_watch_post(ctx.output_folder, body.post_id)
-            if body.post_id
-            else None
-        )
+        post = get_watch_post(ctx.output_folder, body.post_id) if body.post_id else None
         kind = "email" if "@" in value else "telegram"
         block_post_contacts(
             ctx.output_folder,
@@ -6220,9 +5892,7 @@ def _profile_file(ctx: AppContext) -> Path:
 def _salary_snapshot(ctx: AppContext) -> dict:
     profile_file = _profile_file(ctx)
     profile = (
-        (ConfigValidator.load_yaml(profile_file) or {})
-        if profile_file.exists()
-        else {}
+        (ConfigValidator.load_yaml(profile_file) or {}) if profile_file.exists() else {}
     )
     return {
         # HH: подсказка для LLM в автоответе чата (reply_answerer.py),
@@ -6231,9 +5901,9 @@ def _salary_snapshot(ctx: AppContext) -> dict:
         # LinkedIn: ответ на скрининговые вопросы Easy Apply,
         # доллары/год — международный рынок, намеренно отдельное поле
         # (см. комментарий в job_application_profile.yaml).
-        "linkedin_salary_range_usd": (
-            profile.get("salary_expectations") or {}
-        ).get("salary_range_usd")
+        "linkedin_salary_range_usd": (profile.get("salary_expectations") or {}).get(
+            "salary_range_usd"
+        )
         or "",
     }
 
@@ -6320,8 +5990,7 @@ def _llm_snapshot(ctx: AppContext) -> dict:
     provider_base_urls = secrets.get("llm_provider_base_urls") or {}
     return {
         "provider": provider,
-        "model": llm_config.get("model")
-        or (LLM_MODEL if is_config_default else None),
+        "model": llm_config.get("model") or (LLM_MODEL if is_config_default else None),
         "base_url": llm_config.get("base_url")
         or (LLM_API_URL or None if is_config_default else None),
         "models": PROVIDER_MODELS,
@@ -6381,9 +6050,7 @@ def post_llm_settings(
     if body.base_url is not None:
         set_source_field(ctx.config_file, "llm", "base_url", body.base_url)
     if body.fallback_order is not None:
-        unknown = [
-            p for p in body.fallback_order if p not in _KNOWN_LLM_PROVIDERS
-        ]
+        unknown = [p for p in body.fallback_order if p not in _KNOWN_LLM_PROVIDERS]
         if unknown:
             raise HTTPException(400, f"Unknown provider: {unknown[0]}")
         set_source_list_field(
@@ -6402,9 +6069,7 @@ class LLMKeyUpdate(BaseModel):
 
 
 @app.post("/api/settings/llm-key")
-def post_llm_key(
-    body: LLMKeyUpdate, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def post_llm_key(body: LLMKeyUpdate, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Пишет ключ в llm_api_keys.<provider> — не в общий legacy
     llm_api_key — чтобы ключи разных провайдеров не перезаписывали
     друг друга (у каждого свой: OpenAI/Groq/Gemini/DeepSeek/...)."""
@@ -6413,9 +6078,7 @@ def post_llm_key(
     key = body.api_key.strip()
     if not key:
         raise HTTPException(400, "api_key must not be empty")
-    set_source_field(
-        ctx.secrets_file, "llm_api_keys", body.provider, key, quote=True
-    )
+    set_source_field(ctx.secrets_file, "llm_api_keys", body.provider, key, quote=True)
     if _active_llm() == body.provider:
         ctx.llm_api_key = key
     return {"provider": body.provider, "api_key_preview": _mask_api_key(key)}
@@ -6476,11 +6139,7 @@ def get_backups(ctx: AppContext = Depends(get_ctx)) -> dict:
         return {"backups": []}
     backups = []
     for day_dir in sorted(
-        (
-            p
-            for p in root.iterdir()
-            if p.is_dir() and p.name != "_before_restore"
-        ),
+        (p for p in root.iterdir() if p.is_dir() and p.name != "_before_restore"),
         reverse=True,
     ):
         files = [f for f in day_dir.iterdir() if f.is_file()]
@@ -6540,9 +6199,10 @@ def post_backups_restore(
     for name in BACKUP_FILES:
         current = ctx.output_folder / name
         if current.exists():
-            shutil.copy2(current, safety / name)
-        backed_up = source / name
+            shutil.copy2(current, safety / current.name)
+        backed_up = source / Path(name).name
         if backed_up.exists():
+            current.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(backed_up, current)
             restored.append(name)
     return {"restored": restored}
@@ -6609,9 +6269,7 @@ class RunNowRequest(BaseModel):
 
 
 @app.post("/api/run-now")
-def post_run_now(
-    body: RunNowRequest, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def post_run_now(body: RunNowRequest, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Мультивыбор источников, как уже есть в CLI (меню "Search
     selected sources") — запускает выбранные источники один раз,
     сейчас, а не по расписанию демона. Переиспользует
@@ -6688,8 +6346,7 @@ def _mail_status(ctx: AppContext) -> Optional[dict]:
     sending = [
         (cid, c)
         for cid, c in campaigns.items()
-        if c.get("sending")
-        and any(i["status"] == "draft" for i in c["items"].values())
+        if c.get("sending") and any(i["status"] == "draft" for i in c["items"].values())
     ]
     if not sending:
         return None
@@ -6702,10 +6359,7 @@ def _mail_status(ctx: AppContext) -> Optional[dict]:
     ]
     last = max(sent) if sent else None
     waiting = sum(
-        1
-        for _, c in sending
-        for i in c["items"].values()
-        if i["status"] == "draft"
+        1 for _, c in sending for i in c["items"].values() if i["status"] == "draft"
     )
     base = {
         "campaign": sending[0][0],
@@ -6731,11 +6385,7 @@ def _mail_status(ctx: AppContext) -> Optional[dict]:
             "goto": "contacts",
         }
     job = next(
-        (
-            CampaignJob.RUNNING[cid]
-            for cid, _ in sending
-            if cid in CampaignJob.RUNNING
-        ),
+        (CampaignJob.RUNNING[cid] for cid, _ in sending if cid in CampaignJob.RUNNING),
         None,
     )
     if job is not None and job.kind == "send":
@@ -6823,19 +6473,13 @@ def get_activity(ctx: AppContext = Depends(get_ctx)) -> list[dict]:
 
 
 @app.get("/api/notifications")
-def get_notifications(
-    limit: int = 100, ctx: AppContext = Depends(get_ctx)
-) -> dict:
+def get_notifications(limit: int = 100, ctx: AppContext = Depends(get_ctx)) -> dict:
     """История уведомлений (колокольчик): что бот сообщал и куда это ушло —
     в Telegram, в утреннюю сводку или только сюда (бот не подключён или
     этот вид уведомлений выключен)."""
     from src.job_sources.telegram_notify import notification_history
 
-    return {
-        "items": notification_history(
-            ctx.output_folder, max(1, min(300, limit))
-        )
-    }
+    return {"items": notification_history(ctx.output_folder, max(1, min(300, limit)))}
 
 
 @app.post("/api/notifications/test")
@@ -6853,9 +6497,7 @@ def post_test_notification(ctx: AppContext = Depends(get_ctx)) -> dict:
             "Бот уведомлений не подключён — Настройки → «Уведомления».",
         )
     try:
-        send_notification(
-            bot_token, chat_id, "CrossJob-AI: тестовое уведомление."
-        )
+        send_notification(bot_token, chat_id, "CrossJob-AI: тестовое уведомление.")
     except Exception as e:
         raise HTTPException(502, f"Не удалось отправить: {e}")
     return {"sent": True}
@@ -7017,9 +6659,7 @@ def post_telegram_connect_group(ctx: AppContext = Depends(get_ctx)) -> dict:
             "chat_id": chat_id,
         }
 
-    ctx.telegram_group_connect_thread = threading.Thread(
-        target=_poll, daemon=True
-    )
+    ctx.telegram_group_connect_thread = threading.Thread(target=_poll, daemon=True)
     ctx.telegram_group_connect_thread.start()
     return ctx.telegram_group_connect_status
 
@@ -7130,9 +6770,7 @@ def post_generate(
 
 @app.get("/api/generate/status")
 def get_generate_status(ctx: AppContext = Depends(get_ctx)) -> dict:
-    running = (
-        ctx.generate_thread is not None and ctx.generate_thread.is_alive()
-    )
+    running = ctx.generate_thread is not None and ctx.generate_thread.is_alive()
     return {"running": running, **ctx.generate_result}
 
 
@@ -7190,9 +6828,7 @@ def _resume_routing_view(ctx: AppContext) -> dict:
         channel, language = key.split("_", 1)
         routing[key] = resume_relative_name(
             ctx.config,
-            resolve_resume(
-                ctx.config, cast(ResumeChannel, channel), language == "ru"
-            ),
+            resolve_resume(ctx.config, cast(ResumeChannel, channel), language == "ru"),
         )
     return {"routing": routing, "available": available_resumes(ctx.config)}
 
@@ -7269,13 +6905,81 @@ class HHSearchRequest(BaseModel):
     mode: str = "normal"
     rules: list[str] = []
     rule_text: str = ""
+    letter_always: bool = False
+    letter_mode: Literal["ai", "own"] = "ai"
+    letter_tone: str = "natural"
+    letter_contacts: str = Field("", max_length=300)
+    letter_prompt: str = Field("", max_length=8000)
+    letter_own: str = Field("", max_length=5000)
+    letter_notes: str = Field("", max_length=2000)
+    letter_links: str = Field("", max_length=3000)
+    industry: str = Field("", max_length=500)
+    metro: str = Field("", max_length=500)
+    email_employer: bool = False
     send: bool = False
     limit: int = Field(10, ge=1, le=200)
+    careful: bool = False
+    experience: str = Field("", pattern=r"^[a-zA-Z0-9]*$")
+    period: int = Field(0, ge=0, le=30)
+
+
+def _hh_news(text: str) -> None:
+    """Новость от работодателя: на рабочий стол и в вашего бота, если он есть."""
+    hh_journal.desktop_notify("CrossJob: ответ работодателя", text)
+    notify_from_secrets(get_ctx().config, text, "Ответы HR")
+
+
+@app.get("/api/hh/skipped")
+def get_hh_skipped(days: int = 1) -> list[dict]:
+    return hh_journal.skipped(_data_folder / "hh", min(max(days, 1), 30))
+
+
+@app.get("/api/hh/applied-companies")
+def get_hh_applied_companies(ctx: AppContext = Depends(get_ctx)) -> list[str]:
+    rows = ctx.applied_log.find_by_company("")
+    return sorted({r["company"] for r in rows if r["status"] == "applied"})
+
+
+class HHSchedule(BaseModel):
+    notify: bool = False
+    apply: bool = False
+    bump: bool = False
+    reply: bool = False
+    per_day: int = Field(30, ge=1, le=200)
+    days: list[int] = Field([0, 1, 2, 3, 4, 5, 6], max_length=7)
+    hours: list[int] = Field(list(hh_schedule.SLOTS), min_length=1, max_length=24)
+    params: HHSearchRequest = HHSearchRequest()
+
+    @field_validator("days", "hours")
+    @classmethod
+    def _in_range(cls, v: list[int], info) -> list[int]:
+        top = 7 if info.field_name == "days" else 24
+        if any(not 0 <= x < top for x in v):
+            raise ValueError("вне диапазона")
+        return sorted(set(v))
+
+
+@app.get("/api/hh/schedule")
+def get_hh_schedule() -> dict:
+    return hh_schedule.load(_data_folder / "hh")
+
+
+@app.post("/api/hh/schedule")
+def post_hh_schedule(body: HHSchedule) -> dict:
+    folder = _data_folder / "hh"
+    if body.reply and not hh_ai.load(folder):
+        raise HTTPException(400, "Для автоответа подключите нейросеть")
+    # отметки о прошлых запусках сохраняются
+    data = {**hh_schedule.load(folder), **body.model_dump()}
+    hh_schedule.save(folder, data)
+    return data
 
 
 class HHAIRequest(BaseModel):
     api_key: str = ""
     model: str = ""
+    provider: Literal["claude", "openai", "gemini", "groq"] = "gemini"
+    proxy: str = Field("", pattern=r"^$|^(https?|socks5h?)://\S+$", max_length=300)
 
 
 @app.get("/api/hh/ai")
@@ -7284,6 +6988,9 @@ def get_hh_ai() -> dict:
     return {
         "configured": bool(config),
         "model": config.get("model", hh_ai.MODEL),
+        "provider": hh_ai.provider(config),
+        "proxy": config.get("proxy_url", ""),
+        "letter_prompt": hh_ai.LETTER_PROMPT,
     }
 
 
@@ -7291,7 +6998,11 @@ def get_hh_ai() -> dict:
 def post_hh_ai(body: HHAIRequest) -> dict:
     try:
         hh_ai.save(
-            _data_folder / "hh", body.api_key.strip(), body.model.strip()
+            _data_folder / "hh",
+            body.api_key.strip(),
+            body.model.strip(),
+            body.provider,
+            body.proxy,
         )
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
@@ -7330,16 +7041,102 @@ def post_hh_run(body: HHRunRequest) -> dict:
 
 
 class HHChatRequest(BaseModel):
-    action: Literal["list", "open", "draft", "send", "leave"]
+    action: Literal[
+        "list",
+        "open",
+        "draft",
+        "send",
+        "leave",
+        "stats",
+        "roast",
+        "questions",
+        "rewrite",
+        "autofill",
+        "preview",
+        "prep",
+        "quiz",
+        "check",
+        "report",
+        "market",
+    ]
     chat_id: int = 0
+    resume_id: str = Field("", pattern=r"^[0-9a-f]*$")
     text: str = Field("", max_length=4000)
     cursor: str = ""
+    params: Optional[HHSearchRequest] = None
+    vacancy: str = Field("", pattern=r"^\d{0,15}$")
+
+
+class HHStage(BaseModel):
+    chat_id: int
+    stage: Literal["", "test_task", "interview", "offer", "rejected"] = ""
+    when: str = Field("", pattern=r"^(\d{4}-\d\d-\d\dT\d\d:\d\d)?$")
+
+
+@app.get("/api/hh/stages")
+def get_hh_stages() -> dict:
+    return hh_interview.stages(_data_folder / "hh")
+
+
+@app.post("/api/hh/stages")
+def post_hh_stage(body: HHStage) -> dict:
+    hh_interview.set_stage(
+        _data_folder / "hh", str(body.chat_id), body.stage, body.when
+    )
+    return get_hh_stages()
+
+
+@app.get("/api/hh/ics")
+def get_hh_ics(start: str, title: str, chat_id: int) -> Response:
+    try:
+        moment = datetime.fromisoformat(start).astimezone()
+    except ValueError:
+        raise HTTPException(400, "Неверная дата")
+    link = f"https://hh.ru/chat/{chat_id}"
+    return Response(
+        build_ics(moment, title[:200], link, link, 60),
+        media_type="text/calendar",
+        headers={"Content-Disposition": 'attachment; filename="interview.ics"'},
+    )
+
+
+@app.get("/api/hh/profile")
+def get_hh_profile() -> dict:
+    return {
+        "fields": hh_ai.PROFILE,
+        "values": hh_ai.load_profile(_data_folder / "hh"),
+    }
+
+
+@app.post("/api/hh/profile")
+def post_hh_profile(body: dict[str, str]) -> dict:
+    hh_ai.save_profile(_data_folder / "hh", body)
+    return get_hh_profile()
 
 
 @app.post("/api/hh/chat")
 def post_hh_chat(body: HHChatRequest) -> Any:
-    if body.action != "list" and not body.chat_id:
+    if (
+        body.action
+        not in (
+            "list",
+            "stats",
+            "roast",
+            "questions",
+            "rewrite",
+            "autofill",
+            "preview",
+            "prep",
+            "quiz",
+            "check",
+            "report",
+            "market",
+        )
+        and not body.chat_id
+    ):
         raise HTTPException(400, "Не выбран чат")
+    if body.action == "preview" and not body.text.isdigit():
+        raise HTTPException(400, "Нужна ссылка на вакансию hh.ru")
     if body.action == "send" and not body.text.strip():
         raise HTTPException(400, "Пустое сообщение")
     return _query_hh("chat", body.model_dump_json())
@@ -7402,10 +7199,6 @@ def post_hh_cancel() -> dict:
     _hh.cancel()
     return get_hh_status(0)
 
-
-# Новый интерфейс живёт рядом со старым, пока не заменит его.
-if NEXT_UI_DIR.exists():
-    app.mount("/next", StaticFiles(directory=NEXT_UI_DIR, html=True))
 
 if STATIC_DIR.exists():
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

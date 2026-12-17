@@ -80,9 +80,7 @@ class WellfoundClient:
             # 1.11: после пагинации бот открывал ~170 вакансий подряд и
             # ловил 429 — ждём, сколько просит сайт (не дольше минуты).
             retry_after = response.headers.get("retry-after", "")
-            time.sleep(
-                min(int(retry_after) if retry_after.isdigit() else 20, 60)
-            )
+            time.sleep(min(int(retry_after) if retry_after.isdigit() else 20, 60))
             response = self._client.get(f"/jobs/{job_id}-{slug}")
         response.raise_for_status()
         raise_if_blocked(response)
@@ -192,9 +190,7 @@ def _answer_radio_groups(driver, answer_fn) -> None:
         if any(el.is_selected() for el in group["elements"]):
             continue
         reply = (
-            _answer_with_options(
-                group["question"], group["options"], answer_fn
-            )
+            _answer_with_options(group["question"], group["options"], answer_fn)
             .strip()
             .lower()
         )
@@ -230,10 +226,7 @@ def _wait_confirmed(driver) -> bool:
     deadline = time.monotonic() + CONFIRM_WAIT_SECONDS
     while time.monotonic() < deadline:
         time.sleep(1)
-        if (
-            _find_button_by_visible_text(driver, ("submit application",))
-            is None
-        ):
+        if _find_button_by_visible_text(driver, ("submit application",)) is None:
             return True
         if _CONFIRM_RE.search(driver.find_element(By.TAG_NAME, "body").text):
             return True
@@ -263,9 +256,7 @@ def _select_first_reasonable_option(select_el) -> None:
 def _label_text_for(driver, field) -> str:
     field_id = field.get_attribute("id")
     if field_id:
-        labels = driver.find_elements(
-            By.CSS_SELECTOR, f'label[for="{field_id}"]'
-        )
+        labels = driver.find_elements(By.CSS_SELECTOR, f'label[for="{field_id}"]')
         if labels:
             return labels[0].text.strip()
     try:
@@ -287,9 +278,7 @@ def _label_text_for(driver, field) -> str:
 def _find_button_by_visible_text(driver, needles: tuple[str, ...]):
     visible = [
         (el, (el.text or "").strip().lower())
-        for el in driver.find_elements(
-            By.CSS_SELECTOR, 'button, a[role="button"]'
-        )
+        for el in driver.find_elements(By.CSS_SELECTOR, 'button, a[role="button"]')
         if el.is_displayed()
     ]
     for needle in needles:  # приоритет по порядку needles, не по DOM

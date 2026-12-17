@@ -90,11 +90,9 @@ class HirifySource:
                     if parsed is None:
                         continue
                     job, meta = parsed
-                    job.link = (
-                        f"https://hirify.me/jobs/{job_id}-{item['slug']}"
-                    )
-                    if matches_filters(
-                        meta, preferences
-                    ) and passes_blacklists(job, preferences):
+                    job.link = f"https://hirify.me/jobs/{job_id}-{item['slug']}"
+                    if matches_filters(meta, preferences) and passes_blacklists(
+                        job, preferences
+                    ):
                         jobs.append(job)
         return jobs

@@ -60,7 +60,5 @@ def test_rate_limit_error_starts_cooldown_other_errors_do_not(tmp_path):
     callback = UsageCallback(tmp_path, "gemini", "m")
     callback.on_llm_error(RuntimeError("500 server error"), run_id=None)
     assert not provider_in_cooldown("gemini")
-    callback.on_llm_error(
-        RuntimeError("429 RESOURCE_EXHAUSTED quota"), run_id=None
-    )
+    callback.on_llm_error(RuntimeError("429 RESOURCE_EXHAUSTED quota"), run_id=None)
     assert provider_in_cooldown("gemini")

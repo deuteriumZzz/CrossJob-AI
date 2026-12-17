@@ -603,9 +603,7 @@ def _build_fallback_llms(
     others = [p for p in others if _fallback_models(p)]
 
     if _fallback_mode == "auto":
-        others.sort(
-            key=lambda p: not (_recommended_model(p) or {}).get("free", False)
-        )
+        others.sort(key=lambda p: not (_recommended_model(p) or {}).get("free", False))
     if _fallback_order:
         # sort стабильный: не названные в списке сохраняют порядок режима.
         rank = {p: i for i, p in enumerate(_fallback_order)}
@@ -626,9 +624,7 @@ def _build_fallback_llms(
                 continue
             output_folder = get_output_folder()
             if output_folder is not None:
-                llm.callbacks = [
-                    UsageCallback(output_folder, provider, resolved_model)
-                ]
+                llm.callbacks = [UsageCallback(output_folder, provider, resolved_model)]
             fallbacks.append(llm)
     return fallbacks
 
@@ -656,9 +652,7 @@ class _ChatModelWithFallbacks(RunnableWithFallbacks):
 
         def run() -> None:
             try:
-                box["value"] = context.run(
-                    super_invoke, input, config, **kwargs
-                )
+                box["value"] = context.run(super_invoke, input, config, **kwargs)
             except BaseException as error:
                 box["error"] = error
 
@@ -679,8 +673,7 @@ class _ChatModelWithFallbacks(RunnableWithFallbacks):
         return _ChatModelWithFallbacks(
             runnable=self.runnable.with_structured_output(*args, **kwargs),
             fallbacks=[
-                f.with_structured_output(*args, **kwargs)
-                for f in self.fallbacks
+                f.with_structured_output(*args, **kwargs) for f in self.fallbacks
             ],
             exceptions_to_handle=self.exceptions_to_handle,
             exception_key=self.exception_key,
@@ -772,9 +765,7 @@ def get_chat_llm(
     else:
         output_folder = get_output_folder()
         if output_folder is not None:
-            llm.callbacks = [
-                UsageCallback(output_folder, provider, resolved_model)
-            ]
+            llm.callbacks = [UsageCallback(output_folder, provider, resolved_model)]
         fallbacks = _build_fallback_llms(provider, temperature)
 
     llm, fallbacks = _prefer_available(llm, fallbacks)

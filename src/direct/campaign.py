@@ -51,9 +51,7 @@ class CampaignStore:
     def _save(self, data: dict) -> None:
         # Атомарно: _load() без блокировки посреди write_text видел пустой
         # файл → {} → _drop_lost_drafts помечал все письма «письмо удалено».
-        atomic_write_text(
-            self.path, json.dumps(data, ensure_ascii=False, indent=2)
-        )
+        atomic_write_text(self.path, json.dumps(data, ensure_ascii=False, indent=2))
 
     def all(self) -> dict:
         return self._load()
@@ -88,9 +86,7 @@ class CampaignStore:
     def update_item(self, campaign_id: str, email: str, **fields) -> None:
         with state_file_lock(self.path):
             data = self._load()
-            item = (
-                data.get(campaign_id, {}).get("items", {}).get(email.lower())
-            )
+            item = data.get(campaign_id, {}).get("items", {}).get(email.lower())
             if item is not None:
                 item.update(fields)
                 self._save(data)
@@ -222,9 +218,7 @@ class CampaignJob(threading.Thread):
         self.on_finish = on_finish
         self.done = 0
         self.message = ""
-        self.next_at = (
-            0.0  # когда следующее письмо (time.time()) — для «через ~N мин»
-        )
+        self.next_at = 0.0  # когда следующее письмо (time.time()) — для «через ~N мин»
         self._stopping = threading.Event()
 
     def stop(self) -> None:
@@ -274,7 +268,5 @@ class CampaignJob(threading.Thread):
             "kind": job.kind,
             "done": job.done,
             "total": len(job.emails),
-            "next_in": (
-                max(0, int(job.next_at - time.time())) if job.next_at else 0
-            ),
+            "next_in": (max(0, int(job.next_at - time.time())) if job.next_at else 0),
         }

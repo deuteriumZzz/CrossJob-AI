@@ -136,14 +136,11 @@ class TalantoClient:
         if not buttons:
             return {"text": "", "apply_url": "", "company": "", "links": []}
         driver.execute_script(
-            "arguments[0].scrollIntoView({block:'center'});"
-            "arguments[0].click();",
+            "arguments[0].scrollIntoView({block:'center'});" "arguments[0].click();",
             buttons[0],
         )
         time.sleep(3)
-        box = driver.execute_script(
-            _CONTACTS_JS, SELECTORS.contacts_dialog_marker
-        )
+        box = driver.execute_script(_CONTACTS_JS, SELECTORS.contacts_dialog_marker)
         driver.execute_script(
             "document.dispatchEvent(new KeyboardEvent('keydown',"
             "{key:'Escape',keyCode:27,bubbles:true}));"

@@ -46,9 +46,7 @@ def test_lib_dir_resolves_from_simulated_frozen_bundle(monkeypatch):
         try:
             importlib.reload(cover_letter_module)
             strings_path = (
-                cover_letter_module._LIB_DIR
-                / "cover_letter_prompt"
-                / "strings.py"
+                cover_letter_module._LIB_DIR / "cover_letter_prompt" / "strings.py"
             )
             assert strings_path.exists()
             assert str(bundle) in str(cover_letter_module._LIB_DIR)
@@ -61,8 +59,8 @@ def test_static_dir_resolves_from_simulated_frozen_bundle(monkeypatch):
     with tempfile.TemporaryDirectory() as tmp:
         bundle = Path(tmp) / "bundle"
         shutil.copytree(
-            PROJECT_ROOT / "src" / "webui" / "static",
-            bundle / "src" / "webui" / "static",
+            PROJECT_ROOT / "ui-next",
+            bundle / "ui-next",
             ignore=shutil.ignore_patterns("__pycache__"),
         )
 

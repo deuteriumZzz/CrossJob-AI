@@ -14,15 +14,11 @@ def _page(ids, company="Acme"):
             "url": f"https://djinni.co/jobs/{i}-python-dev/",
             "identifier": i,
             "hiringOrganization": (
-                {"@type": "Organization", "name": company}
-                if i % 2
-                else company
+                {"@type": "Organization", "name": company} if i % 2 else company
             ),
             "description": "Build APIs &amp; services",
             "jobLocationType": "TELECOMMUTE",
-            "applicantLocationRequirements": [
-                {"address": {"addressCountry": "POL"}}
-            ],
+            "applicantLocationRequirements": [{"address": {"addressCountry": "POL"}}],
         }
         for i in ids
     ]
@@ -35,9 +31,7 @@ def _page(ids, company="Acme"):
 
 def test_parse_jobs_from_json_ld():
     jobs = dj.parse_jobs(_page([1, 2]))
-    assert [
-        (j.role, j.company, j.location, j.external_id, j.source) for j in jobs
-    ] == [
+    assert [(j.role, j.company, j.location, j.external_id, j.source) for j in jobs] == [
         ("Python Dev 1", "Acme", "Remote, POL", "1", "djinni"),
         (
             "Python Dev 2",
@@ -51,9 +45,7 @@ def test_parse_jobs_from_json_ld():
 
 
 def test_search_params():
-    assert dj.search_params("Python разработчик") == {
-        "primary_keyword": "Python"
-    }
+    assert dj.search_params("Python разработчик") == {"primary_keyword": "Python"}
     assert dj.search_params("Backend developer", 2) == {
         "all_keywords": "Backend developer",
         "search_type": "full-text",
@@ -78,9 +70,7 @@ def test_search_pages_dedupes_and_ignores_login_captcha(monkeypatch):
     assert len(jobs) == 19 and len({j.external_id for j in jobs}) == 19
 
 
-def test_search_only_mode_records_dry_run_without_browser(
-    tmp_path, monkeypatch
-):
+def test_search_only_mode_records_dry_run_without_browser(tmp_path, monkeypatch):
     (tmp_path / "resume.pdf").write_bytes(b"%PDF")
     out = tmp_path / "output"
     out.mkdir()
@@ -91,9 +81,7 @@ def test_search_only_mode_records_dry_run_without_browser(
         "score_job_fit",
         lambda *a, **k: type("F", (), {"score": 8, "gaps": []})(),
     )
-    monkeypatch.setattr(
-        main, "generate_cover_letter_for_job", lambda *a, **k: "Hello"
-    )
+    monkeypatch.setattr(main, "generate_cover_letter_for_job", lambda *a, **k: "Hello")
     monkeypatch.setattr(
         main,
         "DjinniSession",
@@ -107,9 +95,7 @@ def test_search_only_mode_records_dry_run_without_browser(
         },
         "key",
     )
-    entry = json.loads((out / "applied_log.json").read_text())["applications"][
-        0
-    ]
+    entry = json.loads((out / "applied_log.json").read_text())["applications"][0]
     assert (
         entry["source"] == "djinni"
         and entry["status"] == "dry_run"
@@ -143,9 +129,10 @@ def test_country_and_experience_prefilter():
         )
         + "</script>"
     )
-    assert [
-        j.external_id for j in dj.parse_jobs(html, "IDN", 1.5 * 12 + 12)
-    ] == ["3", "4"]
+    assert [j.external_id for j in dj.parse_jobs(html, "IDN", 1.5 * 12 + 12)] == [
+        "3",
+        "4",
+    ]
     assert len(dj.parse_jobs(html)) == 4
 
 
@@ -197,6 +184,4 @@ def test_bump_profile_waits_when_djinni_says_so(monkeypatch):
     driver = type(
         "D", (), {"find_elements": lambda self, *a: clicked.append(1) or []}
     )()
-    assert (
-        da.bump_profile(driver) == "not_yet:7" and not clicked
-    )  # кнопку даже не ищет
+    assert da.bump_profile(driver) == "not_yet:7" and not clicked  # кнопку даже не ищет

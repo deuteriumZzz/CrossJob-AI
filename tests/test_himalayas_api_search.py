@@ -36,9 +36,7 @@ def test_falls_back_to_browser_when_api_fails(monkeypatch):
         raise RuntimeError("down")
 
     monkeypatch.setattr(himalayas_source, "search_jobs_api", boom)
-    monkeypatch.setattr(
-        himalayas_source, "search_jobs", lambda *a: [_api_job(9)]
-    )
+    monkeypatch.setattr(himalayas_source, "search_jobs", lambda *a: [_api_job(9)])
     prefs = {"himalayas": {"positions": ["Python Developer"]}}
     jobs = himalayas_source.HimalayasSource(None).search(prefs)
     assert [j.external_id for j in jobs] == ["acme/python-9"]

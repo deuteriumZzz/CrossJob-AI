@@ -176,9 +176,7 @@ class HabrCareerClient:
                 if el.is_displayed()
             ]
             applied = any(
-                marker in text
-                for text in texts
-                for marker in _ALREADY_APPLIED_MARKERS
+                marker in text for text in texts for marker in _ALREADY_APPLIED_MARKERS
             )
             if applied and cover_letter:
                 # Отклик уже ушёл: сбой при дописывании письма не должен
@@ -193,9 +191,7 @@ class HabrCareerClient:
                             f"приложено: не нашли {failed_at}."
                         )
                     else:
-                        logger.info(
-                            f"Письмо приложено к отклику {vacancy_url}."
-                        )
+                        logger.info(f"Письмо приложено к отклику {vacancy_url}.")
                 except Exception as e:
                     logger.warning(
                         f"Отклик на {vacancy_url} отправлен, письмо не "
@@ -219,13 +215,9 @@ class HabrCareerClient:
         хотя в журнал записывались. Тот путь оставлен запасным."""
         letter = html_letter_to_plain_text(cover_letter)
         if not self._fill_and_submit(driver, letter, "дополнить отклик"):
-            view_buttons = self._visible(
-                driver, "button, a", "посмотреть отклик"
-            )
+            view_buttons = self._visible(driver, "button, a", "посмотреть отклик")
             if not view_buttons:
-                return (
-                    "поле письма с «Дополнить отклик» или «Посмотреть отклик»"
-                )
+                return "поле письма с «Дополнить отклик» или «Посмотреть отклик»"
             driver.execute_script("arguments[0].click();", view_buttons[0])
             time.sleep(1.5)
             if not self._fill_and_submit(driver, letter, "дополнить отклик"):

@@ -50,6 +50,22 @@ const I = {
 };
 const ic = (n, s = 20, cls = '') => `<svg class="i ${cls}" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">${I[n] || ''}</svg>`;
 
+const RESPONSE_GLYPHS = {
+  today: '<path d="M5 19 19 5m-8 0h8v8M5 12v7h7"/>',
+  week: '<rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M8 4v3m8-3v3M4 10h16m-11 5h6"/>',
+  inv: '<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l1-3a7.5 7.5 0 1 1 13-4.5Z"/><path d="m9.5 11.4 2.1 2.1 4.1-4.1"/>',
+  seen: '<path d="M3 12s3.2-5.8 9-5.8 9 5.8 9 5.8-3.2 5.8-9 5.8S3 12 3 12Z"/><circle cx="12" cy="12" r="2.5"/>',
+  pay: '<rect x="4" y="6.5" width="16" height="11" rx="2.5"/><circle cx="12" cy="12" r="2.4"/><path d="M6.5 12h.2m10.6 0h.2"/>',
+  cut: '<path d="M4.5 5.5h15l-5.7 6.7v5.5l-3.6 1.5v-7zM18 15.5h3"/>',
+  offers: '<rect x="4" y="7.5" width="16" height="12" rx="2.5"/><path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5M4 12.5h16M11 12v2.5h2V12"/>',
+  market: '<path d="M4.5 5v14h15m-12-5 3.5-3.5 3 2 4.5-5M15.5 7.5h3v3"/>',
+  need: '<path d="M4 13.5h4.5l1.5 2h4l1.5-2H20M8 5H6l-2 8.5v4A1.5 1.5 0 0 0 5.5 19h13a1.5 1.5 0 0 0 1.5-1.5v-4L18 5h-2M12 5v4m0 2.5h.01"/>',
+  wrote: '<rect x="4" y="6" width="16" height="12" rx="2.5"/><path d="m5 7.5 5.7 4.7a2 2 0 0 0 2.6 0L19 7.5"/>',
+  silent: '<circle cx="12" cy="12" r="7.5"/><path d="M12 8.5V12l2.8 1.6"/>',
+  discard: '<circle cx="12" cy="12" r="7.5"/><path d="m6.7 17.3 10.6-10.6"/>',
+};
+const responseGlyph = (name, size = 20) => `<svg class="i response-glyph" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${RESPONSE_GLYPHS[name] || ''}</svg>`;
+
 /* ---------- состояние ---------- */
 // Настройки. У Sizif каждое изменение сразу уходит в POST /api/app/settings, кнопки «Сохранить» нет.
 const ST = {
@@ -258,7 +274,7 @@ function renderHome() {
       <p class="qn-d">Фильтры и ИИ отсеяли 456 из 522 вакансий за 7 дней (87%): по резюме они вам не подходят.</p>
       <button type="button" class="btn w" data-act="qn-ok">Хорошо</button></div>
   </div><div class="colB">
-    <div class="hnav"><button type="button" class="rb" data-tab="set"><i>${ic('sliders', 22)}</i>Настройки</button><button type="button" class="rb" data-tab="stats"><i>${ic('bag', 22)}</i>Отклики</button><button type="button" class="rb" data-act="need"><i>${ic('bell', 22)}<b class="rbadge" data-need></b></i>Действия</button></div>
+    <div class="hnav"><button type="button" class="rb" data-tab="set"><i>${ic('sliders', 22)}</i>Настройки</button><button type="button" class="rb" data-tab="stats"><i>${ic('bag', 22)}</i>Отклики</button><button type="button" class="rb" data-act="need"><i>${ic('bell', 22)}<b class="rbadge" data-need></b></i>Действия</button><button type="button" class="rb" data-act="forms"><i>${ic('doc', 22)}</i>Анкеты</button></div>
     <div class="card plan"><div class="ph"><span class="cap">СЕГОДНЯ · HH.RU</span><button type="button" class="pill" data-act="archive">${ic('paper', 14)} архив</button></div>
       <div class="hero-row"><b class="hero" id="left">${D.limit}</b><span class="t2 sm">откликов осталось<br>до суточного лимита</span></div>
       <div class="meter" aria-hidden="true"><i id="meter"></i></div>
@@ -338,7 +354,7 @@ function renderAppList() {
   const shown = allApps().filter(a => APP.filter === 'all' || a.st === APP.filter);
   $('#apps').innerHTML = shown.length ? shown.map(appRow).join('') : `<div class="empty">${ic('bag', 28)}<p>Здесь пока пусто</p></div>`;
 }
-const appRow = (a, i) => `<button type="button" class="ar ${a.unread ? 'new' : ''}" data-act="app" data-id="${a.id}" style="--d:${Math.min(i, 9) * 28}ms"><span class="ai st-${a.st}">${ic('bag', 22)}</span><span class="grow"><b class="at">${esc(a.t)}</b><span class="am">${esc(a.c)} · ${a.date}${a.tags.map(t => ' · ' + t).join('')}</span></span>${a.sal ? `<span class="money mono">от ${num(a.sal)} ₽</span>` : ''}${a.unread ? '<i class="udot"></i>' : ''}</button>`;
+const appRow = (a, i) => `<button type="button" class="ar ${a.unread ? 'new' : ''}" data-act="app" data-id="${a.id}" style="--d:${Math.min(i, 9) * 28}ms"><span class="ai st-${a.st}">${coLogo(a.c, a.domain, 40, a.logo)}</span><span class="grow"><b class="at">${esc(a.t)}</b><span class="am">${esc(a.c)} · ${a.date}${a.tags.map(t => ' · ' + t).join('')}</span></span>${a.sal ? `<span class="money mono">от ${num(a.sal)} ₽</span>` : ''}${a.unread ? '<i class="udot"></i>' : ''}</button>`;
 async function loadMore(b) {
   b.innerHTML = spinner(); b.disabled = true;
   await wait(700);
@@ -355,7 +371,7 @@ async function openApp(id) {
   const a = appById(id); if (!a) return;
   a.unread = false; updDots(); renderApps();
   const [stl, stc] = STATUS[a.st];
-  const s = open(`<div class="sh-head app-h"><span class="ai st-${a.st}">${ic('bag', 22)}</span><div class="grow"><h3 class="ell">${esc(a.t)}</h3><button type="button" class="lnk sub" data-act="toast" data-msg="Откроется вакансия на hh.ru">${esc(a.c)} ${ic('out', 12)}</button></div><span class="tag ${stc}">${stl}</span><button type="button" class="sq" data-close aria-label="Закрыть">${ic('x', 18)}</button></div>
+  const s = open(`<div class="sh-head app-h"><span class="ai st-${a.st}">${coLogo(a.c, a.domain, 40, a.logo)}</span><div class="grow"><h3 class="ell">${esc(a.t)}</h3><button type="button" class="lnk sub" data-act="toast" data-msg="Откроется вакансия на hh.ru">${esc(a.c)} ${ic('out', 12)}</button></div><span class="tag ${stc}">${stl}</span><button type="button" class="sq" data-close aria-label="Закрыть">${ic('x', 18)}</button></div>
     <div class="sh-body chat" id="chat"><div class="c-meta"><span class="pill">${ic('doc', 14)} Python-разработчик</span>${a.sal ? `<span class="pill money mono">от ${num(a.sal)} ₽</span>` : ''}</div>
       <div class="bw me"><button type="button" class="b me letter clamp" data-act="expand" aria-label="Показать письмо целиком">${esc(a.letter)}</button><div class="b-time">${a.date.replace('.12', ' дек')}, 13:29 · сопроводительное <span class="av">CJ</span></div></div>
       <div class="sk" aria-label="Загружаем переписку"><i></i><i class="r"></i><i></i></div></div>
@@ -482,7 +498,7 @@ function openResumes() {
     <button type="button" class="btn w ghost" data-act="toast" data-msg="Новое резюме подтянем из hh, когда подключим API">${ic('plus', 16)} Добавить резюме</button>`);
 }
 function openQueries() {
-  sheet('Поисковые запросы', `<form class="inl" data-form="qadd"><input class="field" name="q" placeholder="Например, Python-разработчик" autocomplete="off" aria-label="Новый запрос"><button class="btn red" aria-label="Добавить запрос">${ic('plus', 18)}</button></form>
+  sheet('Поисковые запросы', `<form class="inl query-form" data-form="qadd"><input class="field" name="q" placeholder="Например, Python-разработчик" autocomplete="off" aria-label="Новый запрос"><button class="btn red">${ic('plus', 16)} Добавить запрос</button></form>
     ${hint('Каждый запрос — отдельный поиск на hh. Справа — сколько вакансий он находит сейчас.')}<div class="card" id="ql"></div>${cap('ПОДСКАЗКИ ИИ ПО РЕЗЮМЕ')}<div class="chips" id="qs"></div>`, { sub: 'фильтр отсеивает 87% — запросы слишком общие' });
   renderQ();
 }
@@ -521,14 +537,12 @@ function renderCity() {
   const any = $('#cityAny'); if (any) any.hidden = !ST.city.length;
 }
 const renderQChips = () => { const b = $('#qchips'); if (b) b.innerHTML = qChips(); };
-const qChips = () => {
-  const all = $('#qchips')?.dataset.all === '1', list = all ? D.queries : D.queries.slice(0, 3), rest = D.queries.length - 3;
-  return list.map((q, i) => `<span class="qc ${i ? '' : 'main'}">${esc(q.q)}</span>`).join('') + (!all && rest > 0 ? `<button type="button" class="qc more" data-act="q-all">+${rest}</button>` : '') + `<button type="button" class="qc add" data-act="queries">+ Добавить</button>`;
-};
+const qChips = () => D.queries.map(q => `<span class="qc">${esc(q.q)}</span>`).join('')
+  || '<p class="query-empty">Запросов пока нет</p>';
 const filesHtml = () => ST.files.map((f, i) => `<div class="frow"><span class="ric">${ic(f.kind === 'file' ? 'file' : 'link', 18)}</span><span class="t">${esc(f.name)}<small>когда: ${esc(f.when)}</small></span><button type="button" class="pill sm" data-act="file-when" data-i="${i}">условие</button><button type="button" class="sq sm" data-act="file-del" data-i="${i}" aria-label="Удалить ${esc(f.name)}">${ic('trash', 14)}</button></div>`).join('') || '<p class="hint">Файлов пока нет.</p>';
 const profileBody = () => hint('Ответы уходят ИИ, когда работодатель задаёт вопросы в тесте или в чате.') + `<div class="meter"><i id="pmeter" style="--v:${ST.profile.filter(v => String(v).trim()).length / 12}"></i></div>` +
   D.profile.map(([l, fromRes, , ph, ta], i) => `<label class="pf"><span>${l}${fromRes ? '<em>из резюме</em>' : ''}</span>${ta ? `<textarea class="field" rows="2" data-k="profile.${i}" placeholder="${ph}">${esc(ST.profile[i])}</textarea>` : `<input class="field" data-k="profile.${i}" placeholder="${ph}" value="${esc(ST.profile[i])}">`}</label>`).join('');
-const sec = (n, t, body, o = {}) => `<section class="sec ${o.key ? 'key' : ''}"><div class="sech"><span class="cap">${n ? `<span class="num">${n}</span> · ` : ''}${t}</span>${o.ai ? '<span class="ai-b">AI</span>' : ''}</div><div class="card ${o.attn ? 'attn' : ''}">${body}</div></section>`;
+const sec = (title, body, options = {}) => `<section class="sec${options.queries ? ' settings-queries' : ''}"><div class="sech"><h2 class="cap">${title}</h2>${options.ai ? '<span class="ai-b">AI</span>' : ''}${options.action || ''}</div><div class="card">${body}</div></section>`;
 
 function renderSet() {
   const acct = `<div class="pad12">${seg('acct', [['hh', 'hh.ru'], ['habr', 'Хабр']], { ui: 1 })}</div>
@@ -566,18 +580,21 @@ function renderSet() {
     <div data-pane="lmode:own" ${ST.lmode !== 'own' ? 'hidden' : ''} class="stack"><textarea class="field" rows="5" data-k="own_letter" placeholder="Здравствуйте! Заинтересовала ваша вакансия…">${esc(ST.own_letter)}</textarea>${hint('Уйдёт во все отклики без изменений — ИИ его не трогает.')}</div>`;
   const files = `<div class="files" id="files">${filesHtml()}</div><div class="two"><button type="button" class="btn" data-act="file-add">${ic('clip', 16)} Добавить файл</button><button type="button" class="btn" data-act="link-add">${ic('link', 16)} Ссылка</button></div><div id="linkRow"></div>${hint('До 10 файлов или ссылок. ИИ прикладывает их, когда вакансия подходит под условие.')}`;
 
-  $('#set').innerHTML = `<div class="wrap set"><h1 class="dk-only">Настройки</h1>
-    ${sec('01', 'Аккаунт', acct)}
-    ${sec('02', 'Поисковые запросы', `<div class="qchips" id="qchips">${qChips()}</div>`, { key: 1, attn: 1 })}
-    ${sec('03', 'Фильтры', filters)}
-    ${sec('04', 'Отбор вакансий', fold('mode', 'Режим отбора', SUM.mode(), radio('mode', MODES)) + fold('filter', 'ИИ-фильтр', SUM.filter(), filt), { ai: 1 })}
-    ${sec('05', 'Общение с работодателем', navRow('calib', 'Калибровка писем', '', 'научим агента писать вашим стилем', '<span class="tag r">НОВОЕ</span>') +
+  $('#set').innerHTML = `<div class="wrap set"><h1 class="settings-title">Настройки</h1>
+    ${sec('Аккаунт', acct)}
+    ${sec('Поисковые запросы', `<div class="qchips" id="qchips">${qChips()}</div>`, {
+      queries: true,
+      action: `<button type="button" class="query-add" data-act="queries">${ic('plus', 15)} Добавить запрос</button>`,
+    })}
+    ${sec('Фильтры', filters)}
+    ${sec('Отбор вакансий', fold('mode', 'Режим отбора', SUM.mode(), radio('mode', MODES)) + fold('filter', 'ИИ-фильтр', SUM.filter(), filt), { ai: 1 })}
+    ${sec('Общение с работодателем', navRow('calib', 'Калибровка писем', '', 'научим агента писать вашим стилем', '<span class="tag r">НОВОЕ</span>') +
       fold('model', 'Нейросеть писем', SUM.model(), radio('model', D.models)) +
       fold('letter', 'Сопроводительные письма', SUM.letter(), letter) +
       fold('files', 'Файлы к отклику', SUM.files(), files, { sub: 'резюме PDF, портфолио, ссылки' }) +
       fold('reply', 'Переписка', SUM.reply(), radio('reply', REPLY)), { ai: 1 })}
-    ${sec('06', 'Профиль для ИИ', fold('profile', 'Анкета о себе', SUM.profile(), profileBody()), { ai: 1 })}
-    ${sec('', 'Оформление', `<div class="row"><span class="t">Тема</span></div><div class="pad12 pt0">${seg('theme', [['sys', 'Системная'], ['dark', 'Тёмная'], ['light', 'Светлая']])}</div>${navRow('tour', 'Обучение', '', 'покажем заново, где что в приложении')}${navRow('stories', 'Как это работает')}`)}
+    ${sec('Профиль для ИИ', fold('profile', 'Анкета о себе', SUM.profile(), profileBody()), { ai: 1 })}
+    ${sec('Оформление', `<div class="row"><span class="t">Тема</span></div><div class="pad12 pt0">${seg('theme', [['sys', 'Системная'], ['dark', 'Тёмная'], ['light', 'Светлая']])}</div>${navRow('tour', 'Обучение', '', 'покажем заново, где что в приложении')}${navRow('stories', 'Как это работает')}`)}
     <div class="card pad help"><b>Нужна помощь?</b><p class="t2 sm">Что-то не настраивается или агент ведёт себя странно — напишите, разберёмся.</p><button type="button" class="btn w" data-act="toast" data-msg="Откроется чат поддержки">Написать в поддержку</button></div>
     <button type="button" class="lnk danger c" data-act="delete">Удалить аккаунт и все данные</button>
   </div>`;
@@ -805,9 +822,8 @@ function obRender(dir) {
 
 /* ---------- обучение: подсветка по шагам ---------- */
 const TOUR = [['#scene', 'Здесь видно, что делает агент: листает газету, отмечает отклики и отказы. Нажмите на сцену — пауза или запуск.'],
-  ['.sw', 'Площадки: hh.ru, Хабр, сайты компаний и Telegram-каналы.'],
-  ['.hnav', 'Быстрые переходы: настройки, отклики и всё, что ждёт вашего ответа.'],
-  ['#tabs', 'Разделы приложения. Красная точка на «Откликах» — пришёл ответ работодателя.']];
+  ['.sw', 'Площадки: hh.ru и Telegram-каналы. Хабр и сайты компаний появятся позже.'],
+  ['#tabs', 'Разделы приложения: главная, отклики с перепиской и настройки.']];
 async function tour(i = 0) {
   if (i === 0) { closeAll(); show('home'); await wait(300); }
   const phone = $('.phone');
@@ -859,7 +875,6 @@ const ACT = {
   'why-ex': b => { const f = $('[name=u]'); f.value = b.dataset.u; whyCheck(b.dataset.u); },
   'q-del': b => { D.queries.splice(+b.dataset.i, 1); renderQ(); saved(); },
   'q-sug': b => { const [q, n] = D.suggest.splice(+b.dataset.i, 1)[0]; D.queries.push({ q, n }); renderQ(); saved(); },
-  'q-all': () => { const b = $('#qchips'); b.dataset.all = '1'; b.innerHTML = qChips(); },
   'cap-new': () => { $('#capimg').innerHTML = captchaSvg(); },
   'tag-del': b => { const k = b.dataset.k; ST[k].splice(+b.dataset.i, 1); const box = $(`[data-tags="${k}"]`); if (box) box.innerHTML = tagChips(k); changed(k); },
   'filter-test': async () => {

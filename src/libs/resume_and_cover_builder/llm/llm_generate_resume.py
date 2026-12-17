@@ -113,9 +113,7 @@ class LLMResumer:
         core_strengths_prompt_template = self._preprocess_template_string(
             self.strings.prompt_core_strengths
         )
-        prompt = ChatPromptTemplate.from_template(
-            core_strengths_prompt_template
-        )
+        prompt = ChatPromptTemplate.from_template(core_strengths_prompt_template)
         chain = prompt | self.llm_cheap | StrOutputParser()
         input_data = (
             {
@@ -163,13 +161,9 @@ class LLMResumer:
         work_experience_prompt_template = self._preprocess_template_string(
             self.strings.prompt_working_experience
         )
-        logger.debug(
-            f"Work experience template: {work_experience_prompt_template}"
-        )
+        logger.debug(f"Work experience template: {work_experience_prompt_template}")
 
-        prompt = ChatPromptTemplate.from_template(
-            work_experience_prompt_template
-        )
+        prompt = ChatPromptTemplate.from_template(work_experience_prompt_template)
         logger.debug(f"Prompt: {prompt}")
 
         chain = prompt | self.llm_cheap | StrOutputParser()
@@ -202,9 +196,7 @@ class LLMResumer:
         chain = prompt | self.llm_cheap | StrOutputParser()
         logger.debug(f"Chain created: {chain}")
 
-        input_data = (
-            {"projects": self.resume.projects} if data is None else data
-        )
+        input_data = {"projects": self.resume.projects} if data is None else data
         output = chain.invoke(input_data)
         logger.debug(f"Chain invocation result: {output}")
 
@@ -251,22 +243,16 @@ class LLMResumer:
         certifications_prompt_template = self._preprocess_template_string(
             self.strings.prompt_certifications
         )
-        logger.debug(
-            f"Certifications template: {certifications_prompt_template}"
-        )
+        logger.debug(f"Certifications template: {certifications_prompt_template}")
 
-        prompt = ChatPromptTemplate.from_template(
-            certifications_prompt_template
-        )
+        prompt = ChatPromptTemplate.from_template(certifications_prompt_template)
         logger.debug(f"Prompt: {prompt}")
 
         chain = prompt | self.llm_cheap | StrOutputParser()
         logger.debug(f"Chain created: {chain}")
 
         input_data = (
-            {"certifications": self.resume.certifications}
-            if data is None
-            else data
+            {"certifications": self.resume.certifications} if data is None else data
         )
         logger.debug(f"Input data for the chain: {input_data}")
 
@@ -294,9 +280,7 @@ class LLMResumer:
                 if edu.exam:
                     for exam in edu.exam:
                         skills.update(exam.keys())
-        prompt = ChatPromptTemplate.from_template(
-            additional_skills_prompt_template
-        )
+        prompt = ChatPromptTemplate.from_template(additional_skills_prompt_template)
         chain = prompt | self.llm_cheap | StrOutputParser()
         input_data = (
             {
@@ -324,10 +308,7 @@ class LLMResumer:
             return ""
 
         def summary_fn():
-            if (
-                self.resume.personal_information
-                or self.resume.experience_details
-            ):
+            if self.resume.personal_information or self.resume.experience_details:
                 return self.generate_summary_section()
             return ""
 
@@ -387,8 +368,7 @@ class LLMResumer:
         # Запускаем функции параллельно через ThreadPoolExecutor
         with ThreadPoolExecutor() as executor:
             future_to_section = {
-                executor.submit(fn): section
-                for section, fn in functions.items()
+                executor.submit(fn): section for section, fn in functions.items()
             }
             results = {}
             for future in as_completed(future_to_section):

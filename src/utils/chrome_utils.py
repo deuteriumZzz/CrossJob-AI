@@ -185,9 +185,7 @@ def chrome_browser_options(profile_dir: Optional[Path] = None):
     # cache). Флаг останавливает саму докачку, а не только чистит
     # то, что уже накопилось.
     options.add_argument("--disable-component-update")
-    options.add_argument(
-        "--disable-gpu"
-    )  # Опционально, полезно в некоторых окружениях
+    options.add_argument("--disable-gpu")  # Опционально, полезно в некоторых окружениях
     options.add_argument("window-size=1200x800")
     options.add_argument("--disable-background-timer-throttling")
     options.add_argument("--disable-backgrounding-occluded-windows")
@@ -203,9 +201,7 @@ def chrome_browser_options(profile_dir: Optional[Path] = None):
     options.add_argument(
         "--allow-file-access-from-files"
     )  # Разрешает доступ к локальным файлам
-    options.add_argument(
-        "--disable-web-security"
-    )  # Отключает веб-безопасность
+    options.add_argument("--disable-web-security")  # Отключает веб-безопасность
     # ponytail: без этого navigator.webdriver в JS остаётся true — первое,
     # что проверяет почти любой антибот-скрипт (вероятно, и SmartCaptcha на
     # hh.ru) — и Chrome сам показывает баннер "управляется автоматизированным
@@ -267,9 +263,7 @@ def _log_chrome_crash_diagnostics(exc: Exception) -> None:
     except OSError:
         return
     if latest is not None and time.time() - latest.stat().st_mtime < 60:
-        logger.warning(
-            f"Похоже, Chrome упал при старте — см. отчёт macOS: {latest}"
-        )
+        logger.warning(f"Похоже, Chrome упал при старте — см. отчёт macOS: {latest}")
 
 
 def _with_resilient_get(driver):
@@ -341,9 +335,7 @@ def launch_chrome_with_retry(
                 )
                 time.sleep(_BROWSER_INIT_RETRY_DELAY_SECONDS)
     logger.error(f"Failed to initialize browser: {last_exc}")
-    raise RuntimeError(
-        f"Failed to initialize browser: {last_exc}"
-    ) from last_exc
+    raise RuntimeError(f"Failed to initialize browser: {last_exc}") from last_exc
 
 
 def get_with_retry(
@@ -416,9 +408,7 @@ def HTML_to_PDF(html_content, driver):
     """
     # Проверка HTML-содержимого
     if not isinstance(html_content, str) or not html_content.strip():
-        raise ValueError(
-            "Il contenuto HTML deve essere una stringa non vuota."
-        )
+        raise ValueError("Il contenuto HTML deve essere una stringa non vuota.")
 
     # Кодируем HTML в data-URL, чтобы открыть его без временного
     # файла на диске

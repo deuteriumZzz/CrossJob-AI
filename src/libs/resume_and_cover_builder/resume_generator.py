@@ -41,8 +41,7 @@ class ResumeGenerator:
                 style_css = f.read()
         except FileNotFoundError:
             raise ValueError(
-                f"Il file di stile non è stato trovato nel percorso: "
-                f"{style_path}"
+                f"Il file di stile non è stato trovato nel percorso: " f"{style_path}"
             )
         except Exception as e:
             raise RuntimeError(f"Errore durante la lettura del file CSS: {e}")
@@ -68,9 +67,7 @@ class ResumeGenerator:
             str(global_config.STRINGS_MODULE_RESUME_JOB_DESCRIPTION_PATH),
             global_config.STRINGS_MODULE_NAME,
         )
-        gpt_answerer = _llm_rj.LLMResumeJobDescription(
-            global_config.API_KEY, strings
-        )
+        gpt_answerer = _llm_rj.LLMResumeJobDescription(global_config.API_KEY, strings)
         gpt_answerer.set_job_description_from_text(job_description_text)
         return self._create_resume(gpt_answerer, style_path)
 
@@ -78,9 +75,7 @@ class ResumeGenerator:
         self, style_path: str, job_description_text: str
     ):
         strings = load_module(
-            str(
-                global_config.STRINGS_MODULE_COVER_LETTER_JOB_DESCRIPTION_PATH
-            ),
+            str(global_config.STRINGS_MODULE_COVER_LETTER_JOB_DESCRIPTION_PATH),
             global_config.STRINGS_MODULE_NAME,
         )
         gpt_answerer = _llm_clj.LLMCoverLetterJobDescription(

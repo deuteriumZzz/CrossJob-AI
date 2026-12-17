@@ -19,7 +19,6 @@ a = Analysis(
     pathex=[],
     binaries=[*rapidocr_binaries, *pdfium_binaries],
     datas=[
-        ("src/webui/static", "src/webui/static"),
         ("ui-next", "ui-next"),
         ("data_folder_example", "data_folder_example"),
         *rapidocr_datas,
@@ -67,6 +66,8 @@ a = Analysis(
         # анализ их не видит.
         "src.hh_engine.worker",
         *collect_submodules("hh_applicant_tool"),
+        # numpy 2.x подгружает эти модули из C-расширения
+        *collect_submodules("numpy._core"),
         "uvicorn.logging",
         "uvicorn.loops",
         "uvicorn.loops.auto",

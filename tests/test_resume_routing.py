@@ -19,21 +19,14 @@ def test_default_routing_separates_channel_and_language(tmp_path):
     _files(tmp_path)
     parameters = {"dataFolder": tmp_path}
 
+    assert resolve_resume(parameters, "email", russian=True).name == "resume.pdf"
     assert (
-        resolve_resume(parameters, "email", russian=True).name == "resume.pdf"
+        resolve_resume(parameters, "email", russian=False).name == "resume_linkedin.pdf"
     )
     assert (
-        resolve_resume(parameters, "email", russian=False).name
-        == "resume_linkedin.pdf"
+        resolve_resume(parameters, "telegram", russian=True).name == "Dmitry_CV_RU.pdf"
     )
-    assert (
-        resolve_resume(parameters, "telegram", russian=True).name
-        == "Dmitry_CV_RU.pdf"
-    )
-    assert (
-        resolve_resume(parameters, "telegram", russian=False).name
-        == "Dmitry_CV.pdf"
-    )
+    assert resolve_resume(parameters, "telegram", russian=False).name == "Dmitry_CV.pdf"
 
 
 def test_explicit_routing_wins_and_cannot_escape_data_folder(tmp_path):
@@ -55,8 +48,7 @@ def test_explicit_routing_wins_and_cannot_escape_data_folder(tmp_path):
     )
     # Небезопасный/несуществующий путь игнорируется, работает EN fallback.
     assert (
-        resolve_resume(parameters, "email", russian=False).name
-        == "resume_linkedin.pdf"
+        resolve_resume(parameters, "email", russian=False).name == "resume_linkedin.pdf"
     )
     assert {item["value"] for item in available_resumes(parameters)} == {
         "resume.pdf",
@@ -72,8 +64,6 @@ def test_available_resumes_ignores_symlink_outside_data_folder(tmp_path):
     outside.write_bytes(b"%PDF")
     (tmp_path / "telegram" / "outside.pdf").symlink_to(outside)
 
-    values = {
-        item["value"] for item in available_resumes({"dataFolder": tmp_path})
-    }
+    values = {item["value"] for item in available_resumes({"dataFolder": tmp_path})}
 
     assert "telegram/outside.pdf" not in values

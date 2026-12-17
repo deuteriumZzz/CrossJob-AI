@@ -17,9 +17,7 @@ from src.job_sources.html_text import strip_html
 
 BASE_URL = "https://hirify.me"
 _JOB_LINK = re.compile(r'href="/jobs/(\d+)-([^"?#]*)[^"]*"')
-_LD_JSON = re.compile(
-    r'<script type="application/ld\+json">(.*?)</script>', re.S
-)
+_LD_JSON = re.compile(r'<script type="application/ld\+json">(.*?)</script>', re.S)
 _TME_LINK = re.compile(
     r"https?://t\.me/([A-Za-z][A-Za-z0-9_]{4,31})(?:/\d+)?(?:[/?#]|$)"
 )
@@ -85,9 +83,7 @@ def parse_job(html: str, job_id: str) -> Optional[tuple[Job, dict]]:
     job = Job(
         role=str(item.get("title", "")).strip(),
         company=str(company).strip(),
-        location=", ".join(
-            filter(None, ["Remote" if remote else "", *countries])
-        ),
+        location=", ".join(filter(None, ["Remote" if remote else "", *countries])),
         link=item.get("url") or f"{BASE_URL}/jobs/{job_id}",
         description=description,
         source="hirify",
@@ -131,9 +127,7 @@ def contacts_block(page_text: str) -> str:
     return match.group(1).strip() if match else ""
 
 
-def hirify_apply_contacts(
-    text: str, exclude: tuple[str, ...] = ()
-) -> list[dict]:
+def hirify_apply_contacts(text: str, exclude: tuple[str, ...] = ()) -> list[dict]:
     """Find reply addresses in a Hirify vacancy or its contacts modal.
 
     These are already visible vacancy texts, not arbitrary page HTML, so
