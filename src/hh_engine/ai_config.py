@@ -152,6 +152,25 @@ def set_letters(config_dir: Path, params: dict[str, Any]) -> None:
     _write(config_dir, config)
 
 
+def set_chat_texts(config_dir: Path, farewell: str, bump: str) -> None:
+    """Тексты reply-chats модуля: прощание при отказе и пожелания к
+    напоминанию о себе (дописываются к его шаблону). Пусто — как в модуле."""
+    config = _read(config_dir)
+    general = config.setdefault("general", {})
+    farewell, bump = farewell.strip(), bump.strip().replace("%", "%%")
+    if farewell:
+        general["reply_chat_farewell_message"] = farewell
+    else:
+        general.pop("reply_chat_farewell_message", None)
+    if bump:
+        general["reply_chat_bump_prompt"] = (
+            reply_chats.DEFAULT_BUMP_PROMPT + f"\nПожелания кандидата: {bump}"
+        )
+    else:
+        general.pop("reply_chat_bump_prompt", None)
+    _write(config_dir, config)
+
+
 def ask(config_dir: Path, system: str, user: str) -> str:
     config = load(config_dir)
     if not config:

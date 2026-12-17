@@ -61,3 +61,30 @@ def test_calendar_days_and_hours(tmp_path):
     assert schedule.tick(tmp_path, session, tuesday.replace(hour=12)) is None
     assert schedule.tick(tmp_path, session, tuesday.replace(hour=18)) == "apply"
     assert [c[1]["limit"] for c in session.calls] == [4, 5]
+
+
+class Replier(Session):
+    def cancel(self):
+        self.calls.append(("cancel",))
+        self.stage = "idle"
+
+
+def test_bot_replies_run_in_own_process_and_restart_rarely(tmp_path):
+    (tmp_path / "resumes.json").write_text("[]")
+    replier = Replier()
+    schedule.replies(tmp_path, replier, at(9))  # выключено — не трогаем
+    assert replier.calls == []
+    schedule.save(tmp_path, {"reply": True})
+    schedule.replies(tmp_path, replier, at(9))
+    assert replier.calls == [("run", "reply-chats")]
+    replier.stage = "wait"  # цикл модуля работает — не мешаем
+    schedule.replies(tmp_path, replier, at(10))
+    replier.stage = "captcha"  # ответить некому: гасим, ждём 30 минут
+    schedule.replies(tmp_path, replier, datetime(2026, 1, 5, 9, 40))
+    assert replier.calls[-1] == ("cancel",)
+    schedule.replies(tmp_path, replier, at(10))
+    assert replier.calls[-1] == ("run", "reply-chats")
+    schedule.save(tmp_path, {})  # выключили — останавливаем
+    replier.stage = "wait"
+    schedule.replies(tmp_path, replier, at(11))
+    assert replier.calls[-1] == ("cancel",)

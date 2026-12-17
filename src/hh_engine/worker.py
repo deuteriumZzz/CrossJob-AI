@@ -180,6 +180,14 @@ def _search_argv(params: dict[str, Any], query: str) -> list[str]:
         argv += ["--industry", *params["industry_ids"]]
     if params.get("metro_ids"):
         argv += ["--metro", *params["metro_ids"]]
+    if params.get("title_only"):
+        argv += ["--search-field", "name"]
+    if params.get("skip_tests"):
+        argv.append("--skip-tests")
+    if params.get("labels"):
+        argv += ["--label", *params["labels"]]
+    if params.get("order_by"):
+        argv.append(f"--order-by={params['order_by']}")
     return argv
 
 

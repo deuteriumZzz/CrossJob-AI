@@ -396,7 +396,9 @@ def _start_mail_ticker() -> None:
 @asynccontextmanager
 async def _lifespan(_app):
     _start_mail_ticker()
-    hh_schedule.start(_data_folder / "hh", _hh, _hh_news)
+    hh_schedule.start(
+        _data_folder / "hh", _hh, _hh_news, HHSession(log="reply.log")
+    )
     yield
 
 
@@ -6921,6 +6923,20 @@ class HHSearchRequest(BaseModel):
     careful: bool = False
     experience: str = Field("", pattern=r"^[a-zA-Z0-9]*$")
     period: int = Field(0, ge=0, le=30)
+    # флаги apply-vacancies модуля: --search-field name, --skip-tests,
+    # --label (справочник hh vacancy_label), --order-by
+    title_only: bool = False
+    skip_tests: bool = False
+    labels: list[
+        Literal[
+            "not_from_agency",
+            "low_performance",
+            "with_address",
+            "accept_labor_contract",
+            "internship",
+        ]
+    ] = []
+    order_by: Literal["", "relevance", "publication_time", "salary_desc"] = ""
 
 
 def _hh_news(text: str) -> None:
@@ -6949,6 +6965,8 @@ class HHSchedule(BaseModel):
     days: list[int] = Field([0, 1, 2, 3, 4, 5, 6], max_length=7)
     hours: list[int] = Field(list(hh_schedule.SLOTS), min_length=1, max_length=24)
     params: HHSearchRequest = HHSearchRequest()
+    chat_farewell: str = Field("", max_length=300)
+    chat_bump: str = Field("", max_length=1000)
 
     @field_validator("days", "hours")
     @classmethod
@@ -6972,6 +6990,8 @@ def post_hh_schedule(body: HHSchedule) -> dict:
     # отметки о прошлых запусках сохраняются
     data = {**hh_schedule.load(folder), **body.model_dump()}
     hh_schedule.save(folder, data)
+    if hh_ai.load(folder):
+        hh_ai.set_chat_texts(folder, body.chat_farewell, body.chat_bump)
     return data
 
 

@@ -40,8 +40,11 @@ def query_worker(config_dir: Path, command: str, value: str = "") -> Any:
 class HHSession:
     """stage: idle → wait ⇄ code/captcha → done | error."""
 
-    def __init__(self, command: Optional[list[str]] = None) -> None:
+    def __init__(
+        self, command: Optional[list[str]] = None, log: str = "worker.log"
+    ) -> None:
         self._command = command or _worker_command()
+        self._log = log
         self._lock = threading.Lock()
         self._process: Optional[subprocess.Popen] = None
         self._state: dict[str, Any] = {"stage": "idle"}
@@ -78,7 +81,7 @@ class HHSession:
     def _start(self, config_dir: Path, command: str, value: str) -> None:
         self.cancel()
         config_dir.mkdir(parents=True, exist_ok=True)
-        with (config_dir / "worker.log").open("w") as log:
+        with (config_dir / self._log).open("w") as log:
             process = subprocess.Popen(
                 [*self._command, str(config_dir), command, value],
                 cwd=_ROOT,

@@ -65,3 +65,15 @@ def test_preview_with_own_text_calls_no_model(tmp_path):
         "letter_contacts": "@me",
     }
     assert ai_config.preview_letter(tmp_path, params, {}, {}) == "Привет\n\n@me"
+
+
+def test_chat_texts_go_to_module_config(tmp_path):
+    ai_config._write(tmp_path, {"openai": {"api_key": "x"}})
+    ai_config.set_chat_texts(tmp_path, "Всего доброго.", "коротко, 50% вежливости")
+    general = ai_config._read(tmp_path)["general"]
+    assert general["reply_chat_farewell_message"] == "Всего доброго."
+    assert general["reply_chat_bump_prompt"].endswith("коротко, 50%% вежливости")
+    ai_config.set_chat_texts(tmp_path, "", "")
+    general = ai_config._read(tmp_path)["general"]
+    assert "reply_chat_farewell_message" not in general
+    assert "reply_chat_bump_prompt" not in general

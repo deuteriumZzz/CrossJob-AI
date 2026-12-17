@@ -70,7 +70,7 @@ const responseGlyph = (name, size = 20) => `<svg class="i response-glyph" width=
 // Настройки. У Sizif каждое изменение сразу уходит в POST /api/app/settings, кнопки «Сохранить» нет.
 const ST = {
   acct: 'hh', fpane: 'vac', min_salary: '', show_no_salary: true, city: [], city_any: false, reloc: [], fmt: ['remote'], emp: 'full',
-  stop: [], smart: false, rating: '0', unrated: true, accr: false, excl: [], mode: 'balance', rules: [], rule_text: '',
+  stop: [], title_only: false, skip_tests: false, labels: [], order_by: '', clr_block: false, clr_chat: false, clr_old: '', smart: false, rating: '0', unrated: true, accr: false, excl: [], mode: 'balance', rules: [], rule_text: '',
   model: 'base', lmode: 'ai', tone: 'biz', contacts: 'Телеграм: @example\nGitHub: github.com/example', instr: '', sysprompt: '', own_letter: '',
   reply: 'bots', theme: localStorage.getItem('cj-theme') || 'dark', profile: D.profile.map(p => p[2]), resume_mode: 'match',
   contacts_src: 'resume', files: D.files.map(f => ({ ...f })), res_r1: true, res_r2: false, form_send: 'me',

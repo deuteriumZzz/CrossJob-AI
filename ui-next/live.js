@@ -3,7 +3,7 @@
    Без подтверждения в окне отправки поиск всегда пробный.
    Без сервера прототип живёт на заглушках из data.js. */
 const AG = { run: 0, on: false, image: '', events: [] };
-const AG_KEEP = ['experience', 'period', 'tempo', 'letter_always', 'letter_mode', 'letter_tone', 'letter_contacts', 'letter_prompt', 'letter_own', 'letter_notes', 'letter_links', 'industry', 'metro', 'email_employer', 'min_salary', 'show_no_salary', 'fmt', 'emp', 'stop', 'city', 'city_any', 'reloc', 'excl', 'accr', 'mode', 'rules', 'rule_text'];
+const AG_KEEP = ['experience', 'period', 'tempo', 'letter_always', 'letter_mode', 'letter_tone', 'letter_contacts', 'letter_prompt', 'letter_own', 'letter_notes', 'letter_links', 'industry', 'metro', 'email_employer', 'min_salary', 'show_no_salary', 'fmt', 'emp', 'stop', 'city', 'city_any', 'reloc', 'excl', 'accr', 'mode', 'rules', 'rule_text', 'title_only', 'skip_tests', 'labels', 'order_by', 'clr_block', 'clr_chat', 'clr_old'];
 
 function agentStore() {
   localStorage.setItem('cj-hh', JSON.stringify({
@@ -21,6 +21,7 @@ const agentParams = () => ({
   letter_always: ST.letter_always !== false, letter_mode: ST.letter_mode || 'ai', letter_tone: ST.letter_tone || 'natural',
   letter_contacts: ST.letter_contacts || '', letter_prompt: ST.letter_prompt || '', letter_own: ST.letter_own || '', letter_notes: ST.letter_notes || '', letter_links: ST.letter_links || '',
   industry: ST.industry || '', metro: ST.metro || '', email_employer: !!ST.email_employer,
+  title_only: !!ST.title_only, skip_tests: !!ST.skip_tests, labels: ST.labels || [], order_by: ST.order_by || '',
 });
 
 /* Счётчики у запросов: сколько hh находит с текущими фильтрами. */
@@ -530,10 +531,11 @@ ACT.roast = async () => {
 const SCH_KEYS = ['sch_apply', 'sch_bump', 'sch_reply', 'sch_notify'];
 let schSent = '';
 const schPayload = () => ({ notify: !!ST.sch_notify, apply: !!ST.sch_apply, bump: !!ST.sch_bump, reply: !!ST.sch_reply,
-  per_day: +ST.sch_per_day || 30, days: calDays(), hours: calHours(), params: agentParams() });
+  per_day: +ST.sch_per_day || 30, days: calDays(), hours: calHours(), params: agentParams(),
+  chat_farewell: ST.chat_farewell || '', chat_bump: ST.chat_bump || '' });
 async function schLoad() {
   const s = await hhApi('schedule').catch(() => ({}));
-  Object.assign(ST, { sch_apply: !!s.apply, sch_bump: !!s.bump, sch_reply: !!s.reply, sch_notify: !!s.notify, sch_per_day: String(s.per_day || 30), sch_days: s.days ?? [0, 1, 2, 3, 4, 5, 6], sch_hours: s.hours || [9, 11, 13, 15, 17, 19, 21] });
+  Object.assign(ST, { sch_apply: !!s.apply, sch_bump: !!s.bump, sch_reply: !!s.reply, sch_notify: !!s.notify, sch_per_day: String(s.per_day || 30), sch_days: s.days ?? [0, 1, 2, 3, 4, 5, 6], sch_hours: s.hours || [9, 11, 13, 15, 17, 19, 21], chat_farewell: s.chat_farewell || '', chat_bump: s.chat_bump || '' });
   schSent = JSON.stringify(schPayload());
 }
 async function schSync() {
@@ -544,12 +546,15 @@ async function schSync() {
   catch (e) { schSent = before; toast(e.message); SCH_KEYS.forEach(k => { ST[k] = JSON.parse(before)[k.slice(4)]; }); renderSet(); }
 }
 // переключатели и чипы обрабатывает app.js; здесь только сохраняем то, что изменилось
-document.addEventListener('click', e => { if (e.target.closest('#set, [data-k]')) setTimeout(schSync, 50); });
+document.addEventListener('click', e => { if (e.target.closest('#set, [data-k]')) setTimeout(() => { schSync(); const t = $('#chatTexts'); if (t) t.hidden = !ST.sch_reply; }, 50); });
 
 const swRow = (k, title, sub) => `<div class="row"><span class="t">${title}<small>${sub}</small></span>${tg(k, title)}</div>`;
 function settingsExtras(filters) {
   $('.card', filters)?.insertAdjacentHTML('beforeend', `<div class="stack xf"><p class="t2 sm">Опыт</p>${chips('experience', [['', 'Любой'], ['noExperience', 'Без опыта'], ['between1And3', '1–3 года'], ['between3And6', '3–6 лет'], ['moreThan6', 'Больше 6']])}
     <p class="t2 sm">Опубликованы</p>${chips('period', [['0', 'За всё время'], ['1', 'За сутки'], ['3', 'За 3 дня'], ['7', 'За неделю']])}
+    <p class="t2 sm">Сортировка</p>${chips('order_by', [['', 'По соответствию'], ['publication_time', 'Сначала новые'], ['salary_desc', 'Сначала с большей зарплатой']])}
+    <p class="t2 sm">Метки hh</p>${chips('labels', [['not_from_agency', 'Без кадровых агентств'], ['low_performance', 'Меньше 10 откликов'], ['accept_labor_contract', 'Трудовой договор'], ['with_address', 'С адресом'], ['internship', 'Стажировка']], true)}
+    </div>${tgRow('title_only', 'Искать только в названии', 'запрос не ищется в описании — меньше случайных вакансий')}${tgRow('skip_tests', 'Пропускать вакансии с тестом', 'иначе тест работодателя решает ИИ')}<div class="stack xf">
     <input class="field" data-xf="industry" value="${esc(ST.industry || '')}" maxlength="500" placeholder="Отрасли через «;», названия как на hh" aria-label="Отрасли">
     <input class="field" data-xf="metro" value="${esc(ST.metro || '')}" maxlength="500" placeholder="Станции метро через запятую" aria-label="Станции метро">
     </div>`);
@@ -560,22 +565,35 @@ function settingsExtras(filters) {
     <div class="row col"><span class="t">Откликов в день</span>${chips('sch_per_day', [['10', '10'], ['30', '30'], ['70', '70'], ['150', '150']])}</div>
     ${swRow('sch_notify', 'Уведомления', 'приглашения и письма: на рабочий стол и в вашего Telegram-бота')}
     ${swRow('sch_bump', 'Поднимать резюме', 'каждые 4 часа, как кнопка «Обновить дату»')}
-    ${swRow('sch_reply', 'Отвечать ботам работодателей', 'раз в час; живым людям сам не пишет')}
+    ${swRow('sch_reply', 'Отвечать ботам работодателей', 'сразу, пока приложение открыто; живым людям сам не пишет')}
+    <div class="row col" ${ST.sch_reply ? '' : 'hidden'} id="chatTexts"><span class="t">Тексты в чатах<small>модуль сам выходит из чата с отказом и напоминает о себе через 2 дня молчания — и живым рекрутёрам тоже</small></span>
+      <input class="field" data-k="chat_farewell" maxlength="300" value="${esc(ST.chat_farewell || '')}" placeholder="Прощание при отказе (по умолчанию «До свидания.»)" aria-label="Прощание при отказе">
+      <textarea class="field" data-k="chat_bump" rows="2" maxlength="1000" placeholder="Пожелания к напоминанию о себе, например: коротко, на «вы», без извинений" aria-label="Пожелания к напоминанию">${esc(ST.chat_bump || '')}</textarea></div>
     <div class="row col"><span class="t">Темп запросов к hh<small>осторожный реже вызывает капчу</small></span>${chips('tempo', [['normal', 'Обычный'], ['careful', 'Осторожный']])}</div>
-    ${navRow('clear-discards', 'Убрать отказы', '', 'отменяет отклики, где уже отказали')}</div>
+    ${navRow('clear-discards', 'Убрать отказы', '', 'отменяет отклики, где отказали; по желанию — старые и чаты')}</div>
     ${hint('Работает, пока компьютер включён и приложение открыто.')}</section>`);
   calBind();
   $$('#set [data-k="sch_per_day"] button').forEach(b => b.addEventListener('click', () => setTimeout(() => { const s = $('#calsum'); if (s) s.textContent = calSummary(); }, 0)));
 }
-ACT['clear-discards'] = async () => {
+ACT['clear-discards'] = () => {
   if (!OB.resumes.length) return onboarding(0);
-  if (!confirm('Отменить на hh все отклики, по которым пришёл отказ? Вернуть их нельзя.')) return;
+  sheet('Убрать отказы', `<p class="hint">Команда модуля clear-negotiations: отменяет на hh отклики, по которым пришёл отказ. Вернуть их нельзя.</p>
+    <div class="card">${tgRow('clr_block', 'Блокировать отказавших', 'больше не откликаться в эти компании')}${tgRow('clr_chat', 'Удалять и чаты', 'вместе с откликом')}</div>
+    ${cap('ЕЩЁ И СТАРЫЕ ОТКЛИКИ')}${chips('clr_old', [['', 'Не трогать'], ['14', 'Старше 14 дней'], ['30', 'Старше 30 дней'], ['60', 'Старше 60 дней']])}
+    <p class="hint">Старые убираются любые, даже без отказа.</p>
+    <button type="button" class="btn red w" data-act="clear-run">Убрать</button>`, { sub: 'отказы, старые отклики и чаты' });
+};
+ACT['clear-run'] = async () => {
+  const old = +ST.clr_old || 0;
+  if (!confirm(`Убрать на hh отклики с отказом${old ? ` и все старше ${old} дней` : ''}${ST.clr_block ? ', заблокировав отказавших' : ''}? Вернуть нельзя.`)) return;
+  const args = { blacklist_discard: !!ST.clr_block, delete_chat: !!ST.clr_chat, ...(old ? { older_than: old } : {}) };
   try {
-    await hhApi('run', { name: 'clear-negotiations', args: {}, confirm: true });
+    closeAll();
+    await hhApi('run', { name: 'clear-negotiations', args, confirm: true });
     toast('Убираю отказы…');
     let st;
     do { await wait(1500); st = await hhApi('status'); } while (st.stage === 'wait');
-    toast(st.stage === 'done' ? 'Отказы убраны' : st.error || 'hh просит капчу: запустите пробный поиск и введите её');
+    toast(st.stage === 'done' ? 'Готово' : st.error || 'hh просит капчу: запустите пробный поиск и введите её');
   } catch (e) { toast(e.message); }
 };
 // на этих экранах окна капчи нет: пробный поиск его показывает
@@ -1101,7 +1119,7 @@ liveReady.then(async () => {
   renderSet(); renderQChips();
 
   const baseSaved = saved;
-  saved = () => { baseSaved(); agentStore(); agentCount(); };
+  saved = () => { baseSaved(); agentStore(); agentCount(); schSync(); };
 
   // Чего hh не отдаёт или что появится вместе с настоящими откликами.
   AG.ai = await hhApi('ai').catch(() => AG.ai);

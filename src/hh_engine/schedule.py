@@ -2,7 +2,9 @@
 
 Отклики идут в дни и часы из календаря (по умолчанию семь заходов
 с 9 до 21 каждый день), остальное время тишина.
-Резюме поднимается каждые 4 часа, чат-ботам отвечаем раз в час.
+Резюме поднимается каждые 4 часа. Чат-ботам отвечает reply-chats модуля
+своим циклом (раз в 60–90 с) в отдельном процессе — очередь откликов он
+не занимает; упал или ждёт капчу — перезапускаем не чаще раза в 30 минут.
 """
 
 import json
@@ -19,14 +21,10 @@ from src.hh_engine.session import query_worker
 logger = logging.getLogger(__name__)
 
 SLOTS = (9, 11, 13, 15, 17, 19, 21)
-_EVERY = {"bump": timedelta(hours=4), "reply": timedelta(hours=1)}
-_COMMANDS = {
-    "bump": {"name": "update-resumes", "args": {}},
-    "reply": {
-        "name": "reply-chats",
-        "args": {"reply_chat_bots_only": True},
-    },
-}
+_EVERY = {"bump": timedelta(hours=4)}
+_COMMANDS = {"bump": {"name": "update-resumes", "args": {}}}
+_REPLY = {"name": "reply-chats", "args": {"reply_chat_bots_only": True}}
+_REPLY_RETRY = timedelta(minutes=30)
 
 
 def load(config_dir: Path) -> dict[str, Any]:
@@ -129,11 +127,33 @@ def tick(config_dir: Path, session: Any, now: datetime) -> Optional[str]:
     return name
 
 
-def start(config_dir: Path, session: Any, send) -> None:
+def replies(config_dir: Path, replier: Any, now: datetime) -> None:
+    """Держит запущенным reply-chats модуля, пока включено «Отвечать ботам»."""
+    data = load(config_dir)
+    stage = replier.status(config_dir)["stage"]
+    if not data.get("reply") or not (config_dir / "resumes.json").exists():
+        if stage != "idle":
+            replier.cancel()
+        return
+    if stage == "wait":  # цикл модуля работает
+        return
+    last = data.get("reply_started")
+    if last and now - datetime.fromisoformat(last) < _REPLY_RETRY:
+        if stage != "idle":
+            replier.cancel()  # капча или сбой: ждать ответа некому
+        return
+    data["reply_started"] = now.isoformat()
+    save(config_dir, data)
+    replier.run(config_dir, _REPLY)
+
+
+def start(config_dir: Path, session: Any, send, replier: Any = None) -> None:
     def loop() -> None:
         while True:
             time.sleep(60)
             try:
+                if replier is not None:
+                    replies(config_dir, replier, datetime.now())
                 tick(config_dir, session, datetime.now())
                 watch(config_dir, load(config_dir), datetime.now(), send)
             except Exception as e:  # noqa: BLE001 — тикер не должен падать

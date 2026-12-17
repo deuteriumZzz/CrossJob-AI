@@ -366,3 +366,26 @@ def test_stats_counts_recent_negotiations():
             return {"items": items, "pages": 1}
 
     assert chats._stats(Api()) == {"today": 1, "week": 2, "invitations": 1}
+
+
+def test_search_flags_from_tool_options():
+    from src.hh_engine import worker
+
+    argv = worker._search_argv(
+        {
+            "title_only": True,
+            "skip_tests": True,
+            "labels": ["not_from_agency"],
+            "order_by": "publication_time",
+        },
+        "python",
+    )
+    assert argv[-6:] == [
+        "--search-field",
+        "name",
+        "--skip-tests",
+        "--label",
+        "not_from_agency",
+        "--order-by=publication_time",
+    ]
+    assert "--skip-tests" not in worker._search_argv({}, "python")
