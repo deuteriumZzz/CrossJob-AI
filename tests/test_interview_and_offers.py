@@ -29,19 +29,17 @@ def test_prepare_interview_generates_once_and_stores(monkeypatch):
             8,
             ["K8s"],
         )
-        calls, sent = [], []
+        calls = []
         monkeypatch.setattr(
             main,
             "generate_interview_prep",
             lambda *a: calls.append(a) or "1. Вопрос",
         )
-        monkeypatch.setattr(main, "notify", lambda p, t, *a, **k: sent.append(t))
         params = {"dataFolder": data, "outputFileDirectory": out}
         entry = log.find_by_source_and_external_id("headhunter", "1")
 
         assert main.prepare_interview(params, "key", entry) == "1. Вопрос"
         assert calls[0][4] == ["K8s"]
-        assert sent and "Acme" in sent[0]
         stored = log.find_by_source_and_external_id("headhunter", "1")
         assert stored["interview_prep"] == "1. Вопрос"
         assert main.prepare_interview(params, "key", stored) == "1. Вопрос"
@@ -120,31 +118,6 @@ def test_build_ics_utc_and_escaping():
     assert "DESCRIPTION:line1\\nline2" in ics
     assert "TRIGGER:-PT30M" in ics
     assert ics.endswith("END:VCALENDAR\r\n")
-
-
-def test_interview_invite_sent_only_with_exact_time(monkeypatch):
-    from datetime import datetime, timezone
-
-    docs = []
-    monkeypatch.setattr(
-        main,
-        "send_document_from_secrets",
-        lambda p, name, content, caption: docs.append((name, content, caption)),
-    )
-    job = {"company": "Acme", "title": "Dev", "link": "https://j/1"}
-    monkeypatch.setattr(main, "extract_interview_time", lambda t, k: None)
-    main._send_interview_invite({}, "key", job, "Созвонимся на неделе")
-    assert docs == []
-    monkeypatch.setattr(
-        main,
-        "extract_interview_time",
-        lambda t, k: datetime(2030, 1, 15, 12, 0, tzinfo=timezone.utc),
-    )
-    main._send_interview_invite({}, "key", job, "Завтра в 15:00")
-    [(name, content, caption)] = docs
-    assert name == "interview.ics"
-    assert b"DTSTART:20300115T120000Z" in content
-    assert "Acme" in caption
 
 
 def test_ics_and_trainer_endpoints(client, monkeypatch):  # noqa: F811

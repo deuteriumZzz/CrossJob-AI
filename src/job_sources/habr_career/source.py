@@ -2,6 +2,7 @@ import itertools
 from typing import Optional
 
 from src.job import Job
+from src.job_sources.platform_settings import platform_search
 from src.job_sources.applied_log import max_new_per_run, seen_ids_for
 from src.job_sources.blacklist_filter import passes_blacklists
 from src.job_sources.block_detection import PlatformBlockedError
@@ -27,15 +28,17 @@ class HabrCareerSource:
     def __init__(self, client: HabrCareerClient):
         self.client = client
 
+    @platform_search("habr_career")
     def search(self, preferences: dict) -> list[Job]:
         hc_preferences = preferences.get("habr_career") or {}
         remote_only = remote_only_filter(preferences, "habr_career")
-        qualification = hc_preferences.get("qualification") or None
-        employment_type = (
-            single_employment(preferences)
-            or hc_preferences.get("employment_type")
-            or None
+        qualification = (
+            None if "filter_levels" in hc_preferences
+            else hc_preferences.get("qualification") or None
         )
+        employment_type = single_employment(preferences)
+        if not employment_type and "filter_employment_types" not in hc_preferences:
+            employment_type = hc_preferences.get("employment_type") or None
 
         seen_ids: set = set()
         already_seen = seen_ids_for(preferences, "habr_career")
@@ -49,11 +52,23 @@ class HabrCareerSource:
         qualifications: list[Optional[str]] = [*habr_qualifications(preferences)] or [
             qualification
         ]
-        for position, qualification in itertools.product(
+        city_ids = hc_preferences.get("location_ids") or []
+        if not isinstance(city_ids, list):
+            city_ids = []
+        city_ids = list(dict.fromkeys(
+            str(value) for value in city_ids
+            if str(value).isascii() and str(value).isdigit() and int(value) > 0
+        )) or [None]
+        search_requests = 0
+        for position, qualification, city_id in itertools.product(
             effective_list(preferences, "habr_career", "positions"),
             qualifications,
+            city_ids,
         ):
             for page in range(1, MAX_PAGES + 1):
+                if search_requests >= max_new:
+                    return jobs
+                search_requests += 1
                 # ponytail: тот же краш посреди прогона, что чинили у
                 # GeekjobSource/GetMatchSource — Chrome может умереть между
                 # вызовами клиента и вылететь исключением наружу вместо
@@ -67,6 +82,12 @@ class HabrCareerSource:
                         qualification=qualification,
                         employment_type=employment_type,
                         only_with_salary=bool(preferences.get("only_with_salary")),
+                        specialization_ids=hc_preferences.get("specialization_ids"),
+                        skill_ids=hc_preferences.get("skill_ids"),
+                        company_ids=hc_preferences.get("company_ids"),
+                        city_id=city_id,
+                        salary_min=hc_preferences.get("salary_min"),
+                        salary_currency=hc_preferences.get("salary_currency") or "RUR",
                     )
                 except PlatformBlockedError:
                     raise

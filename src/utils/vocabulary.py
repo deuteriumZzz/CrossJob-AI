@@ -12,13 +12,8 @@ PLATFORM_NAMES = {
     "getmatch": "GetMatch",
     "linkedin": "LinkedIn",
     "habr_career": "Habr Career",
-    "wellfound": "Wellfound",
-    "himalayas": "Himalayas",
-    "djinni": "Djinni",
     "avito": "Авито Работа",
     "direct": "Сайты компаний",
-    "talanto": "Talanto",
-    "hirify": "Hirify",
 }
 
 STATUS_WORDS = {

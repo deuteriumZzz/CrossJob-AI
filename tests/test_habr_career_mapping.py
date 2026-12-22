@@ -110,6 +110,12 @@ def test_source_search_passes_remote_only_and_qualification_filters():
         qualification="senior",
         employment_type="full_time",
         only_with_salary=False,
+        specialization_ids=None,
+        skill_ids=None,
+        company_ids=None,
+        city_id=None,
+        salary_min=None,
+        salary_currency="RUR",
     )
 
 
@@ -127,6 +133,12 @@ def test_source_search_without_filters_passes_none():
         qualification=None,
         employment_type=None,
         only_with_salary=False,
+        specialization_ids=None,
+        skill_ids=None,
+        company_ids=None,
+        city_id=None,
+        salary_min=None,
+        salary_currency="RUR",
     )
 
 

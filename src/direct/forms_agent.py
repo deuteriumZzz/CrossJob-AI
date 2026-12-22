@@ -1,4 +1,5 @@
-"""Агент анкет на сайтах компаний (Greenhouse, Lever).
+"""Агент анкет: формы на сайтах компаний (Greenhouse, Lever) и формы,
+которые работодатель присылает в чат hh (Google Forms, Яндекс Формы).
 
 Заполняет форму (стандартные поля — form_fill, вопросы компании — ИИ с
 оценкой уверенности) и по режиму пользователя либо жмёт «Отправить», либо
@@ -12,6 +13,7 @@ sure — сам, если уверенность ИИ не ниже direct.form_
 from __future__ import annotations
 
 import json
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -19,46 +21,87 @@ from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 
 FILLABLE = ("greenhouse.io", "lever.co")
+CHAT_FORMS = ("docs.google.com/forms", "forms.gle", "forms.yandex.ru")
 MODES = ("me", "sure", "agent")
-DEFAULTS = {"form_mode": "me", "form_conf": 80, "form_unknown": True, "form_notify": True}
+DEFAULTS = {"form_mode": "me", "form_conf": 80, "form_unknown": True}
 SUBMIT_WAIT_SECONDS = 15
 
-# Обязательные незаполненные поля формы. Каждому ставим data-cj-q с номером,
-# чтобы потом заполнить именно его. Радио и галочки агент не выбирает.
+# Незаполненные вопросы страницы: текст, список, один вариант (one), несколько
+# (many), одна галочка (check). Обычные поля и ARIA (Google Forms) одинаково.
+# Подпись вопроса — текст самого большого блока вокруг поля, где нет полей
+# других вопросов (у Яндекс и Google Форм подпись не в <label>).
+# Поля помечаем data-cj-q (номер вопроса), варианты — ещё и data-cj-o.
 _QUESTIONS_JS = """
-const out = [];
+const FIELD = 'input,textarea,select,[role=radio],[role=checkbox]';
 const visible = e => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
-const labelOf = e => {
-  const byFor = e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`);
-  const box = byFor || e.closest('label') || e.closest('.application-question, .field, fieldset');
-  return ((box && box.innerText) || e.getAttribute('aria-label') || e.name || '').trim().slice(0, 300);
-};
-const required = e => e.required || e.getAttribute('aria-required') === 'true'
-  || /\\*\\s*$/.test(labelOf(e).split('\\n')[0] || '');
-const groups = new Set();
-document.querySelectorAll('input, textarea, select').forEach(e => {
-  if (!visible(e) || !required(e)) return;
-  const type = (e.type || '').toLowerCase();
-  if (['hidden', 'submit', 'button', 'file', 'search'].includes(type)) return;
-  if (type === 'radio' || type === 'checkbox') {
-    const g = e.name || e.id; if (groups.has(g)) return; groups.add(g);
-    if (!document.querySelector(`input[name="${CSS.escape(g)}"]:checked`))
-      out.push({ i: out.length, kind: 'choice', label: labelOf(e), options: [] });
-    return;
+const skip = e => ['hidden', 'submit', 'button', 'file', 'search', 'password'].includes((e.type || '').toLowerCase());
+const fields = [...document.querySelectorAll(FIELD)].filter(e => visible(e) && !skip(e));
+const isChoice = e => ['radio', 'checkbox'].includes(e.type) || e.matches('[role=radio],[role=checkbox]');
+const optText = e => (e.getAttribute('aria-label') || e.getAttribute('data-value') || e.getAttribute('data-answer-value')
+  || (e.closest('label') || {}).innerText || (e.id && (document.querySelector(`label[for="${CSS.escape(e.id)}"]`) || {}).innerText) || '').trim();
+const groups = [], seen = new Set();
+for (const e of fields) {
+  if (seen.has(e)) continue;
+  let members = [e];
+  if (isChoice(e)) {
+    const box = e.name ? null : e.closest('[role=radiogroup],[role=group],[role=list],[role=listitem],fieldset');
+    members = fields.filter(f => isChoice(f) && (e.name ? f.name === e.name : box && box.contains(f)));
+    if (!members.length) members = [e];
   }
-  if (e.value) return;
-  e.setAttribute('data-cj-q', out.length);
-  out.push({ i: out.length, kind: e.tagName === 'SELECT' ? 'select' : 'text', label: labelOf(e),
-    options: e.tagName === 'SELECT' ? [...e.options].map(o => o.text.trim()).filter(Boolean) : [] });
+  members.forEach(m => seen.add(m));
+  groups.push(members);
+}
+const out = [];
+groups.forEach(members => {
+  const e = members[0];
+  let block = e;
+  while (block.parentElement && block.parentElement !== document.body
+    && fields.every(f => members.includes(f) || !block.parentElement.contains(f))) block = block.parentElement;
+  const options = members.filter(isChoice).map(optText);
+  let label = (block.innerText || '');
+  options.forEach(o => { if (o && members.length > 1) label = label.replace(o, ''); });
+  label = label.replace(/Обязательное поле|This is a required question|Обязательный вопрос/gi, '')
+    .replace(/\\s+/g, ' ').trim().replace(/^\\*\\s*|\\s*\\*$/g, '');
+  const required = members.some(m => m.required || m.getAttribute('aria-required') === 'true')
+    || !!block.querySelector('[aria-required=true]') || /(^|\\s)\\*(\\s|$)/.test(block.innerText || '');
+  const checked = m => m.checked || m.getAttribute('aria-checked') === 'true';
+  let kind;
+  if (!isChoice(e)) {
+    if (e.value) return;
+    kind = e.tagName === 'SELECT' ? 'select' : 'text';
+  } else {
+    if (members.some(checked) && !(members.length === 1)) return;
+    kind = members.length === 1 ? 'check' : (e.type === 'checkbox' || e.matches('[role=checkbox]')) ? 'many' : 'one';
+    if (kind === 'check' && checked(e)) return;
+  }
+  const i = out.length;
+  members.forEach(m => { m.setAttribute('data-cj-q', i); if (isChoice(m)) m.setAttribute('data-cj-o', optText(m)); });
+  out.push({ i, kind, required, label: (label || optText(e) || e.name || '').slice(0, 400),
+    options: kind === 'select' ? [...e.options].map(o => o.text.trim()).filter(Boolean) : kind === 'check' ? ['да', 'нет'] : options });
 });
 return out;
 """
 
 _FILL_JS = """
 const [i, value] = arguments;
-const e = document.querySelector(`[data-cj-q="${i}"]`); if (!e) return false;
+const all = [...document.querySelectorAll(`[data-cj-q="${i}"]`)]; if (!all.length) return false;
+const e = all[0], norm = s => (s || '').trim().toLowerCase().replace(/\\s+/g, ' ');
+const click = m => { (m.closest('label') || m).click(); return true; };
+const on = m => m.checked || m.getAttribute('aria-checked') === 'true';
+if (all.length > 1 || e.type === 'radio' || e.type === 'checkbox' || e.matches('[role=radio],[role=checkbox]')) {
+  if (all.length === 1 && !e.matches('[role=radio]') && e.type !== 'radio') {  // одна галочка: да/нет
+    const yes = /^(да|yes|true|есть)/i.test(value.trim());
+    if (yes !== on(e)) click(e);
+    return true;
+  }
+  const wanted = value.split(/\\s*[|;]\\s*/).map(norm).filter(Boolean);
+  const hit = all.filter(m => wanted.includes(norm(m.getAttribute('data-cj-o'))));
+  if (!hit.length) return false;
+  hit.forEach(m => { if (!on(m)) click(m); });
+  return true;
+}
 if (e.tagName === 'SELECT') {
-  const o = [...e.options].find(o => o.text.trim() === value); if (!o) return false;
+  const o = [...e.options].find(o => norm(o.text) === norm(value)); if (!o) return false;
   e.value = o.value;
 } else {
   const proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -66,8 +109,22 @@ if (e.tagName === 'SELECT') {
 }
 e.dispatchEvent(new Event('input', { bubbles: true }));
 e.dispatchEvent(new Event('change', { bubbles: true }));
+e.dispatchEvent(new Event('blur', { bubbles: true }));
 return true;
 """
+
+# Кнопки по тексту: у Google Forms это div[role=button], не <button>.
+_CLICK_JS = """
+const re = new RegExp(arguments[0], 'i');
+const b = [...document.querySelectorAll('button,[role=button],input[type=submit]')]
+  .filter(e => (e.offsetWidth || e.offsetHeight) && re.test((e.innerText || e.value || '').trim()));
+if (!b.length) return false;
+b[b.length - 1].click();
+return true;
+"""
+_NEXT_RE = r"^(далее|дальше|продолжить|next|continue)$"
+_SUBMIT_RE = r"^(отправить|отправить ответ|отправить анкету|submit|submit application|send)$"
+MAX_PAGES = 8
 
 # Видимое окно с заданием капчи (reCAPTCHA или hCaptcha). Агент её не решает.
 _CAPTCHA_JS = """
@@ -86,13 +143,21 @@ _DONE_WORDS = (
     "we have received your application",
     "спасибо за отклик",
     "заявка отправлена",
+    "ответ записан",
+    "your response has been recorded",
+    "спасибо за ответ",
+    "ответ отправлен",
+    "форма отправлена",
 )
+_LOGIN_HOSTS = ("accounts.google.com", "passport.yandex", "id.yandex")
 
 ANSWER_PROMPT = (
     "Ты заполняешь анкету кандидата на сайте работодателя. Отвечай только "
     "по фактам из резюме и анкеты кандидата, ничего не выдумывай. Верни "
     "строго JSON-массив объектов {i, value, confidence}: i — номер вопроса, "
-    "value — ответ (для select — точный текст одного из options), "
+    "value — ответ. Для kind select и one — точный текст одного из options; "
+    "для many — точные тексты options через « | »; для check — «да» или "
+    "«нет». "
     "confidence — от 0 до 100, насколько ответ подтверждён фактами. Если "
     "фактов нет, value — пустая строка и confidence 0."
 )
@@ -162,9 +227,38 @@ class FormStore:
     def known_sites(self) -> set[str]:
         return {site_of(k) for k, r in self.all().items() if r.get("state") == "gone"}
 
+    def add_chat(self, link: str, company: str, title: str, chat_id: str) -> bool:
+        """Форма из чата hh в очередь; уже известную не трогаем."""
+        if link in self.all():
+            return False
+        self.set(link, company=company, title=title, chat_id=chat_id, source="chat",
+                 state="queued", note="Пришла в чат hh")
+        return True
+
+
+def is_chat_form(link: str) -> bool:
+    return any(h in link for h in CHAT_FORMS)
+
+
+_LINK_RE = re.compile(r"https://[^\s)<>\"]+[^\s)<>\".,;]")
+
+
+def collect_chat_forms(chats: list[dict], store: FormStore) -> int:
+    """Google/Яндекс формы из последних сообщений работодателей в чатах hh
+    (тот же список, что видят «Отклики») — в очередь агента."""
+    added = 0
+    for c in chats:
+        if c.get("mine") or c.get("state") == "DISCARD":
+            continue
+        for link in _LINK_RE.findall(c.get("last") or ""):
+            if is_chat_form(link):
+                added += store.add_chat(link, c.get("company", ""), c.get("title", ""), str(c.get("id", "")))
+    return added
+
 
 def queue(book_cards: dict, store: FormStore) -> list[dict]:
-    """Вакансии из Базы с анкетой на Greenhouse/Lever, ещё не ушедшие."""
+    """Вакансии из Базы с анкетой на Greenhouse/Lever и формы из чатов hh,
+    ещё не ушедшие и не отданные человеку."""
     done = store.all()
     out = []
     for card in book_cards.values():
@@ -175,29 +269,49 @@ def queue(book_cards: dict, store: FormStore) -> list[dict]:
             if (done.get(link) or {}).get("state") in ("gone", "fail"):
                 continue
             out.append({"link": link, "title": v.get("title", ""), "company": card.get("company", "")})
+    out += [
+        {"link": k, "title": r.get("title", ""), "company": r.get("company", "")}
+        for k, r in done.items()
+        if r.get("source") == "chat" and r.get("state") in ("queued", "fill")
+    ]
     return out
+
+
+def open_page(driver, link: str) -> list[str]:
+    """Формы из чатов: стандартных полей нет — просто открыть и дождаться."""
+    driver.get(link)
+    time.sleep(3)
+    return ["page"]
+
+
+def _click(driver, pattern: str) -> bool:
+    if not driver.execute_script(_CLICK_JS, pattern):
+        return False
+    time.sleep(2)
+    return True
 
 
 def submit(driver) -> str:
     """Жмёт «Отправить» и ждёт подтверждения: gone | captcha | unconfirmed | no-button."""
     from selenium.webdriver.common.by import By
 
+    before = driver.current_url
     buttons = [
         b
         for b in driver.find_elements(By.CSS_SELECTOR, "button[type=submit], #btn-submit, input[type=submit]")
         if b.is_displayed()
     ]
-    if not buttons:
+    if buttons:
+        buttons[-1].click()
+    elif not driver.execute_script(_CLICK_JS, _SUBMIT_RE):
         return "no-button"
-    before = driver.current_url
-    buttons[-1].click()
     deadline = time.time() + SUBMIT_WAIT_SECONDS
     while time.time() < deadline:
         time.sleep(1)
         if driver.execute_script(_CAPTCHA_JS):
             return "captcha"
         text = driver.find_element(By.TAG_NAME, "body").text.casefold()
-        moved = driver.current_url != before and "confirmation" in driver.current_url
+        moved = driver.current_url != before and ("confirmation" in driver.current_url or "formResponse" in driver.current_url)
         if moved or any(w in text for w in _DONE_WORDS):
             return "gone"
     return "unconfirmed"
@@ -208,6 +322,26 @@ _SUBMIT_NOTES = {
     "unconfirmed": "Сайт не подтвердил отправку — проверьте, ушла ли анкета",
     "no-button": "Не нашёл кнопку отправки — откройте сами",
 }
+
+
+def fill_pages(driver, answer: Callable[[list[dict]], dict[int, tuple[str, int]]], log: dict[str, str]) -> tuple[int, list[int]]:
+    """Заполняет страницу за страницей до последней (с «Отправить»).
+    Возвращает (сколько обязательных без ответа, уверенности ответов);
+    ответы пишет в log: подпись вопроса → ответ."""
+    missing, confidences = 0, []
+    for _ in range(MAX_PAGES):
+        questions = driver.execute_script(_QUESTIONS_JS) or []
+        answers = answer(questions) if questions else {}
+        for q in questions:
+            value, conf = answers.get(q["i"], ("", 0))
+            if value and driver.execute_script(_FILL_JS, q["i"], value):
+                confidences.append(conf)
+                log[q["label"]] = value
+            elif q.get("required", True):
+                missing += 1
+        if missing or not _click(driver, _NEXT_RE):
+            break
+    return missing, confidences
 
 
 def process(
@@ -225,23 +359,19 @@ def process(
     base = {"company": item["company"], "title": item["title"]}
     if not prefill(driver, link):
         return store.set(link, **base, state="need", note="Форма не распознана — откройте сами")
-    questions = driver.execute_script(_QUESTIONS_JS) or []
-    missing = sum(1 for q in questions if q["kind"] == "choice")
-    asked = [q for q in questions if q["kind"] != "choice"]
-    confidences: list[int] = []
-    if asked:
+    if any(h in (driver.current_url or "") for h in _LOGIN_HOSTS):
+        return store.set(link, **base, state="need", note="Форма просит войти в аккаунт — откройте сами")
+
+    def by_ai(questions: list[dict]) -> dict[int, tuple[str, int]]:
         try:
-            reply = ask(ANSWER_PROMPT, f"{facts}\n\nВопросы:\n{json.dumps(asked, ensure_ascii=False)}")
-            answers = parse_answers(reply)
+            return parse_answers(ask(ANSWER_PROMPT, f"{facts}\n\nВопросы:\n{json.dumps(questions, ensure_ascii=False)}"))
         except Exception:  # noqa: BLE001 — нейросеть недоступна: вопросы человеку
-            answers = {}
-        for q in asked:
-            value, conf = answers.get(q["i"], ("", 0))
-            if value and driver.execute_script(_FILL_JS, q["i"], value):
-                confidences.append(conf)
-            else:
-                missing += 1
+            return {}
+
+    log: dict[str, str] = {}
+    missing, confidences = fill_pages(driver, by_ai, log)
     confidence = min(confidences, default=100)
+    base["answers"] = log  # для «Проверьте»: окно откроется уже с этими ответами
     verdict = decide(prefs, missing, confidences, site_of(link) in store.known_sites())
     if verdict == "need":
         note = f"Без вас не заполнить: вопросов — {missing}"
@@ -253,6 +383,12 @@ def process(
     if result == "gone":
         return store.set(link, **base, state="gone", by="agent", confidence=confidence, note="Агент отправил сам")
     return store.set(link, **base, state="need", confidence=confidence, note=_SUBMIT_NOTES[result])
+
+
+def fill_saved(driver, link: str, answers: dict[str, str]) -> None:
+    """Окно для человека: форма с ответами агента, «Отправить» жмёт он."""
+    open_page(driver, link)
+    fill_pages(driver, lambda qs: {q["i"]: (answers[q["label"]], 100) for q in qs if q["label"] in answers}, {})
 
 
 def run(

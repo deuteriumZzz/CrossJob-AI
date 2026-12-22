@@ -298,33 +298,6 @@ test("a missing recipient offers an address field and no send button", () => {
   assert.doesNotMatch(html, /data-post-action="send"/);
 });
 
-test("a Hirify vacancy offers contact retrieval without a recipient", () => {
-  const { context } = setup();
-  const html = vm.runInContext(`tgPostPanelHtml({
-    id: "hirify-1", source: "hirify", channel: "Hirify", title: "Developer",
-    text: "Apply on Hirify", link: "https://hirify.me/jobs/7-python-dev",
-    status: "new", contacts: []
-  })`, context);
-  assert.doesNotMatch(html, /data-post-action="login-hirify"/);
-  assert.match(html, /data-post-action="sync-hirify"/);
-  assert.match(html, /Получить контакты из Hirify/);
-  assert.doesNotMatch(html, /data-post-action="send"/);
-});
-
-test("Hirify sign-in is offered only after the saved session expires", () => {
-  const { context } = setup();
-  const html = vm.runInContext(`(() => {
-    hirifyLoginRequired.add("hirify-1");
-    return tgPostPanelHtml({
-      id: "hirify-1", source: "hirify", channel: "Hirify", title: "Developer",
-      text: "Apply on Hirify", link: "https://hirify.me/jobs/7-python-dev",
-      status: "new", contacts: []
-    });
-  })()`, context);
-  assert.match(html, /data-post-action="login-hirify"/);
-  assert.match(html, /Повторить вход в Hirify/);
-});
-
 test("ambiguous mentions are not silently selected as delivery addresses", () => {
   const { context } = setup();
   const html = vm.runInContext(`tgPostPanelHtml({

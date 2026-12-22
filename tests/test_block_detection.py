@@ -86,7 +86,7 @@ def test_short_vacancy_can_ignore_weak_keyword_with_page_evidence():
 
 
 def test_raise_if_blocked_raises_on_cloudflare_interstitial():
-    # Регрессия: himalayas.app отдавал Cloudflare-интерстишл
+    # Регрессия: сайт отдавал Cloudflare-интерстишл
     # ("Один момент…" / Ray ID), который не совпадал ни с одним
     # капча-триггером — источник тихо принимал заглушку за 0 вакансий.
     with pytest.raises(PlatformBlockedError):

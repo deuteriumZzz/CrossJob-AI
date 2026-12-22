@@ -31,6 +31,7 @@ from src.config_patch import (
     set_source_field,
     set_top_level_field,
 )
+from src.job_sources.platform_settings import platform_run
 from src.direct import mail_guard
 from src.direct.campaign import CampaignJob, CampaignStore, campaign_stats
 from src.direct.companies import all_companies
@@ -73,18 +74,9 @@ from src.job_sources.contact_book import ContactBook, contacts_from_text
 from src.job_sources.cover_letter import (
     generate_cover_letter_for_job,
     set_cover_letter_style,
+    set_cover_letter_prompt,
 )
-from src.job_sources.djinni.apply import (
-    DjinniProfileRequired,
-    DjinniSession,
-)
-from src.job_sources.djinni.apply import apply_to_job as apply_to_djinni_job
-from src.job_sources.djinni.apply import bump_profile as bump_djinni_profile
-from src.job_sources.djinni.apply import (
-    unmet_requirements as djinni_unmet_requirements,
-)
-from src.job_sources.djinni.search import search as search_djinni_jobs
-from src.job_sources.filters import skip_remote_only_platform, work_formats
+from src.job_sources.filters import work_formats
 from src.job_sources.geekjob.auth import GeekjobSession
 from src.job_sources.geekjob.client import GeekjobClient
 from src.job_sources.geekjob.source import GeekjobSource
@@ -94,19 +86,9 @@ from src.job_sources.getmatch.source import GetMatchSource
 from src.job_sources.habr_career.auth import HabrCareerSession
 from src.job_sources.habr_career.client import HabrCareerClient
 from src.job_sources.habr_career.source import HabrCareerSource
-from src.job_sources.himalayas.apply import (
-    apply_to_job as apply_to_himalayas_job,
-)
-from src.job_sources.himalayas.auth import HimalayasSession
-from src.job_sources.himalayas.source import HimalayasSource
-from src.job_sources.hirify.client import HirifyClient
-from src.job_sources.hirify.mapping import hirify_apply_contacts
-from src.job_sources.hirify.source import HirifySource
-from src.job_sources.hirify.workspace import (
-    HirifyLoginRequired,
-    backfill_hirify_vacancies,
-    refresh_hirify_post_contacts,
-    save_hirify_vacancy,
+from src.job_sources.http_session import (
+    HttpSessionRequired, SessionExpired, SubmissionUncertain, has_saved_session,
+    platform_session_dir,
 )
 from src.job_sources.hr_replies import (
     CATEGORY_LABELS,
@@ -115,11 +97,9 @@ from src.job_sources.hr_replies import (
     FOLLOW_UP_TEXT_EN,
     DraftStore,
     _looks_russian,
-    build_digest,
     classify_reply,
     company_uses_russian,
     due_follow_ups,
-    format_draft_notification,
     generate_company_email,
     generate_first_message,
     hh_reminder_text,
@@ -148,9 +128,6 @@ from src.job_sources.llm_provider import (
     get_active_provider as get_active_llm_provider,
 )
 from src.job_sources.llm_provider import (
-    set_fallback_base_urls as set_llm_fallback_base_urls,
-)
-from src.job_sources.llm_provider import (
     set_fallback_enabled as set_llm_fallback_enabled,
 )
 from src.job_sources.llm_provider import (
@@ -166,8 +143,6 @@ from src.job_sources.llm_provider import (
     set_provider_override as set_llm_provider_override,
 )
 from src.job_sources.llm_usage import (
-    check_and_mark_alert,
-    check_and_mark_llm_exhausted_alert,
     daily_token_limit_reached,
 )
 from src.job_sources.llm_usage import (
@@ -189,12 +164,6 @@ from src.job_sources.resume_routing import (
     resolve_resume_name,
     resume_relative_name,
 )
-from src.job_sources.talanto.channels import route_telegram_handles
-from src.job_sources.talanto.client import (
-    TalantoClient,
-    company_from_apply_url,
-)
-from src.job_sources.talanto.source import TalantoSource
 from src.job_sources.telegram.client import (
     TelegramSourceClient,
     TelegramStatusClient,
@@ -215,30 +184,9 @@ from src.job_sources.telegram.watcher import (
     list_watch_posts,
     pending_telegram_sends,
     remember_telegram_post_contact,
-    save_telegram_letter,
-    telegram_resumes,
     update_watch_post,
 )
-from src.job_sources.telegram_control import HELP_TEXT as _TELEGRAM_HELP_TEXT
-from src.job_sources.telegram_control import (
-    parse_control_commands,
-    poll_bot_updates,
-)
 from src.job_sources.telegram_conversations import TelegramConversations
-from src.job_sources.telegram_notify import (
-    bot_credentials,
-    bot_request,
-    get_or_create_topic,
-    notification_allowed,
-    notification_kind,
-    notify_from_secrets,
-    record_notification,
-    send_document_from_secrets,
-    send_notification,
-)
-from src.job_sources.wellfound.auth import WellfoundSession
-from src.job_sources.wellfound.client import WellfoundClient
-from src.job_sources.wellfound.source import WellfoundSource
 from src.libs.resume_and_cover_builder import (
     ResumeFacade,
     ResumeGenerator,
@@ -1183,6 +1131,11 @@ def apply_llm_provider_override(parameters: dict) -> None:
     set_llm_fallback_mode(llm_config.get("mode"))
     set_llm_fallback_enabled(llm_config.get("fallback_enabled"))
     set_llm_fallback_order(llm_config.get("fallback_order"))
+    from src.hh_engine import ai_config
+    from src.job_sources.llm_provider import set_shared_chain
+
+    folder = parameters.get("dataFolder")
+    set_shared_chain(ai_config._load_state(Path(folder) / "hh") if folder else {})
 
 
 def _job_min_score(parameters: dict) -> float:
@@ -1265,10 +1218,8 @@ def _total_daily_limit_reached(
     Токены, а не $ — потому что $-оценка (estimate_cost_usd) считается
     только для OpenAI; для бесплатных провайдеров (Groq/Gemini/
     OpenRouter/...) $-порог никогда не может сработать, а токены
-    считаются для всех одинаково. В отличие от check_and_mark_alert
-    ($-порог — уведомление один раз в день) — при исчерпании токенов
-    бот действительно перестаёт откликаться и писать до завтра, не
-    только уведомляет."""
+    считаются для всех одинаково. При исчерпании токенов приложение
+    действительно перестаёт откликаться и писать до завтра."""
     total_limit = _total_daily_limit(parameters)
     if (
         total_limit is not None
@@ -1278,12 +1229,6 @@ def _total_daily_limit_reached(
             f"Reached total daily application limit ({total_limit}) "
             "across all platforms combined."
         )
-        notify_routine(
-            parameters,
-            f"Общий дневной лимит откликов ({total_limit}) на все "
-            "площадки вместе достигнут.",
-            category="Лимиты",
-        )
         return True
     token_limit = (parameters.get("limits") or {}).get("llm_daily_token_limit")
     if token_limit and daily_token_limit_reached(
@@ -1292,13 +1237,6 @@ def _total_daily_limit_reached(
         logger.info(
             f"Reached daily LLM token limit ({token_limit}) — "
             "pausing applications/messages until tomorrow."
-        )
-        notify_routine(
-            parameters,
-            f"Дневной лимит токенов ИИ ({token_limit}) достигнут — "
-            "сегодня бот больше не откликается и не пишет, "
-            "продолжит завтра.",
-            category="Лимиты",
         )
         return True
     return False
@@ -1398,21 +1336,16 @@ def _update_funnel_health(
         path.write_text(json.dumps(health, ensure_ascii=False), "utf-8")
 
     if should_alert_found:
-        notify(
-            parameters,
-            f"⚠️ {source}: 0 вакансий найдено {state['zero_found_streak']} "
+        logger.warning(
+            f"{source}: 0 вакансий найдено {state['zero_found_streak']} "
             "прогонов подряд — возможно, площадка поменяла вёрстку или "
-            "заблокировала поиск. Проверьте вручную.",
-            category=source,
+            "заблокировала поиск."
         )
     if should_alert_stuck:
-        notify(
-            parameters,
-            f"⚠️ {source}: {state['stuck_streak']} прогонов подряд вакансии "
+        logger.warning(
+            f"{source}: {state['stuck_streak']} прогонов подряд вакансии "
             "находятся, но ни один отклик не подтвердился (все — "
-            "dry-run) — похоже, кнопка отклика перестала находиться. "
-            "Проверьте вручную.",
-            category=source,
+            "dry-run) — похоже, кнопка отклика перестала находиться."
         )
 
 
@@ -1516,6 +1449,7 @@ def _is_hh_manual_captcha(error: PlatformBlockedError) -> bool:
     )
 
 
+@platform_run("geekjob")
 def search_geekjob(
     parameters: dict,
     llm_api_key: str,
@@ -1540,7 +1474,7 @@ def search_geekjob(
         )
 
     gj_preferences = parameters.get("geekjob") or {}
-    auto_apply = bool(gj_preferences.get("auto_apply", False))
+    auto_apply = gj_preferences.get("auto_apply", False) is True
 
     output_folder: Path = parameters["outputFileDirectory"]
     applied_log = AppliedLog(output_folder / "applied_log.json")
@@ -1549,16 +1483,15 @@ def search_geekjob(
         logger.warning("geekjob.ru is cooling down after a block — skipping.")
         return
 
-    profile_dir = output_folder / ".chrome_profile_geekjob"
+    profile_dir = platform_session_dir(output_folder, "geekjob")
 
     # Вход — до поиска, а не после: если auto_apply включён, всё равно
     # придётся логиниться, чтобы откликаться — лучше сразу запросить
     # вход (быстро), чем заставлять ждать несколько минут поиска ради
     # окна логина в конце.
-    if auto_apply:
-        GeekjobSession(profile_dir).ensure_logged_in(parameters)
 
     client = GeekjobClient(profile_dir)
+    client.allow_browser_fallback = gj_preferences.get("allow_browser_fallback", False) is True
     source: JobSource = GeekjobSource(client)
     try:
         with client:
@@ -1566,21 +1499,16 @@ def search_geekjob(
     except PlatformBlockedError as e:
         logger.error(f"geekjob.ru appears to have blocked us: {e}")
         mark_blocked(output_folder, "geekjob")
-        notify(
-            parameters,
-            f"geekjob.ru: похоже на блокировку ({e}). Площадка "
-            "поставлена на паузу на час. Решите капчу вручную в "
-            "открытом Chrome-профиле и пришлите /resume geekjob — "
-            "попробуем снова раньше.",
-            category="geekjob",
-        )
         return
     logger.info(f"Found {len(jobs)} matching geekjob.ru vacancies.")
+    if auto_apply and not has_saved_session(profile_dir, ("geekjob.ru",)):
+        raise HttpSessionRequired("GeekJob: импортируйте HTTP-сессию перед отправкой откликов.")
     already_seen = sum(1 for job in jobs if applied_log.already_applied(job))
     run_start = datetime.now().astimezone()
 
     sent_count = 0
     job_max_applications = _job_max_applications(parameters, "geekjob")
+    daily_limit = randomized_daily_limit(_daily_limit(parameters, "geekjob"))
     for job in jobs:
         if stop_event is not None and stop_event.is_set():
             logger.info("Stop requested — прерываю перед следующей вакансией.")
@@ -1592,6 +1520,8 @@ def search_geekjob(
             )
             break
         if _total_daily_limit_reached(parameters, applied_log):
+            break
+        if auto_apply and applied_log.applied_today_count("geekjob") >= daily_limit:
             break
         if applied_log.already_applied(job):
             continue
@@ -1634,8 +1564,20 @@ def search_geekjob(
             continue
 
         if auto_apply:
+            wait_before_apply()
             try:
                 applied = client.apply(job.link, profile_dir, cover_letter)
+            except (SessionExpired, HttpSessionRequired) as e:
+                logger.warning(f"HTTP-сессия или форма недоступна: {e}. Отправка остановлена.")
+                break
+            except SubmissionUncertain as e:
+                logger.warning(f"GeekJob: проверьте статус отклика {job.link}: {e}")
+                applied_log.record(job, cover_letter, "", "submission_uncertain", fit.score, [str(e)])
+                continue
+            except PlatformBlockedError as e:
+                logger.warning(f"GeekJob заблокирован: {e}")
+                mark_blocked(output_folder, "geekjob")
+                break
             except Exception as e:
                 logger.exception(
                     f"geekjob apply form crashed for {job.role} at "
@@ -1648,18 +1590,11 @@ def search_geekjob(
                 logger.info(
                     f"Applied to {job.role} at {job.company} ({job.link})"
                 )
-                notify_routine(
-                    parameters,
-                    f"✅ Applied to {job.role} at {job.company} "
-                    f"({job.link})",
-                    category=job.source,
-                )
             else:
-                status = "dry_run"
                 logger.warning(
-                    "Кнопка 'Откликнуться' не найдена на "
-                    f"{job.link} — записано как dry-run."
+                    f"GeekJob: отклик не отправлен на {job.link}."
                 )
+                continue
         else:
             status = "dry_run"
             logger.info(
@@ -1742,7 +1677,7 @@ def search_telegram(
     # Первое сообщение — короткое приветствие с интересом к вакансии,
     # а не всё сопроводительное письмо целиком: сразу вываливать длинный
     # текст (и тем более резюме) в первом же сообщении незнакомцу похоже
-    # на рассылку ботом. cover_letter при этом всё равно генерируется и
+    # на рассылку. cover_letter при этом всё равно генерируется и
     # попадает в applied_log/отчёт как обычно — пригодится, когда
     # разговор продолжится в чате и попросят прислать резюме/подробнее
     # рассказать о себе.
@@ -1987,6 +1922,7 @@ def _collect_telegram_post(
     return is_vacancy and role_matches and format_matches
 
 
+@platform_run("getmatch")
 def search_getmatch(
     parameters: dict,
     llm_api_key: str,
@@ -2011,16 +1947,7 @@ def search_getmatch(
         )
 
     gm_preferences = parameters.get("getmatch") or {}
-    auto_apply = bool(gm_preferences.get("auto_apply", False))
-    email = None
-    if auto_apply:
-        secrets = ConfigValidator.load_yaml(parameters["secretsFile"])
-        email = (secrets.get("getmatch") or {}).get("email")
-        if not email:
-            raise ConfigError(
-                "getmatch.email is required in secrets.yaml when "
-                "auto_apply is true"
-            )
+    auto_apply = gm_preferences.get("auto_apply", False) is True
 
     output_folder: Path = parameters["outputFileDirectory"]
     applied_log = AppliedLog(output_folder / "applied_log.json")
@@ -2029,28 +1956,20 @@ def search_getmatch(
         logger.warning("GetMatch is cooling down after a block — skipping.")
         return
 
-    profile_dir = output_folder / ".chrome_profile_getmatch"
-    if auto_apply:
-        assert email is not None  # enforced above when auto_apply is set
-        GetMatchSession(profile_dir).ensure_logged_in(email, parameters)
+    profile_dir = platform_session_dir(output_folder, "getmatch")
 
     with GetMatchClient(profile_dir) as client:
+        client.allow_browser_fallback = gm_preferences.get("allow_browser_fallback", False) is True
         source: JobSource = GetMatchSource(client)
         try:
             jobs = source.search(parameters)
         except PlatformBlockedError as e:
             logger.error(f"GetMatch appears to have blocked us: {e}")
             mark_blocked(output_folder, "getmatch")
-            notify(
-                parameters,
-                f"GetMatch: похоже на блокировку ({e}). Площадка "
-                "поставлена на паузу на час. Решите капчу вручную в "
-                "открытом Chrome-профиле и пришлите /resume getmatch — "
-                "попробуем снова раньше.",
-                category="getmatch",
-            )
             return
         logger.info(f"Found {len(jobs)} matching GetMatch vacancies.")
+        if auto_apply and not has_saved_session(profile_dir, ("getmatch.ru",)):
+            raise HttpSessionRequired("GetMatch: импортируйте HTTP-сессию перед отправкой откликов.")
         already_seen = sum(
             1 for job in jobs if applied_log.already_applied(job)
         )
@@ -2058,6 +1977,7 @@ def search_getmatch(
 
         sent_count = 0
         job_max_applications = _job_max_applications(parameters, "getmatch")
+        daily_limit = randomized_daily_limit(_daily_limit(parameters, "getmatch"))
         for job in jobs:
             if stop_event is not None and stop_event.is_set():
                 logger.info(
@@ -2071,6 +1991,8 @@ def search_getmatch(
                 )
                 break
             if _total_daily_limit_reached(parameters, applied_log):
+                break
+            if auto_apply and applied_log.applied_today_count("getmatch") >= daily_limit:
                 break
             if applied_log.already_applied(job):
                 continue
@@ -2113,8 +2035,20 @@ def search_getmatch(
                 continue
 
             if auto_apply:
+                wait_before_apply()
                 try:
                     applied = client.apply(job.link, cover_letter)
+                except (SessionExpired, HttpSessionRequired) as e:
+                    logger.warning(f"HTTP-сессия или форма недоступна: {e}. Отправка остановлена.")
+                    break
+                except SubmissionUncertain as e:
+                    logger.warning(f"GetMatch: проверьте статус отклика {job.link}: {e}")
+                    applied_log.record(job, cover_letter, "", "submission_uncertain", fit.score, [str(e)])
+                    continue
+                except PlatformBlockedError as e:
+                    logger.warning(f"GetMatch заблокирован: {e}")
+                    mark_blocked(output_folder, "getmatch")
+                    break
                 except Exception as e:
                     logger.exception(
                         f"GetMatch apply form crashed for {job.role} at "
@@ -2127,20 +2061,11 @@ def search_getmatch(
                     logger.info(
                         f"Applied to {job.role} at {job.company} ({job.link})"
                     )
-                    notify_routine(
-                        parameters,
-                        f"✅ Applied to {job.role} at {job.company} "
-                        f"({job.link})",
-                        category=job.source,
-                    )
                 else:
-                    status = "dry_run"
                     logger.warning(
-                        "Не удалось откликнуться на "
-                        f"{job.link} (кнопка не найдена или GetMatch "
-                        "показал анкету вместо формы отклика) — "
-                        "записано как dry-run."
+                        f"GetMatch: отклик не отправлен на {job.link}."
                     )
+                    continue
             else:
                 status = "dry_run"
                 logger.info(
@@ -2184,14 +2109,10 @@ def _record_easy_apply_failure(
         job, fit.score, fit.gaps, reason
     )
     if attempt >= EASY_APPLY_MAX_ATTEMPTS:
-        notify_routine(
-            parameters,
-            f"LinkedIn: форма Easy Apply не прошла после {attempt} попыток "
-            f"({reason}) — {job.role} at {job.company}\n{job.link}",
-            category="linkedin",
-        )
+        pass
 
 
+@platform_run("linkedin")
 def search_and_apply_linkedin(
     parameters: dict,
     llm_api_key: str,
@@ -2248,17 +2169,22 @@ def search_and_apply_linkedin(
     profile = JobApplicationProfile(profile_path.read_text(encoding="utf-8"))
 
     li_preferences = parameters.get("linkedin") or {}
-    auto_apply = bool(li_preferences.get("auto_apply", False))
+    auto_apply = li_preferences.get("auto_apply", False) is True
 
     output_folder: Path = parameters["outputFileDirectory"]
-    session = LinkedInSession(output_folder / ".linkedin_profile")
+    session = None
     applied_log = AppliedLog(output_folder / "applied_log.json")
 
     try:
-        session.ensure_logged_in(parameters)
-        source: JobSource = LinkedInSource(session.driver)
+        source: JobSource = LinkedInSource(None)
         jobs = source.search(parameters)
         logger.info(f"Found {len(jobs)} matching LinkedIn Easy Apply jobs.")
+        if li_preferences.get("allow_browser_fallback", True) is not True:
+            if auto_apply:
+                from src.job_sources.linkedin.http_apply import LinkedInHTTPApplyUnavailable
+                raise LinkedInHTTPApplyUnavailable("LinkedIn: HTTP Easy Apply пока недоступен")
+            logger.info("LinkedIn: поиск завершён без запуска браузера.")
+            return
         already_seen = sum(
             1 for job in jobs if applied_log.already_applied(job)
         )
@@ -2305,12 +2231,6 @@ def search_and_apply_linkedin(
                     f"Reached daily application limit ({daily_limit}) "
                     "for LinkedIn today."
                 )
-                notify_routine(
-                    parameters,
-                    f"Дневной лимит откликов ({daily_limit}) достигнут "
-                    "для LinkedIn.",
-                    category="linkedin",
-                )
                 break
 
             if not job.description.strip():
@@ -2326,13 +2246,6 @@ def search_and_apply_linkedin(
                     logger.warning(
                         "LinkedIn не отдаёт описания вакансий 3 раза подряд "
                         "— останавливаю ход, попробую позже."
-                    )
-                    notify_routine(
-                        parameters,
-                        "LinkedIn: описания вакансий не загружаются 3 раза "
-                        "подряд (похоже на ограничение сайта) — ход "
-                        "остановлен, повторю позже.",
-                        category="linkedin",
                     )
                     break
                 continue
@@ -2368,6 +2281,9 @@ def search_and_apply_linkedin(
             if auto_apply:
                 wait_before_apply()
 
+            if session is None:
+                session = LinkedInSession(output_folder / ".linkedin_profile")
+                session.ensure_logged_in(parameters)
             try:
                 # template="auto_plain": сгенерировано ДО заполнения
                 # формы (не после, как раньше) — draft_answers в
@@ -2413,6 +2329,17 @@ def search_and_apply_linkedin(
                     dry_run=not auto_apply,
                     failure_log=output_folder / "easy_apply_failures.jsonl",
                 )
+            except (SessionExpired, HttpSessionRequired) as e:
+                logger.warning(f"HTTP-сессия или форма недоступна: {e}. Отправка остановлена.")
+                break
+            except SubmissionUncertain as e:
+                logger.warning(f"LinkedIn: проверьте статус отклика {job.link}: {e}")
+                applied_log.record(job, cover_letter, "", "submission_uncertain", fit.score, [str(e)])
+                continue
+            except PlatformBlockedError as e:
+                logger.warning(f"LinkedIn заблокирован: {e}")
+                mark_blocked(output_folder, "linkedin")
+                break
             except Exception as e:
                 log_easy_apply_failure(
                     session.driver,
@@ -2443,13 +2370,6 @@ def search_and_apply_linkedin(
                     logger.warning(
                         "LinkedIn не открывает формы Easy Apply 3 раза "
                         "подряд — останавливаю ход, попробую позже."
-                    )
-                    notify_routine(
-                        parameters,
-                        "LinkedIn: окна Easy Apply не открываются 3 раза "
-                        "подряд (похоже на ограничение со стороны сайта) — "
-                        "ход остановлен, повторю позже.",
-                        category="linkedin",
                     )
                     break
                 continue
@@ -2502,9 +2422,11 @@ def search_and_apply_linkedin(
             parameters,
         )
     finally:
-        session.quit()
+        if session is not None:
+            session.quit()
 
 
+@platform_run("habr_career")
 def search_and_apply_habr_career(
     parameters: dict,
     llm_api_key: str,
@@ -2543,7 +2465,7 @@ def search_and_apply_habr_career(
         )
 
     hc_preferences = parameters.get("habr_career") or {}
-    auto_apply = bool(hc_preferences.get("auto_apply", False))
+    auto_apply = hc_preferences.get("auto_apply", False) is True
 
     output_folder: Path = parameters["outputFileDirectory"]
     applied_log = AppliedLog(output_folder / "applied_log.json")
@@ -2554,29 +2476,22 @@ def search_and_apply_habr_career(
         )
         return
 
-    profile_dir = output_folder / ".chrome_profile_habr_career"
+    profile_dir = platform_session_dir(output_folder, "habr_career")
     client = HabrCareerClient(profile_dir=profile_dir)
+    client.allow_browser_fallback = hc_preferences.get("allow_browser_fallback", False) is True
     source: JobSource = HabrCareerSource(client)
     try:
         jobs = source.search(parameters)
     except PlatformBlockedError as e:
         logger.error(f"career.habr.com appears to have blocked us: {e}")
         mark_blocked(output_folder, "habr_career")
-        notify(
-            parameters,
-            f"career.habr.com: похоже на блокировку ({e}). Площадка "
-            "поставлена на паузу на час. Решите капчу вручную в "
-            "открытом Chrome-профиле и пришлите /resume habr_career — "
-            "попробуем снова раньше.",
-            category="habr_career",
-        )
         return
     logger.info(f"Found {len(jobs)} matching career.habr.com vacancies.")
     already_seen = sum(1 for job in jobs if applied_log.already_applied(job))
     run_start = datetime.now().astimezone()
 
-    if auto_apply:
-        HabrCareerSession(profile_dir).ensure_logged_in(parameters)
+    if auto_apply and not has_saved_session(profile_dir, ("career.habr.com", "habr.com")):
+        raise HttpSessionRequired("Habr: импортируйте HTTP-сессию перед отправкой откликов.")
 
     sent_count = 0
     job_max_applications = _job_max_applications(parameters, "habr_career")
@@ -2652,12 +2567,24 @@ def search_and_apply_habr_career(
                 continue
 
             if auto_apply:
+                wait_before_apply()
                 try:
                     applied = client.apply(job.link, cover_letter)
                     # В журнал — только реально приложенное письмо: раньше
                     # писалось сгенерированное, хотя до Хабра оно не дошло.
                     if applied and not client.letter_attached:
                         cover_letter = ""
+                except (SessionExpired, HttpSessionRequired) as e:
+                    logger.warning(f"HTTP-сессия или форма недоступна: {e}. Отправка остановлена.")
+                    break
+                except SubmissionUncertain as e:
+                    logger.warning(f"Habr: проверьте статус отклика {job.link}: {e}")
+                    applied_log.record(job, cover_letter, "", "submission_uncertain", fit.score, [str(e)])
+                    continue
+                except PlatformBlockedError as e:
+                    logger.warning(f"Habr заблокирован: {e}")
+                    mark_blocked(output_folder, "habr_career")
+                    break
                 except Exception as e:
                     logger.exception(
                         f"habr.career apply form crashed for {job.role} at "
@@ -2671,18 +2598,11 @@ def search_and_apply_habr_career(
                         f"Applied to {job.role} at {job.company} "
                         f"({job.link})"
                     )
-                    notify_routine(
-                        parameters,
-                        f"✅ Applied to {job.role} at {job.company} "
-                        f"({job.link})",
-                        category=job.source,
-                    )
                 else:
-                    status = "dry_run"
                     logger.warning(
-                        "Не удалось подтверждённо отправить отклик на "
-                        f"{job.link} — записано как dry-run."
+                        f"Habr: отклик не отправлен на {job.link}."
                     )
+                    continue
             else:
                 status = "dry_run"
                 logger.info(
@@ -2710,491 +2630,34 @@ def search_and_apply_habr_career(
     )
 
 
-def search_and_apply_wellfound(
-    parameters: dict,
-    llm_api_key: str,
-    stop_event: Optional[threading.Event] = None,
-):
-    """
-    Ищет вакансии на wellfound.com (роли из positions в
-    work_preferences.yaml сопоставляются с таксономией ролей
-    wellfound — совпадение не гарантировано на каждую позицию, см.
-    src/job_sources/wellfound/client.py) и, если wellfound.auto_apply
-    выставлен в true, пробует откликнуться через модалку "Apply Now"
-    (?autoOpenApplication=true, подтверждено вживую 2026-09-02).
-
-    Вход/регистрация — вручную в открывшемся браузере
-    (WellfoundSession), как и у остальных площадок проекта: бот
-    никогда не создаёт аккаунт и не подставляет пароль сам. Реальный
-    apply НЕ подтверждён на живом залогиненном аккаунте (см. docstring
-    WellfoundClient.apply) — если после перехода модалка всё ещё
-    просит пароль (сессия не аутентифицирована), вакансия тихо
-    считается dry-run, ничего не отправляется.
-
-    auto_apply: false по умолчанию независимо от того, что в итоге
-    стоит в work_preferences.yaml — первый запуск всегда dry-run.
-    """
-    if skip_remote_only_platform(parameters):
-        logger.info(
-            "wellfound: все вакансии удалённые, а в «Что ищу» выбран только "
-            "офис/гибрид — площадку пропускаю"
-        )
-        return
-    data_folder: Path = parameters["dataFolder"]
-    resume_pdf_path = data_folder / RESUME_PDF_LINKEDIN
-    if resume_pdf_path.exists():
-        logger.info(f"Using {RESUME_PDF_LINKEDIN} for wellfound.com.")
-    else:
-        resume_pdf_path = data_folder / RESUME_PDF
-        logger.info(
-            f"{RESUME_PDF_LINKEDIN} not found — falling back to "
-            f"{RESUME_PDF} for wellfound.com (English-language "
-            f"startup market — add {RESUME_PDF_LINKEDIN} to use a "
-            "separate resume here)."
-        )
-    if not resume_pdf_path.exists():
-        raise FileNotFoundError(
-            f"Resume PDF not found: {resume_pdf_path}. Place your "
-            f"resume as '{RESUME_PDF}' (or '{RESUME_PDF_LINKEDIN}') "
-            f"in {data_folder}."
-        )
-
-    profile_path = data_folder / "job_application_profile.yaml"
-    if not profile_path.exists():
-        raise FileNotFoundError(
-            f"job_application_profile.yaml not found: {profile_path}. "
-            "Required for wellfound's application questions "
-            "(see data_folder_example/)."
-        )
-    profile = JobApplicationProfile(profile_path.read_text(encoding="utf-8"))
-
-    wf_preferences = parameters.get("wellfound") or {}
-    auto_apply = bool(wf_preferences.get("auto_apply", False))
-
-    output_folder: Path = parameters["outputFileDirectory"]
-    applied_log = AppliedLog(output_folder / "applied_log.json")
-
-    if is_still_blocked(output_folder, "wellfound"):
-        logger.warning(
-            "wellfound.com is cooling down after a block — skipping."
-        )
-        return
-
-    profile_dir = output_folder / ".chrome_profile_wellfound"
-    client = WellfoundClient()
-    source: JobSource = WellfoundSource(client)
+def _with_session_refresh(operation, login):
+    """Retry once after a site confirms logout before any submission."""
     try:
-        jobs = source.search(parameters)
-    except PlatformBlockedError as e:
-        logger.error(f"wellfound.com appears to have blocked us: {e}")
-        mark_blocked(output_folder, "wellfound")
-        notify(
-            parameters,
-            f"wellfound.com: похоже на блокировку ({e}). "
-            "Площадка поставлена на паузу на час.",
-            category="wellfound",
-        )
-        return
-    logger.info(f"Found {len(jobs)} matching wellfound.com vacancies.")
-    already_seen = sum(1 for job in jobs if applied_log.already_applied(job))
-    run_start = datetime.now().astimezone()
-
-    if auto_apply:
-        WellfoundSession(profile_dir).ensure_logged_in(parameters)
-
-    resume_text = extract_pdf_text(str(resume_pdf_path))
-    sent_count = 0
-    job_max_applications = _job_max_applications(parameters, "wellfound")
-    daily_limit = randomized_daily_limit(_daily_limit(parameters, "wellfound"))
-    scoring_down = 0
-    for job in jobs:
-        if stop_event is not None and stop_event.is_set():
-            logger.info("Stop requested — прерываю перед следующей вакансией.")
-            break
-        if sent_count >= job_max_applications:
-            logger.info(
-                f"Reached JOB_MAX_APPLICATIONS "
-                f"({job_max_applications}) for this run."
-            )
-            break
-        if _total_daily_limit_reached(parameters, applied_log):
-            break
-        if applied_log.already_applied(job):
-            continue
-        if (
-            auto_apply
-            and applied_log.applied_today_count("wellfound") >= daily_limit
-        ):
-            logger.info(
-                f"Reached daily application limit ({daily_limit}) "
-                "for wellfound.com today."
-            )
-            break
-
-        fit = score_job_fit(
-            resume_pdf_path,
-            job,
-            llm_api_key,
-            salary_expectations=(
-                profile.salary_expectations.salary_range_usd or ""
-            ),
-        )
-        # ИИ лёг — не перебирать сотню вакансий вслепую (каждая ждёт все
-        # фолбэки), а уступить ход остальным площадкам.
-        scoring_down = (
-            scoring_down + 1 if SCORING_UNAVAILABLE_GAP in fit.gaps else 0
-        )
-        if scoring_down >= AI_DOWN_STREAK:
-            logger.warning(
-                f"wellfound.com: ИИ недоступен {scoring_down} раза подряд — "
-                "прерываю ход, продолжу в следующем."
-            )
-            break
-        tier = classify_fit(
-            fit.score,
-            _job_min_score(parameters),
-            _job_suitability_score(parameters),
-        )
-        if tier == "skip":
-            logger.info(
-                f"Skipping {job.role} at {job.company}: fit score "
-                f"{fit.score}/10 below minimum."
-            )
-            applied_log.record(
-                job, "", "", "skipped_low_fit", fit.score, fit.gaps
-            )
-            continue
-        if tier == "weak":
-            logger.info(
-                f"{job.role} at {job.company}: weak fit "
-                f"({fit.score}/10, gaps: {', '.join(fit.gaps)})."
-            )
-
-        try:
-            # template="en_plain" — английский plain-текстовый шаблон
-            # (см. cover_letter.py): у wellfound нет поля для загрузки
-            # PDF, письмо тут только для applied_log/дашборда, который
-            # ждёт обычный текст, а не HTML-бланк LinkedIn.
-            cover_letter = generate_cover_letter_for_job(
-                resume_pdf_path, job, llm_api_key, template="en_plain"
-            )
-        except Exception as e:
-            logger.exception(
-                f"Failed to generate cover letter for {job.role} at "
-                f"{job.company}, skipping this vacancy: {e}"
-            )
-            continue
-
-        if auto_apply:
-            answerer = EasyApplyAnswerer(
-                resume_text, profile, job, llm_api_key
-            )
-            try:
-                applied = client.apply(
-                    job.link, profile_dir, answerer.answer, resume_pdf_path
-                )
-            except Exception as e:
-                logger.exception(
-                    f"Wellfound apply form crashed for {job.role} at "
-                    f"{job.company} ({job.link}) — skipping without "
-                    f"recording so a future run retries it: {e}"
-                )
-                continue
-            if applied:
-                status: Literal["applied", "dry_run"] = "applied"
-                logger.info(
-                    f"Applied to {job.role} at {job.company} ({job.link})"
-                )
-                notify_routine(
-                    parameters,
-                    f"✅ Applied to {job.role} at {job.company} "
-                    f"({job.link})",
-                    category=job.source,
-                )
-            else:
-                status = "dry_run"
-                logger.warning(
-                    "Не удалось подтверждённо отправить отклик на "
-                    f"{job.link} — записано как dry-run."
-                )
-        else:
-            status = "dry_run"
-            logger.info(
-                f"[manual apply needed] {job.role} at {job.company} "
-                f"({job.link})"
-            )
-
-        applied_log.record(
-            job,
-            cover_letter,
-            resume_id="",
-            status=status,
-            score=fit.score,
-            gaps=fit.gaps,
-        )
-        sent_count += 1
-
-    _log_funnel_summary(
-        "wellfound",
-        applied_log,
-        len(jobs),
-        already_seen,
-        run_start,
-        parameters,
-    )
+        return operation()
+    except SessionExpired:
+        login()
+        return operation()
 
 
-def search_and_apply_himalayas(
-    parameters: dict,
-    llm_api_key: str,
-    stop_event: Optional[threading.Event] = None,
-):
-    """
-    Ищет вакансии на himalayas.app (роли из positions в
-    work_preferences.yaml ищутся через /jobs/{slug}) и, если
-    himalayas.auto_apply выставлен в true, пробует откликнуться через
-    apply_to_himalayas_job — best-effort, НЕ проверено на живом
-    залогиненном аккаунте (см. docstring src/job_sources/himalayas/
-    apply.py и search.py: /jobs и /companies/... отдают анти-бот
-    интерстишл в анонимном режиме, поэтому реальную разметку карточек/
-    формы отклика подтвердить вживую не удалось — тот же класс риска,
-    что был у wellfound.com при первом добавлении).
-
-    Вход — вручную в открывшемся браузере (HimalayasSession,
-    undetected-chromedriver — как и у LinkedIn, см. docstring
-    init_himalayas_browser), бот никогда не создаёт аккаунт и не
-    подставляет пароль сам. Один Chrome-процесс переиспользуется на
-    весь прогон (поиск + все отклики), как и у LinkedIn/HabrCareer —
-    не открывается заново на каждую вакансию.
-
-    auto_apply: false по умолчанию независимо от того, что в итоге
-    стоит в work_preferences.yaml — первый запуск всегда dry-run,
-    смотрите лог "Found N matching himalayas.app vacancies" и при 0
-    результатах пришлите разработчику разметку страницы для правки
-    селекторов, прежде чем включать auto_apply.
-    """
-    if skip_remote_only_platform(parameters):
-        logger.info(
-            "himalayas: все вакансии удалённые, а в «Что ищу» выбран только "
-            "офис/гибрид — площадку пропускаю"
-        )
-        return
-    data_folder: Path = parameters["dataFolder"]
-    resume_pdf_path = data_folder / RESUME_PDF_LINKEDIN
-    if resume_pdf_path.exists():
-        logger.info(f"Using {RESUME_PDF_LINKEDIN} for himalayas.app.")
-    else:
-        resume_pdf_path = data_folder / RESUME_PDF
-        logger.info(
-            f"{RESUME_PDF_LINKEDIN} not found — falling back to "
-            f"{RESUME_PDF} for himalayas.app (English-language "
-            f"remote-work market — add {RESUME_PDF_LINKEDIN} to use "
-            "a separate resume here)."
-        )
-    if not resume_pdf_path.exists():
-        raise FileNotFoundError(
-            f"Resume PDF not found: {resume_pdf_path}. Place your "
-            f"resume as '{RESUME_PDF}' (or '{RESUME_PDF_LINKEDIN}') "
-            f"in {data_folder}."
-        )
-
-    profile_path = data_folder / "job_application_profile.yaml"
-    if not profile_path.exists():
-        raise FileNotFoundError(
-            f"job_application_profile.yaml not found: {profile_path}. "
-            "Required for himalayas's application questions "
-            "(see data_folder_example/)."
-        )
-    profile = JobApplicationProfile(profile_path.read_text(encoding="utf-8"))
-
-    hi_preferences = parameters.get("himalayas") or {}
-    auto_apply = bool(hi_preferences.get("auto_apply", False))
-
-    output_folder: Path = parameters["outputFileDirectory"]
-    applied_log = AppliedLog(output_folder / "applied_log.json")
-
-    if is_still_blocked(output_folder, "himalayas"):
-        logger.warning(
-            "himalayas.app is cooling down after a block — skipping."
-        )
-        return
-
-    session = HimalayasSession(output_folder / ".chrome_profile_himalayas")
-    try:
-        session.ensure_logged_in(parameters)
-        source: JobSource = HimalayasSource(session.driver)
-        try:
-            jobs = source.search(parameters)
-        except PlatformBlockedError as e:
-            logger.error(f"himalayas.app appears to have blocked us: {e}")
-            mark_blocked(output_folder, "himalayas")
-            notify(
-                parameters,
-                f"himalayas.app: похоже на блокировку ({e}). "
-                "Площадка поставлена на паузу на час.",
-                category="himalayas",
-            )
-            return
-        logger.info(f"Found {len(jobs)} matching himalayas.app vacancies.")
-        already_seen = sum(
-            1 for job in jobs if applied_log.already_applied(job)
-        )
-        run_start = datetime.now().astimezone()
-
-        resume_text = extract_pdf_text(str(resume_pdf_path))
-        sent_count = 0
-        job_max_applications = _job_max_applications(parameters, "himalayas")
-        daily_limit = randomized_daily_limit(
-            _daily_limit(parameters, "himalayas")
-        )
-        for job in jobs:
-            if stop_event is not None and stop_event.is_set():
-                logger.info(
-                    "Stop requested — прерываю перед следующей вакансией."
-                )
-                break
-            if sent_count >= job_max_applications:
-                logger.info(
-                    f"Reached JOB_MAX_APPLICATIONS "
-                    f"({job_max_applications}) for this run."
-                )
-                break
-            if _total_daily_limit_reached(parameters, applied_log):
-                break
-            if applied_log.already_applied(job):
-                continue
-            if (
-                auto_apply
-                and applied_log.applied_today_count("himalayas") >= daily_limit
-            ):
-                logger.info(
-                    f"Reached daily application limit ({daily_limit}) "
-                    "for himalayas.app today."
-                )
-                break
-
-            fit = score_job_fit(
-                resume_pdf_path,
-                job,
-                llm_api_key,
-                salary_expectations=(
-                    profile.salary_expectations.salary_range_usd or ""
-                ),
-            )
-            tier = classify_fit(
-                fit.score,
-                _job_min_score(parameters),
-                _job_suitability_score(parameters),
-            )
-            if tier == "skip":
-                logger.info(
-                    f"Skipping {job.role} at {job.company}: fit score "
-                    f"{fit.score}/10 below minimum."
-                )
-                applied_log.record(
-                    job, "", "", "skipped_low_fit", fit.score, fit.gaps
-                )
-                continue
-            if tier == "weak":
-                logger.info(
-                    f"{job.role} at {job.company}: weak fit "
-                    f"({fit.score}/10, gaps: {', '.join(fit.gaps)})."
-                )
-
-            try:
-                # Тот же случай, что и у wellfound выше:
-                # template="en_plain" — himalayas.app письмо не
-                # отправляет, оно оседает только в applied_log/
-                # дашборде как обычный текст, без HTML-бланка LinkedIn.
-                cover_letter = generate_cover_letter_for_job(
-                    resume_pdf_path,
-                    job,
-                    llm_api_key,
-                    template="en_plain",
-                )
-            except Exception as e:
-                logger.exception(
-                    f"Failed to generate cover letter for {job.role} at "
-                    f"{job.company}, skipping this vacancy: {e}"
-                )
-                continue
-
-            if auto_apply:
-                answerer = EasyApplyAnswerer(
-                    resume_text, profile, job, llm_api_key
-                )
-                applied = apply_to_himalayas_job(
-                    session.driver, job.link, answerer.answer
-                )
-                if applied:
-                    status: Literal["applied", "dry_run"] = "applied"
-                    logger.info(
-                        f"Applied to {job.role} at {job.company} "
-                        f"({job.link})"
-                    )
-                    notify_routine(
-                        parameters,
-                        f"✅ Applied to {job.role} at {job.company} "
-                        f"({job.link})",
-                        category=job.source,
-                    )
-                else:
-                    status = "dry_run"
-                    logger.warning(
-                        "Не удалось подтверждённо отправить отклик на "
-                        f"{job.link} — записано как dry-run."
-                    )
-            else:
-                status = "dry_run"
-                logger.info(
-                    f"[manual apply needed] {job.role} at {job.company} "
-                    f"({job.link})"
-                )
-
-            applied_log.record(
-                job,
-                cover_letter,
-                resume_id="",
-                status=status,
-                score=fit.score,
-                gaps=fit.gaps,
-            )
-            sent_count += 1
-
-        _log_funnel_summary(
-            "himalayas",
-            applied_log,
-            len(jobs),
-            already_seen,
-            run_start,
-            parameters,
-        )
-    finally:
-        session.quit()
-
-
+@platform_run("avito")
 def search_and_apply_avito(
     parameters: dict,
     llm_api_key: str,
     stop_event: Optional[threading.Event] = None,
 ):
-    """
-    Ищет вакансии на avito.ru (роли из positions в work_preferences.yaml
-    ищутся через /all/vakansii?q=...) среди тех, что помечены "Отклик с
-    резюме" (остальные ведут в чат с работодателем — не отклик, бот
-    туда не пишет). Если avito.auto_apply выставлен в true, пробует
-    откликнуться через apply_to_avito_job — best-effort, НЕ проверено
-    на живом залогиненном аккаунте: детальная страница вакансии
+    """Ищет вакансии на avito.ru среди объявлений с откликом через резюме.
+    Если avito.auto_apply включён, пробует отправить отклик через браузер.
+    Отправка требует проверки на живом аккаунте.
+
+    Детальная страница вакансии
     отдаёт "Доступ ограничен: проверка безопасности" без реального
     браузерного отпечатка (см. docstring init_avito_browser), поэтому
-    саму кнопку отклика увидеть было нечем — тот же класс риска, что у
-    Himalayas при первом добавлении.
+    саму кнопку отклика увидеть было нечем.
 
-    Вход — вручную в открывшемся браузере (AvitoSession,
-    undetected-chromedriver — как и у Himalayas/LinkedIn), бот никогда
-    не создаёт аккаунт и не подставляет пароль/SMS-код сам. Один
-    Chrome-процесс переиспользуется на весь прогон (поиск + все
-    отклики).
+    Фоновый браузер использует постоянный профиль AvitoSession.
+    При истечении сессии требуется отдельный ручной вход через
+    scripts.browser_login. Один Chrome-процесс переиспользуется
+    на весь прогон (поиск + все отклики).
 
     auto_apply: false по умолчанию независимо от того, что в итоге
     стоит в work_preferences.yaml — первый запуск всегда dry-run,
@@ -3211,7 +2674,7 @@ def search_and_apply_avito(
         )
 
     av_preferences = parameters.get("avito") or {}
-    auto_apply = bool(av_preferences.get("auto_apply", False))
+    auto_apply = av_preferences.get("auto_apply", False) is True
 
     output_folder: Path = parameters["outputFileDirectory"]
     applied_log = AppliedLog(output_folder / "applied_log.json")
@@ -3220,6 +2683,8 @@ def search_and_apply_avito(
         logger.warning("avito.ru is cooling down after a block — skipping.")
         return
 
+    if av_preferences.get("allow_browser_fallback", True) is not True:
+        raise RuntimeError("Avito: HTTP-поиск и отправка пока недоступны")
     session = AvitoSession(output_folder / ".chrome_profile_avito")
     try:
         # Поиск (/all/vakansii) работает анонимно — вход нужен только
@@ -3237,12 +2702,6 @@ def search_and_apply_avito(
         except PlatformBlockedError as e:
             logger.error(f"avito.ru appears to have blocked us: {e}")
             mark_blocked(output_folder, "avito")
-            notify(
-                parameters,
-                f"avito.ru: похоже на блокировку ({e}). Площадка "
-                "поставлена на паузу на час.",
-                category="avito",
-            )
             return
         logger.info(f"Found {len(jobs)} matching avito.ru vacancies.")
         already_seen = sum(
@@ -3317,8 +2776,20 @@ def search_and_apply_avito(
                 continue
 
             if auto_apply:
+                wait_before_apply()
                 try:
                     applied = apply_to_avito_job(session.driver, job.link)
+                except (SessionExpired, HttpSessionRequired) as e:
+                    logger.warning(f"HTTP-сессия или форма недоступна: {e}. Отправка остановлена.")
+                    break
+                except SubmissionUncertain as e:
+                    logger.warning(f"Avito: проверьте статус отклика {job.link}: {e}")
+                    applied_log.record(job, cover_letter, "", "submission_uncertain", fit.score, [str(e)])
+                    continue
+                except PlatformBlockedError as e:
+                    logger.warning(f"Avito заблокирован: {e}")
+                    mark_blocked(output_folder, "avito")
+                    break
                 except Exception as e:
                     logger.exception(
                         f"avito apply form crashed for {job.role} at "
@@ -3332,18 +2803,11 @@ def search_and_apply_avito(
                         f"Applied to {job.role} at {job.company} "
                         f"({job.link})"
                     )
-                    notify_routine(
-                        parameters,
-                        f"✅ Applied to {job.role} at {job.company} "
-                        f"({job.link})",
-                        category=job.source,
-                    )
                 else:
-                    status = "dry_run"
                     logger.warning(
-                        "Кнопка отклика не найдена на "
-                        f"{job.link} — записано как dry-run."
+                        f"Avito: отклик не отправлен на {job.link}."
                     )
+                    continue
             else:
                 status = "dry_run"
                 logger.info(
@@ -3477,467 +2941,9 @@ def search_direct(
             )
         )
 
-    if added:
-        notify_routine(
-            parameters,
-            f"🏢 Сайты компаний: +{added} в Базе, с email — {with_email}. "
-            "Разослать письма — «Компании» → «Рассылки».",
-            category="Прямые письма",
-        )
 
 
-TALANTO_CONTACTS_FILE = ".talanto_contacts.json"
-DEFAULT_TALANTO_CONTACTS_PER_DAY = 20
-
-
-def _talanto_contacts_used_today(output_folder: Path) -> int:
-    try:
-        data = json.loads(
-            (output_folder / TALANTO_CONTACTS_FILE).read_text(encoding="utf-8")
-        )
-    except (OSError, ValueError):
-        return 0
-    return data["count"] if data.get("date") == str(date.today()) else 0
-
-
-def _talanto_contact_used(output_folder: Path) -> None:
-    count = _talanto_contacts_used_today(output_folder) + 1
-    (output_folder / TALANTO_CONTACTS_FILE).write_text(
-        json.dumps({"date": str(date.today()), "count": count}),
-        encoding="utf-8",
-    )
-
-
-def search_talanto(
-    parameters: dict,
-    llm_api_key: str,
-    stop_event: Optional[threading.Event] = None,
-):
-    """Канал «Talanto» (talanto: в work_preferences.yaml) — сборщик для
-    Базы, как «Сайты компаний». Откликов внутри talanto.work нет: сайт
-    собирает вакансии с сайтов работодателей и за кнопкой «Показать
-    контакты» отдаёт ссылку Apply (и иногда email/Telegram). Берёт свежие
-    вакансии, оценивает по резюме, подходящие кладёт в Базу компанией с
-    вакансией и контактами; ссылку Apply хранит в вакансии (apply_url) —
-    саму её бот не нажимает (клик записал бы отклик в трекере Talanto).
-    «Показать контакты» может тратить лимит тарифа — не больше
-    talanto.contacts_per_day в день. Слабые совпадения пишутся в
-    applied_log как skipped_low_fit."""
-    config = parameters.get("talanto") or {}
-    data_folder: Path = parameters["dataFolder"]
-    resume_pdf_path = data_folder / RESUME_PDF_LINKEDIN
-    if not resume_pdf_path.exists():
-        resume_pdf_path = data_folder / RESUME_PDF
-    if not resume_pdf_path.exists():
-        raise FileNotFoundError(f"Resume PDF not found in {data_folder}.")
-
-    output_folder: Path = parameters["outputFileDirectory"]
-    if is_still_blocked(output_folder, "talanto"):
-        logger.warning("Talanto is cooling down after a block — skipping.")
-        return
-    applied_log = AppliedLog(output_folder / "applied_log.json")
-    book = ContactBook(output_folder)
-    contacts_per_day = int(
-        config.get("contacts_per_day", DEFAULT_TALANTO_CONTACTS_PER_DAY)
-    )
-    job_max_applications = _job_max_applications(parameters, "talanto")
-
-    added = with_contacts = processed = 0
-    tg_handles: list[str] = []
-    with TalantoClient(output_folder / ".chrome_profile_talanto") as client:
-        try:
-            jobs = TalantoSource(client).search(parameters)
-        except PlatformBlockedError as e:
-            logger.error(f"Talanto appears to have blocked us: {e}")
-            mark_blocked(output_folder, "talanto")
-            notify(
-                parameters,
-                f"Talanto: похоже на блокировку ({e}). Источник поставлен "
-                "на паузу на час.",
-                category="talanto",
-            )
-            return
-        logger.info(f"Found {len(jobs)} new Talanto vacancies.")
-        _record_last_run_summary(parameters, "talanto", len(jobs), 0, 0, 0)
-        in_book = {
-            v["link"]
-            for card in book.all().values()
-            for v in card["vacancies"]
-        }
-        for job in jobs:
-            if stop_event is not None and stop_event.is_set():
-                break
-            if processed >= job_max_applications:
-                break
-            if job.link in in_book or applied_log.already_applied(job):
-                continue
-            budget_left = (
-                _talanto_contacts_used_today(output_folder) < contacts_per_day
-            )
-            if not job.company and not budget_left:
-                # Название скрыто тарифом Talanto — узнать компанию можно
-                # только по ссылке из «Контактов», а лимит на сегодня
-                # выбран: не оцениваем и не записываем, вернёмся завтра.
-                continue
-            processed += 1
-            fit = score_job_fit(resume_pdf_path, job, llm_api_key)
-            tier = classify_fit(
-                fit.score,
-                _job_min_score(parameters),
-                _job_suitability_score(parameters),
-            )
-            if tier == "skip":
-                applied_log.record(
-                    job, "", "", "skipped_low_fit", fit.score, fit.gaps
-                )
-                continue
-
-            contacts = [
-                {
-                    **c,
-                    "source": "Talanto: текст вакансии",
-                    "source_url": job.link,
-                }
-                for c in contacts_from_text(
-                    job.description, bare_mentions=False
-                )
-            ]
-            apply_url = hidden_company = ""
-            if budget_left:
-                try:
-                    info = client.show_contacts(job.external_id)
-                except PlatformBlockedError as e:
-                    mark_blocked(output_folder, "talanto")
-                    notify(
-                        parameters,
-                        f"Talanto: похоже на блокировку ({e}).",
-                        category="talanto",
-                    )
-                    break
-                except Exception as e:
-                    logger.warning(f"Talanto: контакты {job.role}: {e}")
-                    info = {"text": "", "apply_url": ""}
-                _talanto_contact_used(output_folder)
-                apply_url = info["apply_url"]
-                hidden_company = info.get("company", "")
-                contacts += [
-                    {
-                        **c,
-                        "source": "Talanto: контакты",
-                        "source_url": job.link,
-                    }
-                    for c in contacts_from_text(
-                        info["text"], bare_mentions=False
-                    )
-                ]
-            else:
-                logger.info("Talanto: дневной лимит открытия контактов.")
-
-            company = (
-                job.company
-                or hidden_company
-                or company_from_apply_url(apply_url)
-            )
-            if not company and not contacts:
-                # Контакты открывали, но ни компании, ни связи — делать
-                # с вакансией нечего; пометка, чтобы не оценивать снова.
-                applied_log.record(
-                    job, "", "", "skipped_requirements", fit.score, fit.gaps
-                )
-                continue
-            vacancy = {
-                "title": job.role,
-                "link": job.link,
-                "source": "talanto",
-                "text": job.description[:4000],
-                "score": fit.score,
-                "apply_url": apply_url,
-            }
-            book.add(company, contacts, vacancy=vacancy)
-            in_book.add(job.link)
-            tg_handles += [
-                c["value"] for c in contacts if c["kind"] == "telegram"
-            ]
-            added += 1
-            with_contacts += bool(contacts)
-            logger.info(
-                f"[в Базу] {job.role} at {company or '?'}"
-                + (f" — {contacts[0]['value']}" if contacts else "")
-                + (f" — {apply_url}" if apply_url else "")
-            )
-
-    new_channels: list[str] = []
-    if tg_handles:
-        # Telegram-канал из вакансии — ещё один источник нашего парсера;
-        # личные адреса остаются в Базе. Сбой проверки не ломает ход.
-        try:
-            new_channels = route_telegram_handles(parameters, tg_handles)
-        except Exception as e:
-            logger.warning(f"Talanto: каналы в парсер не добавлены: {e}")
-    if added or new_channels:
-        channels_part = (
-            f" Каналов в парсер: +{len(new_channels)} "
-            f"({', '.join('@' + c for c in new_channels)})."
-            if new_channels
-            else ""
-        )
-        notify_routine(
-            parameters,
-            f"🔎 Talanto: +{added} в Базе, с контактами — {with_contacts}."
-            f"{channels_part}",
-            category="Talanto",
-        )
-
-
-HIRIFY_CONTACTS_FILE = ".hirify_contacts.json"
-HIRIFY_LOGIN_ALERT_FILE = ".hirify_login_alerted"
-DEFAULT_HIRIFY_CONTACTS_PER_DAY = 20
-
-
-def _daily_count(output_folder: Path, filename: str) -> int:
-    try:
-        data = json.loads((output_folder / filename).read_text("utf-8"))
-    except (OSError, ValueError):
-        return 0
-    return data["count"] if data.get("date") == str(date.today()) else 0
-
-
-def _daily_count_add(output_folder: Path, filename: str) -> None:
-    (output_folder / filename).write_text(
-        json.dumps(
-            {
-                "date": str(date.today()),
-                "count": _daily_count(output_folder, filename) + 1,
-            }
-        ),
-        encoding="utf-8",
-    )
-
-
-def search_hirify(
-    parameters: dict,
-    llm_api_key: str,
-    stop_event: Optional[threading.Event] = None,
-):
-    """Канал «Hirify» (hirify: в work_preferences.yaml) — сборщик для Базы
-    по образцу Talanto: вакансии из Telegram-каналов, откликов на сайте
-    нет. Открытый список даёт вакансию и компанию; контакты HR и название
-    Telegram-канала сайт показывает только после входа — их берём из
-    вашего профиля (вход делаете сами, scripts/hirify_login.py), не больше
-    hirify.contacts_per_day в день. Подошедшие вакансии кладём в Базу,
-    Telegram-каналы — в список парсера; слабые пишутся в applied_log."""
-    config = parameters.get("hirify") or {}
-    data_folder: Path = parameters["dataFolder"]
-    resume_pdf_path = data_folder / RESUME_PDF_LINKEDIN
-    if not resume_pdf_path.exists():
-        resume_pdf_path = data_folder / RESUME_PDF
-    if not resume_pdf_path.exists():
-        raise FileNotFoundError(f"Resume PDF not found in {data_folder}.")
-
-    output_folder: Path = parameters["outputFileDirectory"]
-    if is_still_blocked(output_folder, "hirify"):
-        logger.warning("Hirify is cooling down after a block — skipping.")
-        return
-    applied_log = AppliedLog(output_folder / "applied_log.json")
-    book = ContactBook(output_folder)
-    contacts_per_day = int(
-        config.get("contacts_per_day", DEFAULT_HIRIFY_CONTACTS_PER_DAY)
-    )
-    job_max = _job_max_applications(parameters, "hirify")
-
-    added = with_contacts = processed = 0
-    needs_login = False
-    tg_handles: list[str] = []
-    with HirifyClient(output_folder / ".chrome_profile_hirify") as client:
-        # Ранние вакансии могли сохраниться до входа или до исправления
-        # подписи кнопки контактов. Они уже помечены просмотренными, поэтому
-        # обычный поиск больше не возвращает их для повторной проверки.
-        backfill_hirify_vacancies(output_folder)
-        for post_id, post in list_watch_posts(output_folder).items():
-            if stop_event is not None and stop_event.is_set():
-                break
-            if (
-                _daily_count(output_folder, HIRIFY_CONTACTS_FILE)
-                >= contacts_per_day
-            ):
-                break
-            if (
-                post.get("source") != "hirify"
-                or post.get("contacts")
-                or post.get("status") in ("removed", "source_deleted")
-            ):
-                continue
-            try:
-                refreshed = refresh_hirify_post_contacts(
-                    output_folder, post_id, client
-                )
-            except HirifyLoginRequired:
-                needs_login = True
-                break
-            except PlatformBlockedError as e:
-                mark_blocked(output_folder, "hirify")
-                logger.warning(f"Hirify: повтор контактов заблокирован: {e}")
-                notify(
-                    parameters,
-                    f"Hirify: похоже на блокировку ({e}). Источник "
-                    "поставлен на паузу на час.",
-                    category="hirify",
-                )
-                return
-            except ValueError as e:
-                logger.info(f"Hirify: контакты старой вакансии {post_id}: {e}")
-            except Exception as e:
-                logger.warning(f"Hirify: повтор контактов {post_id}: {e}")
-            else:
-                with_contacts += 1
-                tg_handles.extend(refreshed["channels"])
-            _daily_count_add(output_folder, HIRIFY_CONTACTS_FILE)
-        try:
-            jobs = HirifySource(client).search(parameters)
-        except PlatformBlockedError as e:
-            logger.error(f"Hirify appears to have blocked us: {e}")
-            mark_blocked(output_folder, "hirify")
-            notify(
-                parameters,
-                f"Hirify: похоже на блокировку ({e}). Источник поставлен "
-                "на паузу на час.",
-                category="hirify",
-            )
-            return
-        logger.info(f"Found {len(jobs)} new Hirify vacancies.")
-        _record_last_run_summary(parameters, "hirify", len(jobs), 0, 0, 0)
-        in_book = {
-            v["link"]
-            for card in book.all().values()
-            for v in card["vacancies"]
-        }
-        for job in jobs:
-            if stop_event is not None and stop_event.is_set():
-                break
-            if processed >= job_max:
-                break
-            if job.link in in_book or applied_log.already_applied(job):
-                continue
-            processed += 1
-            fit = score_job_fit(resume_pdf_path, job, llm_api_key)
-            tier = classify_fit(
-                fit.score,
-                _job_min_score(parameters),
-                _job_suitability_score(parameters),
-            )
-            if tier == "skip":
-                applied_log.record(
-                    job, "", "", "skipped_low_fit", fit.score, fit.gaps
-                )
-                continue
-
-            contacts = [
-                {
-                    **c,
-                    "source": "Hirify: текст вакансии",
-                    "source_url": job.link,
-                }
-                for c in hirify_apply_contacts(job.description)
-            ]
-            channels: list[str] = []
-            if (
-                not needs_login
-                and _daily_count(output_folder, HIRIFY_CONTACTS_FILE)
-                < contacts_per_day
-            ):
-                job_id, _, slug = job.link.rsplit("/", 1)[-1].partition("-")
-                try:
-                    info = client.show_contacts(job_id, slug)
-                except PlatformBlockedError as e:
-                    mark_blocked(output_folder, "hirify")
-                    notify(
-                        parameters,
-                        f"Hirify: похоже на блокировку ({e}).",
-                        category="hirify",
-                    )
-                    break
-                except Exception as e:
-                    logger.warning(f"Hirify: контакты {job.role}: {e}")
-                    info = {"text": "", "channels": [], "needs_login": False}
-                needs_login = bool(info.get("needs_login"))
-                if not needs_login:
-                    _daily_count_add(output_folder, HIRIFY_CONTACTS_FILE)
-                channels = list(info.get("channels") or [])
-                contacts += [
-                    {
-                        **c,
-                        "source": "Hirify: контакты",
-                        "source_url": job.link,
-                    }
-                    for c in hirify_apply_contacts(
-                        info.get("text", ""), tuple(channels)
-                    )
-                ]
-
-            tg_handles += channels
-            if not job.company and not contacts:
-                applied_log.record(
-                    job, "", "", "skipped_requirements", fit.score, fit.gaps
-                )
-                continue
-            book.add(
-                job.company,
-                contacts,
-                vacancy={
-                    "title": job.role,
-                    "link": job.link,
-                    "source": "hirify",
-                    "text": job.description[:4000],
-                    "score": fit.score,
-                },
-            )
-            save_hirify_vacancy(output_folder, job, contacts)
-            in_book.add(job.link)
-            tg_handles += [
-                c["value"] for c in contacts if c["kind"] == "telegram"
-            ]
-            added += 1
-            with_contacts += bool(contacts)
-            logger.info(
-                f"[в Базу] {job.role} at {job.company or '?'}"
-                + (f" — {contacts[0]['value']}" if contacts else "")
-            )
-
-    if needs_login:
-        marker = output_folder / HIRIFY_LOGIN_ALERT_FILE
-        if not marker.exists() or marker.read_text() != str(date.today()):
-            marker.write_text(str(date.today()))
-            notify(
-                parameters,
-                "Hirify: контакты HR и каналы видны только после входа. "
-                "Откройте «Общение» → «Вакансии», выберите вакансию "
-                "Hirify и нажмите «Получить контакты из Hirify». "
-                "Если сессия закончилась, приложение предложит войти снова.",
-                category="hirify",
-            )
-    new_channels: list[str] = []
-    if tg_handles:
-        try:
-            new_channels = route_telegram_handles(parameters, tg_handles)
-        except Exception as e:
-            logger.warning(f"Hirify: каналы в парсер не добавлены: {e}")
-    if added or new_channels:
-        channels_part = (
-            f" Каналов в парсер: +{len(new_channels)} "
-            f"({', '.join('@' + c for c in new_channels)})."
-            if new_channels
-            else ""
-        )
-        notify_routine(
-            parameters,
-            f"🔎 Hirify: +{added} в Базе, с контактами — {with_contacts}."
-            f"{channels_part}",
-            category="Hirify",
-        )
-
-
-# Окна с предзаполненной формой должны жить, пока человек дозаполняет
-# и отправляет — держим ссылки, иначе сборщик мусора закроет драйвер.
+# Keep manually completed browser forms alive while the user works on them.
 _PREFILL_BROWSERS: list = []
 
 
@@ -3976,10 +2982,17 @@ def _direct_applicant(parameters: dict) -> tuple[dict, Path, str]:
 def open_direct_form(parameters: dict, link: str, cover_letter: str = "") -> list[str]:
     """Окно Chrome с предзаполненной анкетой: дозаполняет и жмёт
     «Отправить» человек. Окно живёт, пока его не закроют."""
+    from src.direct import forms_agent
+
+    output_folder: Path = parameters["outputFileDirectory"]
+    if forms_agent.is_chat_form(link):  # форма из чата hh: с ответами агента
+        answers = (forms_agent.FormStore(output_folder).all().get(link) or {}).get("answers") or {}
+        driver = init_browser(output_folder / ".chrome_profile_direct")
+        _PREFILL_BROWSERS.append(driver)
+        forms_agent.fill_saved(driver, link, answers)
+        return list(answers)
     person, resume_pdf, _ = _direct_applicant(parameters)
-    driver = init_browser(
-        parameters["outputFileDirectory"] / ".chrome_profile_direct"
-    )
+    driver = init_browser(output_folder / ".chrome_profile_direct")
     _PREFILL_BROWSERS.append(driver)
     return prefill_application(driver, link, person, resume_pdf, cover_letter)
 
@@ -3993,11 +3006,19 @@ def run_direct_forms(parameters: dict, stop_event=None) -> dict[str, int]:
 
     output_folder: Path = parameters["outputFileDirectory"]
     store = forms_agent.FormStore(output_folder)
+    hh_dir = parameters["dataFolder"] / "hh"
+    if (hh_dir / "resumes.json").exists():
+        from src.hh_engine.session import query_worker
+
+        try:  # формы, которые работодатели прислали в чаты hh
+            chats = query_worker(hh_dir, "chat", json.dumps({"action": "list"}))
+            forms_agent.collect_chat_forms(chats.get("items") or [], store)
+        except Exception as e:  # noqa: BLE001 — без hh остаются анкеты с сайтов
+            logger.warning(f"Чаты hh для анкет: {e}")
     items = forms_agent.queue(ContactBook(output_folder).all(), store)
     if not items:
         return {}
     person, resume_pdf, resume_text = _direct_applicant(parameters)
-    hh_dir = parameters["dataFolder"] / "hh"
     facts = f"Резюме:\n{resume_text[:6000]}{ai_config.profile_text(hh_dir)}"
     prefs = forms_agent.settings(parameters)
     counts = forms_agent.run(
@@ -4005,20 +3026,15 @@ def run_direct_forms(parameters: dict, stop_event=None) -> dict[str, int]:
         prefs,
         store,
         new_driver=lambda: init_browser(output_folder / ".chrome_profile_direct"),
-        prefill=lambda driver, link: prefill_application(
-            driver, link, person, resume_pdf, ""
+        prefill=lambda driver, link: (
+            forms_agent.open_page(driver, link)
+            if forms_agent.is_chat_form(link)
+            else prefill_application(driver, link, person, resume_pdf, "")
         ),
         ask=lambda system, user: ai_config.ask(hh_dir, system, user),
         facts=facts,
         stop=(lambda: stop_event.is_set()) if stop_event is not None else None,
     )
-    if prefs["form_notify"] and counts:
-        notify_routine(
-            parameters,
-            f"📝 Анкеты: ушли — {counts.get('gone', 0)}, "
-            f"ждут вас — {counts.get('need', 0) + counts.get('check', 0)}.",
-            category="Анкеты",
-        )
     return counts
 
 
@@ -4135,7 +3151,7 @@ def start_campaign_job(
         emails = sorted(pending, key=freshness, reverse=True)[
             : max(0, limit - ready)
         ]
-        # Новая порция ждёт вашего «Отправить все» (бот / Главная) — если
+        # Новая порция ждёт вашего «Отправить все» (Рассылка / Главная) — если
         # только вы не включили «отправлять новые порции сам» и эта
         # рассылка уже отправляла (первую порцию вы смотрите всегда).
         auto_send = bool(
@@ -4221,75 +3237,12 @@ def start_campaign_job(
             )
             return None
 
-        def on_prepared(job: CampaignJob) -> None:
-            stats = campaign_stats(store.get(campaign_id) or campaign)
-            if stats["draft"] and auto_send:
-                _notify_with_buttons(
-                    parameters,
-                    (
-                        f"✍️ Рассылка «{campaign['name']}»: готово писем — "
-                        f"{stats['draft']}. "
-                        "Отправлю сам в рабочее время, по одному."
-                        + (
-                            f" Ещё в очереди — {stats['pending']}."
-                            if stats["pending"]
-                            else ""
-                        )
-                    ),
-                    [
-                        [
-                            {
-                                "text": "👀 Показать по одному",
-                                "callback_data": f"cv:{campaign_id}:d",
-                            },
-                            {
-                                "text": "⏸ Не отправлять",
-                                "callback_data": f"cx:{campaign_id}",
-                            },
-                        ]
-                    ],
-                    category="Рассылка",
-                )
-            elif stats["draft"]:
-                _notify_with_buttons(
-                    parameters,
-                    (
-                        f"✍️ Рассылка «{campaign['name']}»: готово писем — "
-                        f"{stats['draft']}"
-                        + (
-                            f", не получилось — {stats['failed']}"
-                            if stats["failed"]
-                            else ""
-                        )
-                        + (
-                            f", ещё в очереди — {stats['pending']}"
-                            if stats["pending"]
-                            else ""
-                        )
-                        + ". Отправить через Gmail с резюме?"
-                    ),
-                    [
-                        [
-                            {
-                                "text": "🚀 Отправить все",
-                                "callback_data": f"cs:{campaign_id}",
-                            },
-                            {
-                                "text": "👀 Показать по одному",
-                                "callback_data": f"cv:{campaign_id}:d",
-                            },
-                        ]
-                    ],
-                    category="Рассылка",
-                )
-
         job = CampaignJob(
             campaign_id,
             "prepare",
             emails,
             step,
             pause=False,
-            on_finish=on_prepared,
         )
     elif kind == "followups":
         emails = [
@@ -4411,27 +3364,6 @@ def start_campaign_job(
             )
             return None
 
-        def on_finish(job: CampaignJob) -> None:
-            current = store.get(campaign_id) or campaign
-            stats = campaign_stats(current)
-            text = (
-                f"✉️ Рассылка «{campaign['name']}»: отправлено "
-                f"{stats['sent']} из "
-                f"{stats['total']}, ошибок {stats['failed']}, ждут отправки "
-                f"{stats['draft']}. "
-                f"{job.message}"
-            )
-            # Остановка, где нужны вы (пароль Gmail, волна возвратов), — сразу
-            # и один раз; обычные паузы (вечер, лимит) — в сводку.
-            stopped = current.get("error") or (
-                "Возвратов" in job.message and job.message
-            )
-            if stopped and current.get("alerted") != stopped:
-                store.update(campaign_id, alerted=stopped)
-                notify(parameters, f"⛔ {text}", category="Рассылка")
-            elif not stopped:
-                notify_routine(parameters, text, category="Рассылка")
-
         job = CampaignJob(
             campaign_id,
             "send",
@@ -4440,7 +3372,6 @@ def start_campaign_job(
             pause=lambda: mail_guard.human_pause(
                 mail_guard.plan(parameters, output_folder)
             ),
-            on_finish=on_finish,
         )
     job.start()
     return job
@@ -4474,12 +3405,6 @@ def _check_campaign_mail(parameters: dict, credentials: dict) -> None:
             email,
             status="replied",
             replied_at=datetime.now().astimezone().isoformat(),
-        )
-        notify(
-            parameters,
-            f"✉️ Ответ на письмо из рассылки «{name}»: {company} ({email}). "
-            "Проверьте почту.",
-            category="Рассылка",
         )
     _draft_campaign_follow_ups(parameters, store, set(replied))
 
@@ -4555,19 +3480,6 @@ def _check_contact_book_mail(
         book.update_contact(email, replied_at=now.isoformat())
         if email in opted_out:
             book.update([sent[email][2]], do_not_contact=True)
-            notify(
-                parameters,
-                f"🚫 {sent[email][0]} ({email}) попросили больше не писать "
-                "— компания помечена «не писать» в Базе.",
-                category="Прямые письма",
-            )
-        else:
-            notify(
-                parameters,
-                f"✉️ Ответ на письмо: {sent[email][0]} ({email}). Проверьте "
-                "почту.",
-                category="Прямые письма",
-            )
     days = int((parameters.get("direct") or {}).get("follow_up_days", 7))
     if days <= 0:
         return
@@ -4593,12 +3505,6 @@ def _check_contact_book_mail(
             in_reply_to=c.get("message_id", ""),
         )
         book.update_contact(email, follow_up_code=code)
-        notify(
-            parameters,
-            f"⏳ {company} не ответили на письмо {days}+ дн. "
-            f"Напоминание: «отправить {code}» / «пропустить {code}».",
-            category="Прямые письма",
-        )
 
 
 def _gmail_auth_failed(result: str) -> bool:
@@ -4655,7 +3561,7 @@ def stop_campaign_sending(output_folder: Path) -> int:
 def _prepare_campaign_batches(parameters: dict, llm_api_key: str) -> None:
     """Раз в день — следующая порция писем начатой рассылки: когда прошлая
     порция отправлена (черновиков нет), а в очереди ещё есть адреса.
-    Готовые письма приходят в бот с кнопкой «Отправить все»."""
+    Готовые письма ждут отправки во вкладке «Рассылка»."""
     store = CampaignStore(parameters["outputFileDirectory"])
     today = datetime.now().astimezone().date().isoformat()
     for cid, campaign in store.all().items():
@@ -4713,59 +3619,11 @@ def _draft_campaign_follow_ups(
             )
             store.update_item(cid, email, follow_up_code=code)
             created += 1
-        if created:
-            _notify_with_buttons(
-                parameters,
-                (
-                    f"⏳ Рассылка «{campaign['name']}»: {created} — без "
-                    f"ответа {days}+ дн. "
-                    "Готово короткое напоминание в той же ветке письма."
-                ),
-                [
-                    [
-                        {
-                            "text": "⏳ Напомнить всем",
-                            "callback_data": f"cf:{cid}",
-                        },
-                        {
-                            "text": "👀 Показать по одному",
-                            "callback_data": f"cv:{cid}:f",
-                        },
-                    ]
-                ],
-                category="Рассылка",
-            )
-
-
-def _notify_with_buttons(
-    parameters: dict,
-    text: str,
-    keyboard: list,
-    category: Optional[str] = None,
-) -> None:
-    """Уведомление в CrossJob-бот с кнопками; без бота — обычное."""
-    creds = bot_credentials(parameters)
-    if creds is None:
-        notify(parameters, text, category)
-        return
-    thread_id = get_or_create_topic(parameters, category) if category else None
-    payload: dict[str, Any] = {
-        "chat_id": creds[1],
-        "text": text,
-        "reply_markup": {"inline_keyboard": keyboard},
-    }
-    if thread_id is not None:
-        payload["message_thread_id"] = thread_id
-    try:
-        bot_request(creds[0], "sendMessage", payload)
-    except Exception as e:
-        logger.warning(f"Не удалось отправить в бот: {e}")
-        notify(parameters, text, category)
 
 
 def check_email_replies(parameters: dict, llm_api_key: str) -> None:
     """Кто из HR, которым ушло письмо, ответил (IMAP, только чтение) —
-    этап "ответили" + уведомление. Кто молчит direct.follow_up_days
+    этап "ответили". Кто молчит direct.follow_up_days
     (по умолчанию 7) — одно напоминание в той же ветке черновиком."""
     secrets = ConfigValidator.load_yaml(parameters["secretsFile"])
     credentials = secrets.get("email") or {}
@@ -4801,12 +3659,6 @@ def check_email_replies(parameters: dict, llm_api_key: str) -> None:
                 applied_log.set_stage(
                     entry["source"], entry["external_id"], "replied"
                 )
-            notify(
-                parameters,
-                f"✉️ Ответ на письмо: {entry['company']} — {entry['title']} "
-                f"({entry['outreach_email']}). Проверьте почту.",
-                category=entry["source"],
-            )
         elif (
             days > 0
             and not entry.get("email_followed_up")
@@ -4825,264 +3677,6 @@ def check_email_replies(parameters: dict, llm_api_key: str) -> None:
             applied_log.update_fields(
                 entry["source"], entry["external_id"], email_followed_up=True
             )
-            notify(
-                parameters,
-                f"⏳ {entry['company']} не ответили на письмо {days}+ дн. "
-                f"Напоминание: «отправить {code}» / «пропустить {code}».",
-                category=entry["source"],
-            )
-
-
-DJINNI_BUMP_FILE = ".djinni_bump.json"
-
-
-def _djinni_bump_due(output_folder: Path) -> bool:
-    """Поднимать профиль можно раз в 7 дней — помним, когда можно снова,
-    чтобы не открывать браузер на каждом прогоне впустую."""
-    try:
-        next_at = json.loads(
-            (output_folder / DJINNI_BUMP_FILE).read_text(encoding="utf-8")
-        )["next_at"]
-    except (OSError, ValueError, KeyError):
-        return True
-    return datetime.now().astimezone() >= datetime.fromisoformat(next_at)
-
-
-def _djinni_bump_done(output_folder: Path, result: str) -> None:
-    """bumped → через 7 дней; not_yet:N → через N дней (так пишет сам
-    Djinni); кнопки нет → попробуем на следующий день."""
-    days = (
-        7
-        if result == "bumped"
-        else int(result.split(":")[1]) if result.startswith("not_yet:") else 1
-    )
-    next_at = datetime.now().astimezone() + timedelta(days=days)
-    (output_folder / DJINNI_BUMP_FILE).write_text(
-        json.dumps({"last_result": result, "next_at": next_at.isoformat()}),
-        encoding="utf-8",
-    )
-
-
-def search_and_apply_djinni(
-    parameters: dict,
-    llm_api_key: str,
-    stop_event: Optional[threading.Event] = None,
-):
-    """djinni.co: поиск — HTTP по JSON-LD выдачи (src/job_sources/djinni/
-    search.py, подтверждён вживую), отклик — браузер с вашим входом:
-    сообщение рекрутеру с сопроводительным письмом (оно действительно
-    уходит — поэтому язык по вакансии и проверка «как человек»).
-    auto_apply: false — только ищет: вакансии видны в «Вакансиях»,
-    откликаетесь вы. Отклик не подтвердился — пишется dry_run."""
-    data_folder: Path = parameters["dataFolder"]
-    resume_pdf_path = data_folder / RESUME_PDF_LINKEDIN
-    if not resume_pdf_path.exists():
-        resume_pdf_path = data_folder / RESUME_PDF
-    if not resume_pdf_path.exists():
-        raise FileNotFoundError(f"Resume PDF not found: {resume_pdf_path}.")
-
-    auto_apply = bool(
-        (parameters.get("djinni") or {}).get("auto_apply", False)
-    )
-    output_folder: Path = parameters["outputFileDirectory"]
-    applied_log = AppliedLog(output_folder / "applied_log.json")
-    if is_still_blocked(output_folder, "djinni"):
-        logger.warning("djinni.co is cooling down after a block — skipping.")
-        return
-
-    # Браузер нужен только для отклика и поднятия профиля — иначе не открываем.
-    session: Optional[DjinniSession] = None
-    sent_count = 0
-    try:
-        # Поднятие профиля — первым делом, до поиска и откликов: рекрутеры
-        # увидят поднятый профиль, пока мы откликаемся. Раньше шло после
-        # поиска и пропадало, если поиск упал или площадка ушла на паузу.
-        if (parameters.get("djinni") or {}).get(
-            "auto_bump_resume"
-        ) and _djinni_bump_due(output_folder):
-            try:
-                session = DjinniSession(
-                    output_folder / ".chrome_profile_djinni"
-                )
-                session.ensure_logged_in(parameters)
-                result = bump_djinni_profile(session.driver)
-                _djinni_bump_done(output_folder, result)
-                logger.info(f"Djinni: поднятие профиля — {result}")
-                if result == "bumped":
-                    notify_routine(
-                        parameters,
-                        "Djinni: профиль поднят в поиске рекрутеров.",
-                        category="djinni",
-                    )
-            except Exception as e:
-                logger.warning(f"Не удалось поднять профиль на Djinni: {e}")
-
-        try:
-            jobs = search_djinni_jobs(parameters)
-        except PlatformBlockedError as e:
-            logger.error(f"djinni.co appears to have blocked us: {e}")
-            mark_blocked(output_folder, "djinni")
-            notify(
-                parameters,
-                f"djinni.co: похоже на блокировку ({e}). Площадка поставлена "
-                "на паузу на час.",
-                category="djinni",
-            )
-            return
-        logger.info(f"Found {len(jobs)} matching djinni.co vacancies.")
-        already_seen = sum(
-            1 for job in jobs if applied_log.already_applied(job)
-        )
-        run_start = datetime.now().astimezone()
-        job_max_applications = _job_max_applications(parameters, "djinni")
-        daily_limit = randomized_daily_limit(
-            _daily_limit(parameters, "djinni")
-        )
-        for job in jobs:
-            if stop_event is not None and stop_event.is_set():
-                logger.info(
-                    "Stop requested — прерываю перед следующей вакансией."
-                )
-                break
-            if sent_count >= job_max_applications:
-                logger.info(
-                    f"Reached JOB_MAX_APPLICATIONS ({job_max_applications}) "
-                    "for this run."
-                )
-                break
-            if _total_daily_limit_reached(parameters, applied_log):
-                break
-            if applied_log.already_applied(job):
-                continue
-            if (
-                auto_apply
-                and applied_log.applied_today_count("djinni") >= daily_limit
-            ):
-                logger.info(
-                    f"Reached daily application limit ({daily_limit}) for "
-                    "djinni.co today."
-                )
-                break
-
-            if auto_apply:
-                if session is None:
-                    session = DjinniSession(
-                        output_folder / ".chrome_profile_djinni"
-                    )
-                    session.ensure_logged_in(parameters)
-                # Djinni сам не пускает, если профиль не проходит требования
-                # (стаж, страна, английский, зарплата) — проверяем первым:
-                # это бесплатно, а оценка ИИ и письмо стоят денег.
-                try:
-                    unmet = djinni_unmet_requirements(session.driver, job.link)
-                except DjinniProfileRequired as e:
-                    logger.error(str(e))
-                    notify(parameters, f"Djinni: {e}", category="djinni")
-                    break
-                if unmet:
-                    logger.info(
-                        f"Skipping {job.role} at {job.company}: Djinni не "
-                        f"пустит — {'; '.join(unmet[:3])}"
-                    )
-                    applied_log.record(
-                        job, "", "", "skipped_requirements", None, unmet
-                    )
-                    continue
-
-            fit = score_job_fit(resume_pdf_path, job, llm_api_key)
-            tier = classify_fit(
-                fit.score,
-                _job_min_score(parameters),
-                _job_suitability_score(parameters),
-            )
-            if tier == "skip":
-                logger.info(
-                    f"Skipping {job.role} at {job.company}: fit score "
-                    f"{fit.score}/10 below minimum."
-                )
-                applied_log.record(
-                    job, "", "", "skipped_low_fit", fit.score, fit.gaps
-                )
-                continue
-
-            try:
-                # Язык письма — по вакансии (на Djinni бывают и английские, и
-                # украинские/русские тексты); humanizer внутри.
-                cover_letter = generate_cover_letter_for_job(
-                    resume_pdf_path, job, llm_api_key, template="auto_plain"
-                )
-            except Exception as e:
-                logger.exception(
-                    f"Failed to generate cover letter for {job.role} at "
-                    f"{job.company}, skipping: {e}"
-                )
-                continue
-
-            status: Literal["applied", "dry_run"] = "dry_run"
-            if auto_apply:
-                wait_before_apply()
-                assert session is not None  # открыта выше, при проверке
-                try:
-                    applied = apply_to_djinni_job(
-                        session.driver, job.link, cover_letter
-                    )
-                except DjinniProfileRequired as e:
-                    logger.error(str(e))
-                    notify(parameters, f"Djinni: {e}", category="djinni")
-                    break
-                except PlatformBlockedError as e:
-                    logger.error(f"djinni.co appears to have blocked us: {e}")
-                    mark_blocked(output_folder, "djinni")
-                    notify(
-                        parameters,
-                        f"djinni.co: похоже на блокировку ({e}). Площадка "
-                        "поставлена на паузу на час.",
-                        category="djinni",
-                    )
-                    break
-                if applied:
-                    status = "applied"
-                    logger.info(
-                        f"Applied to {job.role} at {job.company} ({job.link})"
-                    )
-                    notify_routine(
-                        parameters,
-                        f"✅ Applied to {job.role} at {job.company} "
-                        f"({job.link})",
-                        category=job.source,
-                    )
-                else:
-                    logger.warning(
-                        "Не удалось подтверждённо откликнуться на "
-                        f"{job.link} — записано как dry-run."
-                    )
-            else:
-                logger.info(
-                    f"[manual apply needed] {job.role} at {job.company} "
-                    f"({job.link})"
-                )
-
-            applied_log.record(
-                job,
-                cover_letter,
-                resume_id="",
-                status=status,
-                score=fit.score,
-                gaps=fit.gaps,
-            )
-            sent_count += 1
-
-        _log_funnel_summary(
-            "djinni",
-            applied_log,
-            len(jobs),
-            already_seen,
-            run_start,
-            parameters,
-        )
-    finally:
-        if session is not None:
-            session.quit()
 
 
 ALL_SOURCES: list[Tuple[str, Callable[..., Any]]] = [
@@ -5091,13 +3685,8 @@ ALL_SOURCES: list[Tuple[str, Callable[..., Any]]] = [
     ("getmatch", search_getmatch),
     ("linkedin", search_and_apply_linkedin),
     ("habr_career", search_and_apply_habr_career),
-    ("wellfound", search_and_apply_wellfound),
-    ("himalayas", search_and_apply_himalayas),
-    ("djinni", search_and_apply_djinni),
     ("avito", search_and_apply_avito),
     ("direct", search_direct),
-    ("talanto", search_talanto),
-    ("hirify", search_hirify),
 ]
 
 
@@ -5133,16 +3722,11 @@ def run_selected_sources(
                 # search_telegram), это его аналог auto_apply.
                 override["auto_message"] = False
             parameters[name] = override
+    set_cover_letter_prompt((parameters.get("limits") or {}).get("cover_letter_prompt", ""))
     set_cover_letter_style(
         (parameters.get("limits") or {}).get("cover_letter_style", "memorable")
     )
     output_folder = parameters.get("outputFileDirectory")
-    before = (
-        AppliedLog(output_folder / "applied_log.json").count_in_period("day")
-        if output_folder
-        else 0
-    )
-
     for index, (name, search_fn) in enumerate(selected):
         if stop_event is not None and stop_event.is_set():
             logger.info(f"Stop requested — прерываю перед {name}.")
@@ -5159,9 +3743,6 @@ def run_selected_sources(
             search_fn(parameters, llm_api_key, stop_event=stop_event)
         except Exception as e:
             logger.exception(f"{name} failed, continuing with the rest: {e}")
-            notify(
-                parameters, f"CrossJob-AI: {name} упал — {e}", category=name
-            )
             if output_folder:
                 record_run_result(
                     output_folder,
@@ -5184,39 +3765,6 @@ def run_selected_sources(
         if index < len(selected) - 1:
             wait_between_sources()
 
-    if output_folder:
-        after = AppliedLog(output_folder / "applied_log.json").count_in_period(
-            "day"
-        )
-        notify_routine(
-            parameters,
-            f"Прогон завершён: отправлено {after - before} откликов "
-            f"({', '.join(name for name, _ in selected)}).",
-            category="Система",
-        )
-
-    threshold = (parameters.get("limits") or {}).get(
-        "llm_daily_cost_alert_usd"
-    )
-    if threshold and output_folder:
-        if check_and_mark_alert(output_folder, float(threshold)):
-            notify(
-                parameters,
-                f"CrossJob-AI: расходы на LLM сегодня превысили "
-                f"${threshold}.",
-                category="Система",
-            )
-
-    if output_folder and check_and_mark_llm_exhausted_alert(output_folder):
-        notify(
-            parameters,
-            "CrossJob-AI: похоже, все настроенные LLM-провайдеры сегодня "
-            "недоступны (несколько ошибок подряд, ни одного успешного "
-            "вызова) — вероятно, исчерпаны бесплатные лимиты. Вакансии "
-            "пока оцениваются с fallback (без реальной LLM-проверки).",
-            category="Система",
-        )
-
 
 def run_all_sources(parameters: dict, llm_api_key: str) -> None:
     run_selected_sources(
@@ -5224,60 +3772,10 @@ def run_all_sources(parameters: dict, llm_api_key: str) -> None:
     )
 
 
-def notify(
-    parameters: dict, text: str, category: Optional[str] = None
-) -> None:
-    """Best-effort уведомление в Telegram — отсутствие настроенного
-    бота или сетевая ошибка не должны ронять прогон, только
-    залогироваться. Реализация в telegram_notify.notify_from_secrets
-    (общая с src.scheduler.Scheduler, чтобы не тянуть main.py туда
-    циклическим импортом). category — название площадки/раздела
-    ("avito", "headhunter", "Ошибки", "Ответы HR", ...): если чат
-    назначения — супергруппа с включёнными темами, сообщение уходит в
-    отдельную тему с этим именем (см. telegram_notify.get_or_create_
-    topic); для обычного личного чата с ботом ничего не меняется."""
-    notify_from_secrets(parameters, text, category)
-
-
-QUIET_QUEUE_FILE = ".quiet_queue.json"
-
-
-def notify_routine(
-    parameters: dict, text: str, category: Optional[str] = None
-) -> None:
-    """Несрочное (итоги прогонов, лимиты, «анкета отправлена»). В тихом
-    режиме (digest.quiet) не приходит сразу, а копится до утренней сводки —
-    сразу приходит только важное: ответы HR, интервью, капча, черновики."""
-    if not (parameters.get("digest") or {}).get("quiet"):
-        notify(parameters, text, category)
-        return
-    kind = notification_kind(text, category)
-    if not notification_allowed(parameters, kind):
-        record_notification(parameters, text, category, kind, "muted")
-        return
-    record_notification(parameters, text, category, kind, "digest")
-    path = Path(parameters["outputFileDirectory"]) / QUIET_QUEUE_FILE
-    with state_file_lock(path):
-        try:
-            queue = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            queue = []
-        queue.append(
-            {
-                "at": datetime.now().astimezone().isoformat(),
-                "text": text,
-                "category": category,
-            }
-        )
-        path.write_text(
-            json.dumps(queue[-200:], ensure_ascii=False), encoding="utf-8"
-        )
-
-
 def _is_own_hh_message(entry: dict, text: str) -> bool:
     """fetch_new_employer_messages берёт последний элемент чата с
     data-qa*="chat-message" — им бывает кусок нашего же письма (8.10, ТД
-    ГраСС: бот собрался «ответить» на своё сопроводительное). Своё
+    ГраСС: приложение собралось «ответить» на своё сопроводительное). Своё
     узнаём по тексту. ponytail: письма старше cover_letter_retention_days
     вычищаются — тогда страхует только классификатор ниже; точнее —
     различать автора по разметке чата, когда её проверят вживую."""
@@ -5329,201 +3827,10 @@ HH_LETTER_FOLLOWUP_HOURS = 24
 _MAX_LETTER_FOLLOWUPS_PER_CHECK = 5
 
 
-def _format_telegram_status(parameters: dict, applied_log: AppliedLog) -> str:
-    """/status в боте — теми же словами, что площадки на Главной: название
-    площадки и статус (работает, пауза, нужен вход, ошибка)."""
-    output_folder: Path = parameters["outputFileDirectory"]
-    state = load_state(output_folder)
-    lines = []
-    if is_paused(output_folder):
-        lines.append("Пауза на всё — снять: /resume all")
-    lines.append(f"Откликов сегодня: {applied_log.applied_today_count_all()}")
-    for name, _ in ALL_SOURCES:
-        source_config = parameters.get(name) or {}
-        if not source_config.get("schedule_enabled"):
-            continue
-        info = state.get(name) or {}
-        word = STATUS_WORDS[
-            platform_state(
-                info.get("status"),
-                is_still_blocked(output_folder, name),
-                info.get("last_error"),
-            )
-        ]
-        count = applied_log.applied_today_count(name)
-        limit = _daily_limit(parameters, name)
-        line = f"{platform_name(name)}: {word} · {count} из {limit}"
-        if word != STATUS_WORDS["ok"] and info.get("last_error"):
-            line += f" — {info['last_error'].splitlines()[0][:80]}"
-        lines.append(line)
-    return "\n".join(lines)
-
-
-def check_telegram_commands(parameters: dict, llm_api_key: str) -> None:
-    """Раз в несколько минут проверяет Telegram на команды дистанционного
-    управления (/status, /pause <площадка>, /resume <площадка>) — тот
-    же bot_token/chat_id, что уведомления и подтверждение анкет HH, но
-    общий offset-файл и не завязано на headhunter.auto_reply, в отличие
-    от _process_pending_form_approvals (та гоняется только вместе с
-    проверкой чата HH)."""
-    secrets = ConfigValidator.load_yaml(parameters["secretsFile"])
-    notifications = secrets.get("notifications") or {}
-    bot_token = notifications.get("telegram_bot_token")
-    chat_id = notifications.get("telegram_chat_id")
-    if not bot_token or not chat_id:
-        return
-
-    output_folder: Path = parameters["outputFileDirectory"]
-    _maybe_send_daily_digest(parameters, bot_token, chat_id)
-    # active_watcher() становится None при обрыве пользовательской
-    # Telethon-сессии, но отдельный поток бота продолжает long polling.
-    # Не запускаем второй getUpdates в этот период.
-    if gateway_state()["alive"]:
-        return
-    try:
-        updates = poll_bot_updates(bot_token, output_folder)
-    except FileLockTimeout:
-        # Другой процесс приложения уже читает бота. Он владеет общим
-        # offset; пропуск этого хода не теряет обновления и не является
-        # ошибкой соединения.
-        logger.debug("Telegram bot updates are being polled elsewhere")
-        return
-    except Exception as e:
-        logger.warning(f"Failed to poll Telegram bot updates: {e}")
-        return
-    handle_bot_updates(parameters, llm_api_key, updates)
-
-
-def handle_bot_updates(
-    parameters: dict, llm_api_key: str, updates: list[dict]
-) -> None:
-    """Всё, что пришло боту уведомлений, — из одного списка обновлений:
-    команды (/status, «отправить <код>»…), ответы по анкетам hh
-    («да <id>»…) и нажатия кнопок под вакансиями из Telegram-шлюза."""
-    creds = bot_credentials(parameters)
-    if not updates or creds is None:
-        return
-    bot_token, chat_id = creds
-    for update in updates:
-        callback = update.get("callback_query")
-        if (
-            callback
-            and str((callback.get("message") or {}).get("chat", {}).get("id"))
-            == chat_id
-        ):
-            try:
-                _handle_vacancy_button(
-                    parameters, llm_api_key, bot_token, callback
-                )
-            except Exception as e:
-                logger.warning(f"Кнопка {callback.get('data')}: {e}")
-                bot_request(
-                    bot_token,
-                    "answerCallbackQuery",
-                    {
-                        "callback_query_id": callback["id"],
-                        "text": f"Ошибка: {e}"[:180],
-                        "show_alert": True,
-                    },
-                )
-    _run_control_commands(
-        parameters,
-        parse_control_commands(updates, chat_id),
-        bot_token,
-        chat_id,
-    )
-
-
-def _run_control_commands(
-    parameters: dict, commands: list[dict], bot_token: str, chat_id: str
-) -> None:
-    if not commands:
-        return
-    output_folder: Path = parameters["outputFileDirectory"]
-    applied_log = AppliedLog(output_folder / "applied_log.json")
-    for cmd in commands:
-        action = cmd["action"]
-        if action == "help":
-            send_notification(bot_token, chat_id, _TELEGRAM_HELP_TEXT)
-        elif action == "send_draft":
-            send_notification(
-                bot_token, chat_id, send_hr_draft(parameters, cmd["code"])
-            )
-        elif action == "skip_draft":
-            drafts = DraftStore(output_folder / HR_DRAFTS_FILE)
-            known = drafts.get(cmd["code"]) is not None
-            drafts.remove(cmd["code"])
-            send_notification(
-                bot_token,
-                chat_id,
-                (
-                    "Пропущено."
-                    if known
-                    else f"Черновик {cmd['code']} не найден."
-                ),
-            )
-        elif action == "status":
-            send_notification(
-                bot_token,
-                chat_id,
-                _format_telegram_status(parameters, applied_log),
-            )
-        elif action in ("pause", "resume") and cmd["source"] == "all":
-            # /pause all — то же, что «Пауза на всё» на Главной.
-            set_paused(output_folder, action == "pause")
-            if action == "pause":
-                stop_campaign_sending(output_folder)
-            send_notification(
-                bot_token,
-                chat_id,
-                (
-                    "Всё на паузе: отклики, рассылка и переписка стоят. "
-                    "Снять — /resume all."
-                    if action == "pause"
-                    else "Пауза снята — бот продолжает."
-                ),
-            )
-        elif action in ("pause", "resume"):
-            source = cmd["source"]
-            if source not in dict(SCHEDULER_SOURCES):
-                send_notification(
-                    bot_token, chat_id, f"Неизвестная площадка: {source}"
-                )
-                continue
-            set_source_field(
-                parameters["dataFolder"] / WORK_PREFERENCES_YAML,
-                source,
-                "schedule_enabled",
-                action == "resume",
-            )
-            if action == "resume":
-                # ponytail: /resume — это ещё и "я решил капчу вручную",
-                # не только "включи обратно после /pause". Снимаем
-                # кулдаун block_detection и форсируем next_run на
-                # "сейчас", иначе площадка молча ждала бы истечения
-                # cooldown/interval_hours несмотря на schedule_enabled.
-                clear_blocked(output_folder, source)
-                record_run_result(
-                    output_folder,
-                    source,
-                    "ok",
-                    datetime.now(),
-                    datetime.now(),
-                )
-            verb = (
-                "возобновлена" if action == "resume" else "поставлена на паузу"
-            )
-            send_notification(bot_token, chat_id, f"{source}: {verb}.")
-
-
 def check_telegram_replies(parameters: dict, llm_api_key: str) -> None:
     """Проверяет личные диалоги, заведённые search_telegram
-    (telegram.auto_message), на новые ответы контактов — так же, как
-    check_headhunter_replies проверяет отклики на HH: только
-    уведомление в Telegram-бот, без AI-автоответа (в отличие от HH,
-    где есть чат с явной кнопкой "ответить" на площадке — здесь это
-    личный диалог самого пользователя, автоматически отвечать в него
-    от его имени не тот случай)."""
+    (telegram.auto_message), на новые ответы контактов: записывает ответ
+    в «Общение», обновляет этап и готовит черновик без автоответа."""
     flush_telegram_scheduled(parameters)
     if gateway_state()["alive"]:
         return  # ответы HR шлюз ловит сам, в момент прихода
@@ -5635,420 +3942,6 @@ def _telegram_client(parameters: dict) -> TelegramSourceClient:
     )
 
 
-def _handle_vacancy_button(
-    parameters: dict, llm_api_key: str, bot_token: str, callback: dict
-) -> None:
-    """Кнопки под вакансией из шлюза (см. telegram/watcher.vacancy_keyboard):
-    q — «Здравствуйте» (+ резюме), l — письмо LLM под вакансию черновиком,
-    d — отправить черновик (+ резюме), x — пропустить черновик."""
-    output_folder: Path = parameters["outputFileDirectory"]
-    data_folder: Path = parameters["dataFolder"]
-    parts = (callback.get("data") or "").split(":")
-    message = callback.get("message") or {}
-    answer = {"callback_query_id": callback["id"]}
-
-    def done(status: str) -> None:
-        bot_request(
-            bot_token, "answerCallbackQuery", {**answer, "text": status[:180]}
-        )
-        bot_request(
-            bot_token,
-            "editMessageReplyMarkup",
-            {
-                "chat_id": message["chat"]["id"],
-                "message_id": message["message_id"],
-                "reply_markup": {
-                    "inline_keyboard": [
-                        [{"text": status[:60], "callback_data": "noop"}]
-                    ]
-                },
-            },
-        )
-
-    resumes = telegram_resumes(data_folder)
-    post: dict = {}
-    contact: dict = {}
-    if parts[0] in ("q", "l"):
-        found = get_watch_post(output_folder, parts[1])
-        if found is None:
-            raise ValueError("пост устарел — откройте его по ссылке")
-        if found.get("status", "new") != "new":
-            done("⚠️ Эта вакансия уже обработана или удалена")
-            return
-        post = found
-        contact = post["contacts"][int(parts[2])]
-        russian = _looks_russian(post.get("text") or post.get("title", ""))
-        route_channel: ResumeChannel = (
-            "email"
-            if parts[0] == "l" and contact["kind"] == "email"
-            else "telegram"
-        )
-        routed_resume = resolve_resume(parameters, route_channel, russian)
-        resumes = [routed_resume] if routed_resume is not None else []
-    if parts[0] == "q":
-        resume_index = int(parts[3])
-        if resume_index >= len(resumes):
-            done("⚠️ Выбранное резюме больше недоступно")
-            return
-        template = (parameters.get("telegram") or {}).get(
-            "intro_message_template"
-        ) or (
-            "Здравствуйте! Увидел вакансию «{role}» ({link}). Буду рад "
-            "обсудить."
-        )
-        text = template.format(role=post["title"], link=post["link"])
-        used_llm = False
-        # Тумблер "Настройки → Telegram-парсер" — по умолчанию включён:
-        # раньше кнопка "👋" единственная из трёх способов написать
-        # HR не использовала LLM вообще, хотя рядом "✍️ письмо" и
-        # автоотправка уже персонализируют текст под вакансию. Rate
-        # limit — тот же retry, что у _llm_check_post (watcher.py):
-        # бесплатные лимиты (например Gemini "раз в минуту") иначе
-        # почти всегда fail-open в шаблон вместо настоящего письма.
-        # Шаблон остаётся как последний рубеж только при исчерпанных
-        # попытках или другой ошибке (нет ключа, пустой ответ) — не
-        # ждём то, что само не пройдёт.
-        if (parameters.get("telegram") or {}).get(
-            "smart_greeting", True
-        ) and llm_api_key:
-            resume_for_llm = (
-                resumes[resume_index]
-                if 0 <= resume_index < len(resumes)
-                else (resumes[0] if resumes else data_folder / RESUME_PDF)
-            )
-            attempts = len(RATE_LIMIT_RETRY_DELAYS_SECONDS) + 1
-            for attempt in range(attempts):
-                try:
-                    smart = generate_first_message(
-                        resume_for_llm,
-                        candidate_name(parameters, resume_for_llm),
-                        "",
-                        post["title"],
-                        post["text"],
-                        "telegram",
-                        llm_api_key,
-                    )
-                    if smart["text"]:
-                        text = smart["text"]
-                        used_llm = True
-                    break
-                except Exception as e:
-                    is_rate_limit = any(
-                        m in str(e).lower() for m in RATE_LIMIT_MARKERS
-                    )
-                    if not is_rate_limit or attempt == attempts - 1:
-                        logger.warning(
-                            "Кнопка 👋: LLM недоступна, отправляю шаблон "
-                            f"как есть (попытка {attempt + 1}/{attempts}): "
-                            f"{e}"
-                        )
-                        break
-                    delay = RATE_LIMIT_RETRY_DELAYS_SECONDS[attempt]
-                    logger.info(
-                        f"Кнопка 👋: LLM rate limit, повтор через {delay}с "
-                        f"(попытка {attempt + 1}/{attempts})"
-                    )
-                    time.sleep(delay)
-        with _telegram_client(parameters) as client:
-            sent_message = client.send_message(contact["value"], text)
-            message_id, sent_at = message_receipt(sent_message)
-            TelegramConversations(
-                output_folder / "telegram_conversations.json"
-            ).record_outbound(
-                contact["value"],
-                text,
-                job_link=post["link"],
-                message_id=message_id,
-                sent_at=sent_at,
-            )
-            remember_telegram_post_contact(output_folder, [contact], post)
-            update_watch_post(
-                output_folder,
-                parts[1],
-                status="sent",
-                contact=contact["value"],
-                sent_at=sent_at.isoformat(),
-                remote_message_id=message_id,
-            )
-            if resume_index >= 0:
-                try:
-                    client.send_file(contact["value"], resumes[resume_index])
-                except Exception as exc:
-                    done(f"⚠️ Текст отправлен, резюме не ушло: {exc}")
-                    return
-        done(
-            f"✅ Отправлено @{contact['value']}"
-            + (" + резюме" if resume_index >= 0 else "")
-        )
-        # В отличие от шаблона (его текст и так виден в Настройках),
-        # текст от ИИ отправляется без предпросмотра — единственный из
-        # трёх способов написать HR без этого шага (у "✍️ письмо" есть
-        # черновик, у автоотправки — осознанный компромисс скорости).
-        # Присылаем, что реально ушло, сразу после отправки — не
-        # предотвращает плохой текст, но хотя бы не прячет его молча.
-        if used_llm:
-            bot_request(
-                bot_token,
-                "sendMessage",
-                {
-                    "chat_id": message["chat"]["id"],
-                    "reply_to_message_id": message["message_id"],
-                    "text": f"Отправлено @{contact['value']} (ИИ):\n\n{text}",
-                },
-            )
-    elif parts[0] == "l":
-        bot_request(
-            bot_token,
-            "answerCallbackQuery",
-            {**answer, "text": "Пишу письмо под вакансию…"},
-        )
-        resume_pdf = resumes[0] if resumes else data_folder / RESUME_PDF
-        name = candidate_name(parameters, resume_pdf)
-        channel_kind = "email" if contact["kind"] == "email" else "telegram"
-        letter = generate_first_message(
-            resume_pdf,
-            name,
-            "",
-            post["title"],
-            post["text"],
-            channel_kind,
-            llm_api_key,
-        )
-        path = save_telegram_letter(data_folder, post, letter["text"])
-        extra = (
-            {"channel": "email", "subject": letter["subject"]}
-            if channel_kind == "email"
-            else {}
-        )
-        code = DraftStore(output_folder / HR_DRAFTS_FILE).add(
-            contact["value"],
-            letter["text"],
-            "first" if channel_kind == "telegram" else "email",
-            post["link"],
-            russian=russian,
-            resume=resume_relative_name(parameters, resume_pdf),
-            post_id=parts[1],  # после отправки — контакт в Базу
-            **extra,
-        )
-        # Telegram: без резюме или + резюме файлом. Email: резюме уходит
-        # вложением всегда (Gmail), кнопки — какое именно приложить.
-        send_row = (
-            [{"text": "✅ Отправить", "callback_data": f"d:{code}:-1"}]
-            if channel_kind == "telegram" or not resumes
-            else []
-        )
-        send_row += [
-            {
-                "text": f"✅ + 📎 {resume.stem}",
-                "callback_data": f"d:{code}:{r}",
-            }
-            for r, resume in enumerate(resumes[:3])
-        ]
-        bot_request(
-            bot_token,
-            "sendMessage",
-            {
-                "chat_id": message["chat"]["id"],
-                "reply_to_message_id": message["message_id"],
-                "text": f"✍️ Письмо для {contact['value']} (сохранено: "
-                f"telegram/letters/{path.name}):\n\n{letter['text']}",
-                "reply_markup": {
-                    "inline_keyboard": [
-                        send_row,
-                        [
-                            {
-                                "text": "✖️ Пропустить",
-                                "callback_data": f"x:{code}",
-                            },
-                            {
-                                "text": "🚫 Не писать компании",
-                                "callback_data": f"nd:{code}",
-                            },
-                        ],
-                    ]
-                },
-            },
-        )
-    elif parts[0] == "d":
-        draft = DraftStore(output_folder / HR_DRAFTS_FILE).get(parts[1]) or {}
-        stored_resume = resolve_resume_name(parameters, draft.get("resume"))
-        if stored_resume is not None:
-            resumes = [stored_resume]
-        elif "russian" in draft:
-            routed_resume = resolve_resume(
-                parameters, "telegram", bool(draft["russian"])
-            )
-            resumes = [routed_resume] if routed_resume is not None else []
-        resume_index = int(parts[2])
-        if resume_index >= len(resumes):
-            done("⚠️ Выбранное резюме больше недоступно")
-            return
-        is_email = draft.get("channel") == "email"
-        result = send_hr_draft(
-            parameters,
-            parts[1],
-            attachment=(
-                resumes[resume_index]
-                if is_email and resume_index >= 0
-                else None
-            ),
-        )
-        if (
-            result.startswith("Отправлено")
-            and draft
-            and resume_index >= 0
-            and draft.get("channel", "telegram") == "telegram"
-        ):
-            try:
-                with _telegram_client(parameters) as client:
-                    client.send_file(draft["contact"], resumes[resume_index])
-            except Exception as exc:
-                result = (
-                    f"Текст отправлен @{draft['contact']}, "
-                    f"но резюме не ушло: {exc}"
-                )
-            else:
-                result += " + резюме"
-        if (
-            result.startswith("Отправлено")
-            and draft.get("post_id")
-            and is_email
-        ):
-            update_watch_post(
-                output_folder,
-                draft["post_id"],
-                status="sent",
-                contact=draft.get("contact", ""),
-                sent_at=datetime.now().astimezone().isoformat(),
-            )
-        done(("✅ " if result.startswith("Отправлено") else "⚠️ ") + result)
-    elif parts[0] == "x":
-        drafts = DraftStore(output_folder / HR_DRAFTS_FILE)
-        draft = drafts.get(parts[1]) or {}
-        if draft.get("campaign") and draft["kind"] != "follow_up":
-            CampaignStore(output_folder).update_item(
-                draft["campaign"], draft["contact"], status="skipped"
-            )
-        drafts.remove(parts[1])
-        done("✖️ Пропущено")
-    elif parts[0] in ("n", "nd"):
-        # «Не писать компании»: в Базе — «не писать», из рассылок выпадает.
-        # Снять можно в Базе («Можно писать»).
-        drafts = DraftStore(output_folder / HR_DRAFTS_FILE)
-        draft = {}
-        if parts[0] == "n":
-            found = get_watch_post(output_folder, parts[1])
-            if found is None:
-                raise ValueError("пост устарел — отметьте компанию в Базе")
-            post = found
-            post_contacts = post["contacts"]
-        else:
-            draft = drafts.get(parts[1]) or {}
-            post = (
-                get_watch_post(output_folder, draft.get("post_id", "")) or {}
-            )
-            post_contacts = (
-                [
-                    {
-                        "kind": draft.get("channel", "telegram"),
-                        "value": draft["contact"],
-                    }
-                ]
-                if draft
-                else []
-            )
-            if draft.get("campaign"):
-                CampaignStore(output_folder).update_item(
-                    draft["campaign"], draft["contact"], status="skipped"
-                )
-            drafts.remove(parts[1])
-        blocked = block_post_contacts(output_folder, post_contacts, post)
-        post_id = parts[1] if parts[0] == "n" else draft.get("post_id", "")
-        if post_id:
-            update_watch_post(output_folder, post_id, status="blocked")
-        done(
-            "🚫 Больше не пишем этой компании"
-            if blocked
-            else "⚠️ Компании нет в Базе"
-        )
-    elif parts[0] in ("cs", "cf"):
-        # Рассылка целиком из бота: cs — отправить письма, cf — напоминания.
-        if CampaignJob.RUNNING.get(parts[1]):
-            done("⏳ Уже отправляю")
-            return
-        start_campaign_job(
-            parameters,
-            llm_api_key,
-            parts[1],
-            "send" if parts[0] == "cs" else "followups",
-        )
-        done("🚀 Отправляю по одному, пауза 1–2 мин — пришлю итог")
-    elif parts[0] == "cx":
-        # «⏸ Не отправлять»: рассылка ждёт, письма остаются черновиками.
-        job = CampaignJob.RUNNING.get(parts[1])
-        if job is not None and job.kind == "send":
-            job.stop()
-        CampaignStore(output_folder).update(parts[1], sending=False)
-        done("⏸ Не отправляю — письма ждут на Главной")
-    elif parts[0] == "cv":
-        # Показать письма по одному — у каждого свои «Отправить / Пропустить».
-        campaign = CampaignStore(output_folder).get(parts[1]) or {"items": {}}
-        drafts = DraftStore(output_folder / HR_DRAFTS_FILE)
-        field = "code" if parts[2] == "d" else "follow_up_code"
-        shown = 0
-        for email, item in campaign["items"].items():
-            shown_draft = drafts.get(item.get(field) or "")
-            if shown_draft is None or (
-                parts[2] == "f" and item.get("followed_up_at")
-            ):
-                continue
-            if shown == 10:
-                bot_request(
-                    bot_token,
-                    "sendMessage",
-                    {
-                        "chat_id": message["chat"]["id"],
-                        "text": "Остальные — в окне приложения: "
-                        "Компании → Рассылка.",
-                    },
-                )
-                break
-            bot_request(
-                bot_token,
-                "sendMessage",
-                {
-                    "chat_id": message["chat"]["id"],
-                    "text": (
-                        f"✉️ {item['company']} — {email}\nТема: "
-                        f"{shown_draft.get('subject', '')}\n\n"
-                        f"{shown_draft['text']}"
-                    )[:4000],
-                    "reply_markup": {
-                        "inline_keyboard": [
-                            [
-                                {
-                                    "text": "✅ Отправить",
-                                    "callback_data": f"d:{item[field]}:-1",
-                                },
-                                {
-                                    "text": "✖️ Пропустить",
-                                    "callback_data": f"x:{item[field]}",
-                                },
-                                {
-                                    "text": "🚫 Не писать",
-                                    "callback_data": f"nd:{item[field]}",
-                                },
-                            ]
-                        ]
-                    },
-                },
-            )
-            shown += 1
-        done(f"👀 Показал: {shown}")
-    else:
-        bot_request(bot_token, "answerCallbackQuery", answer)
-
-
 def _conversation_job(conv: dict, applied_log: AppliedLog) -> dict:
     """Запись applied_log вакансии, по которой завязан диалог (по
     ссылке на пост из первого исходящего сообщения), или {}."""
@@ -6069,8 +3962,8 @@ def _react_to_hr_reply(
 ) -> None:
     """Новый ответ HR в Telegram: разбирает его (интерес/вопрос/отказ),
     ставит этап отклика и метку диалога, на вопрос готовит черновик
-    ответа на подтверждение. Без LLM-ключа или при сбое LLM — просто
-    уведомление, как раньше."""
+    ответа на подтверждение. Без LLM-ключа или при сбое LLM черновик не
+    создаётся."""
     contact = conv["contact"]
     output_folder: Path = parameters["outputFileDirectory"]
     applied_log = AppliedLog(output_folder / "applied_log.json")
@@ -6094,8 +3987,6 @@ def _react_to_hr_reply(
         applied_log.set_stage(job["source"], job["external_id"], stage)
         if stage == "interview":
             prepare_interview(parameters, llm_api_key, job)
-    if category == "interest" and llm_api_key:
-        _send_interview_invite(parameters, llm_api_key, job, text)
 
     if category == "question" and llm_api_key:
         try:
@@ -6110,53 +4001,17 @@ def _react_to_hr_reply(
             code = DraftStore(output_folder / HR_DRAFTS_FILE).add(
                 contact, draft, "reply", job.get("link", "")
             )
-            notify(
-                parameters,
-                format_draft_notification(
-                    contact, company_title, text, code, draft
-                ),
-                category="Ответы HR",
-            )
             return
         except Exception as e:
             logger.warning(f"Не удалось подготовить ответ @{contact}: {e}")
 
     where = f" ({company_title})" if company_title else ""
-    notify(
-        parameters,
-        f"{CATEGORY_LABELS[category]} — @{contact}{where}: {text}",
-        category="Ответы HR",
-    )
-
-
-def _send_interview_invite(
-    parameters: dict, llm_api_key: str, job: dict, text: str
-) -> None:
-    """Если HR назвал точные дату и время — .ics в Telegram-бот: одно
-    нажатие добавляет интервью в календарь (напоминание за 30 минут)."""
-    try:
-        start = extract_interview_time(text, llm_api_key)
-    except Exception as e:
-        logger.warning(f"Не удалось извлечь время интервью: {e}")
-        return
-    if start is None:
-        return
-    title = " — ".join(
-        filter(None, ["Интервью", job.get("company"), job.get("title")])
-    )
-    send_document_from_secrets(
-        parameters,
-        "interview.ics",
-        build_ics(start, title, text, job.get("link", "")).encode("utf-8"),
-        f"📅 {title}, {start.strftime('%d.%m %H:%M')} — нажмите, чтобы "
-        "добавить в календарь.",
-    )
 
 
 def prepare_interview(parameters: dict, llm_api_key: str, entry: dict) -> str:
-    """Справка к интервью по заявке: генерирует (или берёт уже готовую),
-    сохраняет в applied_log (interview_prep) и шлёт начало в Telegram.
-    Сбой LLM не мешает остальной обработке ответа — пустая строка."""
+    """Справка к интервью по заявке: генерирует (или берёт уже готовую)
+    и сохраняет в applied_log (interview_prep). Сбой LLM не мешает
+    остальной обработке ответа — пустая строка."""
     if entry.get("interview_prep"):
         return entry["interview_prep"]
     if not llm_api_key:
@@ -6179,18 +4034,6 @@ def prepare_interview(parameters: dict, llm_api_key: str, entry: dict) -> str:
     AppliedLog(output_folder / "applied_log.json").update_fields(
         entry["source"], entry["external_id"], interview_prep=prep
     )
-    notify(
-        parameters,
-        f"🎯 Подготовка к интервью: {entry.get('company')} — "
-        f"{entry.get('title')}\n\n{prep[:1500]}"
-        + (
-            "\n\n…полностью — в окне приложения: Вакансии → шторка "
-            "вакансии → «Подготовка»."
-            if len(prep) > 1500
-            else ""
-        ),
-        category="Ответы HR",
-    )
     return prep
 
 
@@ -6211,12 +4054,6 @@ def _draft_follow_ups(
         )
         code = drafts.add(contact, FOLLOW_UP_TEXT, "follow_up", job_link)
         conversations.set_field(contact, "followed_up", True)
-        notify(
-            parameters,
-            f"⏳ @{contact} не отвечает {days}+ дн. Напоминание:\n"
-            f"{FOLLOW_UP_TEXT}\n\n«отправить {code}» / «пропустить {code}»",
-            category="Ответы HR",
-        )
 
 
 def send_hr_draft(
@@ -6225,9 +4062,9 @@ def send_hr_draft(
     text: str = "",
     attachment: Optional[Path] = None,
 ) -> str:
-    """Отправляет подтверждённый черновик (из Telegram-команды или
-    дашборда); text — отредактированный текст, если правили. Возвращает
-    фразу для пользователя."""
+    """Отправляет подтверждённый черновик из дашборда; text —
+    отредактированный текст, если правили. Возвращает фразу для
+    пользователя."""
     output_folder: Path = parameters["outputFileDirectory"]
     drafts = DraftStore(output_folder / HR_DRAFTS_FILE)
     draft = drafts.get(code)
@@ -6388,70 +4225,6 @@ def _send_email_draft(
     return f"Отправлено {draft['contact']}."
 
 
-def _maybe_send_daily_digest(
-    parameters: dict, bot_token: str, chat_id: str
-) -> None:
-    """Раз в день после digest.hour (по умолчанию 9:00, digest.enabled:
-    false — выключить) — сводка за сутки. Вызывается из частой
-    check_telegram_commands, поэтому помнит дату последней отправки."""
-    digest = parameters.get("digest") or {}
-    # Тихий режим без сводки не имеет смысла — несрочное приходит в ней.
-    if digest.get("enabled", True) is False and not digest.get("quiet"):
-        return
-    now = datetime.now().astimezone()
-    if now.hour < int(digest.get("hour", 9)):
-        return
-    output_folder: Path = parameters["outputFileDirectory"]
-    state_path = output_folder / ".digest_state.json"
-    today = now.date().isoformat()
-    try:
-        last_sent = json.loads(state_path.read_text(encoding="utf-8")).get(
-            "last_sent"
-        )
-    except (OSError, json.JSONDecodeError):
-        last_sent = None
-    if last_sent == today:
-        return
-    text = build_digest(
-        AppliedLog(output_folder / "applied_log.json"),
-        TelegramConversations(
-            output_folder / "telegram_conversations.json"
-        ).all(),
-        DraftStore(output_folder / HR_DRAFTS_FILE).all(),
-        now,
-    )
-    queue_path = output_folder / QUIET_QUEUE_FILE
-    try:
-        queued = json.loads(queue_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        queued = []
-    if queued:
-        # Группируем по category (площадка/раздел), а не одним
-        # списком — иначе 30 строк вперемешку с разных площадок читать
-        # так же неудобно, как поток отдельных сообщений, который эта
-        # сводка и должна была заменить.
-        by_category: dict = {}
-        for q in queued[-30:]:
-            by_category.setdefault(q.get("category") or "Разное", []).append(
-                q["text"].splitlines()[0][:200]
-            )
-        sections = [
-            f"{cat}:\n" + "\n".join(f"• {line}" for line in lines)
-            for cat, lines in by_category.items()
-        ]
-        more = f"\n…и ещё {len(queued) - 30}" if len(queued) > 30 else ""
-        text += "\n\n🔕 Несрочное за сутки:\n\n" + "\n\n".join(sections) + more
-    try:
-        thread_id = get_or_create_topic(parameters, "Сводка")
-        send_notification(bot_token, chat_id, text[:4000], thread_id)
-    except Exception as e:
-        logger.warning(f"Не удалось отправить утреннюю сводку: {e}")
-        return
-    queue_path.unlink(missing_ok=True)
-    state_path.write_text(json.dumps({"last_sent": today}), encoding="utf-8")
-    record_notification(parameters, text, "Сводка", "activity", "sent")
-
-
 # ponytail: check_*_replies не входят в ALL_SOURCES (это не
 # "поиск+отклик", а отдельные проверки чата/переговоров) — но
 # демону/веб-планировщику нужно их видеть, иначе headhunter.auto_reply
@@ -6463,7 +4236,6 @@ def _maybe_send_daily_digest(
 SCHEDULER_SOURCES: dict[str, Callable[..., Any]] = {
     **dict(ALL_SOURCES),
     "check_telegram_replies": check_telegram_replies,
-    "check_telegram_commands": check_telegram_commands,
     "check_email_replies": check_email_replies,
 }
 
@@ -6653,17 +4425,7 @@ def handle_inquiries(
                 logger.info("Searching career.habr.com...")
                 search_and_apply_habr_career(parameters, llm_api_key)
 
-            if "Search & Apply on Wellfound" == selected_actions:
-                logger.info("Searching wellfound.com...")
-                search_and_apply_wellfound(parameters, llm_api_key)
 
-            if "Search & Apply on Himalayas" == selected_actions:
-                logger.info("Searching himalayas.app...")
-                search_and_apply_himalayas(parameters, llm_api_key)
-
-            if "Search & Apply on Djinni" == selected_actions:
-                logger.info("Searching djinni.co...")
-                search_and_apply_djinni(parameters, llm_api_key)
 
             if "Search & Apply on Avito" == selected_actions:
                 logger.info("Searching avito.ru...")
@@ -6709,9 +4471,6 @@ def prompt_user_action() -> str:
                     "Search & Apply on GetMatch",
                     "Search & Apply on LinkedIn",
                     "Search & Apply on Habr Career",
-                    "Search & Apply on Wellfound",
-                    "Search & Apply on Himalayas",
-                    "Search & Apply on Djinni",
                     "Search & Apply on Avito",
                     "Search selected sources",
                     "Show sent applications",
@@ -6753,16 +4512,8 @@ def prompt_selected_sources() -> list[str]:
                     "habr_career",
                 ),
                 (
-                    "Wellfound (experimental, not verified live)",
-                    "wellfound",
                 ),
                 (
-                    "Himalayas (experimental, not verified live)",
-                    "himalayas",
-                ),
-                (
-                    "Djinni (apply not verified live yet)",
-                    "djinni",
                 ),
                 (
                     "Avito (experimental, not verified live)",
@@ -6783,7 +4534,7 @@ def prompt_selected_sources() -> list[str]:
     help=(
         "Run non-interactively (for cron) instead of showing the menu: "
         "one of headhunter/geekjob/telegram/"
-        "getmatch/linkedin/habr_career/wellfound/himalayas/djinni/avito/all/"
+        "getmatch/linkedin/habr_career/avito/all/"
         "check_hh_replies/"
         "check_telegram_replies/"
         "cleanup_hh_negotiations, or "
@@ -6855,19 +4606,13 @@ def main(auto: Optional[str], daemon: bool):
         # Провайдер должен быть применён (строкой выше) до резолва
         # ключа — иначе llm_api_keys.<provider> в secrets.yaml не
         # находится, и всегда берётся общий llm_api_key.
-        llm_api_key = ConfigValidator.validate_secrets(
+        from src.job_sources.llm_provider import shared_primary_key
+
+        llm_api_key = shared_primary_key() or ConfigValidator.validate_secrets(
             secrets_file, get_active_llm_provider()
         )
         set_llm_fallback_keys(
             (ConfigValidator.load_yaml(secrets_file).get("llm_api_keys")) or {}
-        )
-        set_llm_fallback_base_urls(
-            (
-                ConfigValidator.load_yaml(secrets_file).get(
-                    "llm_provider_base_urls"
-                )
-            )
-            or {}
         )
 
         # Позиции не заданы — один раз выводим их из resume.pdf,
@@ -6903,17 +4648,6 @@ def main(auto: Optional[str], daemon: bool):
             search_and_apply_habr_career(config, llm_api_key)
             return
 
-        if auto == "wellfound":
-            search_and_apply_wellfound(config, llm_api_key)
-            return
-
-        if auto == "himalayas":
-            search_and_apply_himalayas(config, llm_api_key)
-            return
-
-        if auto == "djinni":
-            search_and_apply_djinni(config, llm_api_key)
-            return
 
         if auto == "avito":
             search_and_apply_avito(config, llm_api_key)

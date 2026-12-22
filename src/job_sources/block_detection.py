@@ -36,13 +36,6 @@ _BLOCK_KEYWORDS = (
     "enter the text from the picture",
     "доступ ограничен",
     "access denied",
-    # Cloudflare-интерстишл (himalayas.app, подтверждено вживую
-    # 2026-09-06) — ни разу не проходил ни через один из капча-триггеров
-    # выше, поэтому парсер тихо принимал пустую страницу-заглушку за 0
-    # найденных вакансий. Фразы специфичны для самого интерстишла (Ray
-    # ID/копирайт-строка Cloudflare), а не общее "cloudflare" — реальная
-    # вакансия вполне может упоминать Cloudflare как технологию/
-    # работодателя в описании.
     "ray id:",
     "checking your browser before accessing",
     "выполнение проверки безопасности",
@@ -116,7 +109,7 @@ def raise_if_page_blocked(driver, *, ignore_weak_keywords: bool = False) -> None
 def raise_if_blocked_after_wait(
     driver, seconds: float = 45, interval: float = 3
 ) -> None:
-    """raise_if_blocked с ожиданием: Cloudflare-интерстишл (Himalayas)
+    """raise_if_blocked с ожиданием: Cloudflare-интерстишл
     обычно проходит сам за несколько секунд, а раньше площадка сразу
     объявлялась заблокированной и в Telegram уходила ложная тревога,
     хотя следом страница спокойно открывалась. Блокировка засчитывается,
@@ -167,9 +160,8 @@ def mark_blocked(output_folder: Path, source: str) -> None:
 def clear_blocked(output_folder: Path, source: str) -> None:
     """Снимает блокировку раньше кулдауна — вызывается, когда
     пользователь вручную решил капчу в персистентном Chrome-профиле и
-    прислал /resume <площадка> в Telegram (см. check_telegram_commands
-    в main.py). Без реальной блокировки (source не в .blocked_until.json)
-    просто ничего не делает."""
+    снял паузу площадки в настройках. Без реальной блокировки (source не
+    в .blocked_until.json) просто ничего не делает."""
     path = _blocked_until_path(output_folder)
     with state_file_lock(path):
         if not path.exists():

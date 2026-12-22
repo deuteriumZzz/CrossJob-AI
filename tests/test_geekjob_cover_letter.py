@@ -14,6 +14,12 @@ import pytest
 from src.job_sources.geekjob.client import GeekjobClient
 
 
+@pytest.fixture(autouse=True)
+def disable_request_pacing(monkeypatch):
+    monkeypatch.setattr("src.job_sources.geekjob.client.wait_before_request", lambda _: None)
+    monkeypatch.setattr(GeekjobClient, "allow_browser_fallback", True, raising=False)
+
+
 def test_apply_fills_textarea_when_present():
     with patch("src.job_sources.geekjob.client.init_browser") as mock_init, patch(
         "src.job_sources.geekjob.client.raise_if_page_blocked"
@@ -82,8 +88,9 @@ def test_apply_not_counted_until_geekjob_shows_already_applied():
         driver.find_elements.side_effect = lambda by, value: [MagicMock()]
         driver.find_element.return_value.text = "Python · Откликнуться"
 
-        applied = GeekjobClient(profile_dir="profile").apply(
-            "https://geekjob.ru/vacancy/abc", "profile", "Здравствуйте!"
-        )
+        from src.job_sources.http_session import SubmissionUncertain
 
-        assert applied is False
+        with pytest.raises(SubmissionUncertain):
+            GeekjobClient(profile_dir="profile").apply(
+                "https://geekjob.ru/vacancy/abc", "profile", "Здравствуйте!"
+            )

@@ -3,12 +3,12 @@
 
 // Значки площадок в переключателе вакансий.
 const BRAND = {
-  hh: '<img class="bmk" src="brands/hh.png" alt="">',
-  tg: '<img class="bmk" src="brands/telegram.svg" alt="">',
+  hh: window.CJBrandIcon ? CJBrandIcon('hh', 20) : '<img class="bmk" src="brands/hh.png" alt="">',
+  tg: window.CJBrandIcon ? CJBrandIcon('telegram', 20) : '<img class="bmk" src="brands/telegram.svg" alt="">',
 };
 const brandMark = k => `<i class="ric brand">${BRAND[k]}</i>`;
 
-const AI_BRANDS = { claude: 'claude.svg', openai: 'openai-white.svg', gemini: 'gemini.svg', groq: 'groq.svg' };
+const AI_BRANDS = { claude: 'claude.svg', openai: 'openai-white.svg', gemini: 'gemini.svg', deepseek: 'deepseek.svg', groq: 'groq.svg' };
 function aiBrandMark(provider, inSettings = false) {
   const image = provider === 'openai'
     ? '<img class="ai-mark-dark" src="brands/openai-white.svg" alt=""><img class="ai-mark-light" src="brands/openai-black.svg" alt="">'
@@ -22,10 +22,8 @@ const FLAME = `<svg class="flame" viewBox="0 0 32 32" aria-hidden="true"><defs><
 
 function dockHtml() {
   return `<div class="dock">
-    <button type="button" class="dk dsend" data-act="dock-send"><span class="dki">${ic('send', 22)}</span><span class="dkt"><b>Откликнуться</b><small>с письмом под вакансию</small></span></button>
     <button type="button" class="dk dfire" data-act="dock-roast"><span class="dki">${FLAME}</span><span class="dkt"><b>Прожарка</b><small>честный разбор резюме</small></span></button></div>`;
 }
-ACT['dock-send'] = b => { restart(b, "pop"); setTimeout(() => ACT.send(), REDUCE ? 0 : 420); };
 ACT['dock-roast'] = b => {
   if (!REDUCE) {
     const icon = $('.dki', b);
@@ -219,43 +217,88 @@ function settingsTile(name, size = 20) {
 
 /* ---------- настройки по площадкам: сверху переключатель, у каждой свои разделы ---------- */
 const HABR = '<svg class="bmk" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="16" fill="#5B8FB9"/><path d="M10 9v14M22 9v14M10 16h12" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>';
-const PLATS = [['hh', 'hh.ru', () => BRAND.hh], ['tg', 'Telegram', () => BRAND.tg], ['habr', 'Хабр', () => HABR], ['direct', 'Компании', () => settingsTile('company', 14)], ['all', 'Общее', () => settingsTile('gear', 14)]];
-let setPlat = localStorage.getItem('cj-set-plat') || 'hh';
+const LINKEDIN = '<img class="bmk brand-icon" src="linkedin-brand.png" alt="" aria-hidden="true">';
+const SITES = '<svg class="bmk" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="16" fill="#E0A24C"/><circle cx="16" cy="16" r="8" fill="none" stroke="#fff" stroke-width="2.2"/><path d="M8 16h16M16 8c3 3 3 13 0 16-3-3-3-13 0-16Z" fill="none" stroke="#fff" stroke-width="1.8"/></svg>';
+let setPlat = localStorage.getItem('cj-set-plat') || 'all';
 function platTabs() {
-  const wrap = $('#set .wrap'); if (!wrap || $('.plats', wrap)) return;
+  if (document.getElementById('shRoot')) return;
+  const wrap = $('#set .wrap'); if (!wrap || wrap.classList.contains('sh-wrap') || $('.plats', wrap)) return;
+  const tabs = [
+    ['all', 'Общие', settingsTile('gear', 14)],
+    ['hh', 'hh.ru', BRAND.hh], ['tg', 'Telegram', BRAND.tg], ['habr', 'Хабр', HABR],
+    ['linkedin', 'LinkedIn', LINKEDIN], ['avito', 'Авито', '<span class="platform-mark avito-mark">' + ic('avito', 19) + '</span>'],
+    ['getmatch', 'GetMatch', '<img class="bmk brand-icon" src="getmatch-brand.svg" alt="" aria-hidden="true">'],
+    ['geekjob', 'GeekJob', '<span class="platform-mark geekjob-mark">' + ic('geekjob', 19) + '</span>'],
+    ['sites', 'Сайты', SITES], ['direct', 'Компании', settingsTile('company', 14)]
+  ];
+  if (!tabs.some(([key]) => key === setPlat)) setPlat = 'hh';
+  const siteIds = { habr: 'habr_career', linkedin: 'linkedin', avito: 'avito', getmatch: 'getmatch', geekjob: 'geekjob' };
   const parts = $$(':scope > section, :scope > .card', wrap);
   parts.forEach(s => {
     const cap = ($('.cap', s)?.textContent || '').toLowerCase();
     s.dataset.plat = /приложение/.test(cap) ? 'all' : /другие каналы/.test(cap) ? 'gone' : 'hh';
   });
   $$('[data-plat="gone"]', wrap).forEach(e => e.remove());
-  $$(":scope > details", wrap).forEach(e => { e.dataset.plat = "hh"; });
-  $$(":scope > p.hint", wrap).forEach(e => { e.dataset.plat = "all"; });
-  wrap.insertAdjacentHTML('beforeend', `
-    <section data-plat="tg"><h2 class="cap">Вакансии из Telegram</h2><div class="card">
-      ${navRow('tg-channels', 'Каналы', String(TG.channels.length || ''), 'откуда агент берёт вакансии')}
-      ${navRow('tg-settings', 'Отсев и парсер', '', 'ключевые слова, стоп-слова, лимит сообщений')}
-      ${navRow('tg-posts', 'Газета вакансий', '', 'листать новые посты')}</div></section>
-    <section data-plat="habr"><div class="soon">${HABR}<b>Хабр Карьера</b><p class="t2 sm">Код площадки уже есть, подключим следующим шагом: свой вход, запросы и фильтры.</p></div></section>
-    <section data-plat="direct"><h2 class="cap">Напрямую компаниям</h2><div class="card">
-      ${navRow('direct', 'Письма и контакты HR', '', 'черновики, контакты, рассылки, импорт')}</div></section>`);
+  $$(':scope > details', wrap).forEach(e => { e.dataset.plat = 'hh'; });
+  $$(':scope > p.hint', wrap).forEach(e => { e.dataset.plat = 'hh'; });
+  wrap.insertAdjacentHTML('beforeend',
+    '<section data-plat="tg"><h2 class="cap">Вакансии из Telegram</h2><div class="card">' +
+    navRow('tg-channels', 'Каналы', String(TG.channels.length || ''), 'откуда агент берёт вакансии') +
+    navRow('tg-settings', 'Отсев и парсер', '', 'ключевые слова, стоп-слова, лимит сообщений') +
+    navRow('tg-posts', 'Газета вакансий', '', 'листать новые посты') + '</div></section>' +
+    Object.entries(siteIds).map(([key, id]) =>
+      '<section data-plat="' + key + '"><h2 class="cap">Аккаунт</h2><div class="card pad" data-platform-auth="' + id + '"></div></section>' +
+      '<section class="platform-settings-section" data-plat="' + key + '"><div data-platform-settings="' + id + '"></div></section>'
+    ).join('') +
+    '<section data-plat="sites"><div class="soon">' + SITES + '<b>Сайты компаний</b><p class="t2 sm">Настройки сайтов компаний.</p></div></section>' +
+    '<section data-plat="direct"><h2 class="cap">Напрямую компаниям</h2><div class="card">' +
+    navRow('direct', 'Письма и контакты HR', '', 'черновики, контакты, рассылки, импорт') + '</div></section>');
+  mountGeneralSettings(wrap);
   const first = $(':scope > section', wrap);
-  first.insertAdjacentHTML('beforebegin', `<div class="plats" role="tablist" aria-label="Площадка">${PLATS.map(([k, name, mark]) =>
-    `<button type="button" role="tab" data-plat-tab="${k}" aria-selected="${k === setPlat}">${mark()}<span>${name}</span></button>`).join('')}<i class="plens"></i></div>`);
-  $('.plats', wrap).onclick = e => { const b = e.target.closest('[data-plat-tab]'); if (b) { setPlat = b.dataset.platTab; localStorage.setItem('cj-set-plat', setPlat); platShow(true); } };
+  first.insertAdjacentHTML('beforebegin', '<div class="platform-switcher">' +
+    '<button type="button" class="platform-scroll" data-direction="-1" aria-label="Прокрутить площадки влево">' + ic('back', 16) + '</button>' +
+    '<div class="plats" role="tablist" aria-label="Площадка">' +
+    tabs.map(([key, name, mark]) => '<button type="button" role="tab" data-plat-tab="' + key +
+      '" aria-selected="' + (key === setPlat) + '" tabindex="' + (key === setPlat ? '0' : '-1') + '">' + mark + '<span>' + name + '</span></button>').join('') + '<i class="plens"></i></div>' +
+    '<button type="button" class="platform-scroll" data-direction="1" aria-label="Прокрутить площадки вправо">' + ic('right', 16) + '</button></div>');
+  bindPlatformScroller($('.platform-switcher', wrap));
+  $('.plats', wrap).onclick = e => {
+    const b = e.target.closest('[data-plat-tab]'); if (!b) return;
+    setPlat = b.dataset.platTab; localStorage.setItem('cj-set-plat', setPlat); platShow(true);
+  };
   platShow(false);
-  new ResizeObserver(() => platShow(false)).observe($(".plats", wrap));
   settingsIcons();
 }
 function platShow(anim) {
-  const wrap = $('#set .wrap'); if (!wrap) return;
-  $$('[data-plat-tab]', wrap).forEach(b => b.setAttribute('aria-selected', b.dataset.platTab === setPlat));
-  const on = $(`[data-plat-tab="${setPlat}"]`, wrap), lens = $('.plens', wrap);
-  if (on && lens) { lens.style.width = on.offsetWidth + 'px'; lens.style.transform = `translateX(${on.offsetLeft}px)`; }
+  if (document.getElementById('shRoot')) return;
+  const wrap = $('#set .wrap'); if (!wrap || wrap.classList.contains('sh-wrap')) return;
+  $$('.plats [data-plat-tab]', wrap).forEach(b => {
+    const active = b.dataset.platTab === setPlat;
+    b.setAttribute('aria-selected', active); b.tabIndex = active ? 0 : -1;
+  });
+  const on = $('[data-plat-tab="' + setPlat + '"]', wrap), lens = $('.plens', wrap);
+  const previousPlatform = wrap.dataset.activePlatform;
+  wrap.dataset.activePlatform = setPlat;
+  if (on && lens) {
+    lens.style.width = on.offsetWidth + 'px'; lens.style.transform = 'translateX(' + on.offsetLeft + 'px)';
+  }
+  let sectionOrder = 0;
   $$('[data-plat]:not([data-plat-tab])', wrap).forEach(s => {
     s.hidden = s.dataset.plat !== setPlat;
-    if (!s.hidden && anim && !REDUCE && s.tagName === 'SECTION') restart(s, 'platIn');
+    if (!s.hidden && anim && !REDUCE && s.tagName === 'SECTION') {
+      s.style.setProperty('--section-order', Math.min(sectionOrder++, 3));
+      restart(s, 'platIn');
+    }
   });
+  if (setPlat === 'all') loadGeneralSettings(previousPlatform !== 'all');
+  const auth = $('[data-plat="' + setPlat + '"] [data-platform-auth]', wrap);
+  if (auth && !auth.dataset.loaded) { auth.dataset.loaded = '1'; window.renderPlatformAuth?.(auth); }
+  const host = $('[data-plat="' + setPlat + '"] [data-platform-settings]', wrap);
+  if (host && !host.dataset.loaded) {
+    host.dataset.loaded = '1'; host.textContent = 'Загрузка настроек…';
+    ACT['platform-filters'](host, host.dataset.platformSettings).catch(() => { delete host.dataset.loaded; });
+  }
+  if (anim) $('#set')?.scrollTo({ top: 0, behavior: 'auto' });
   if (anim || !$('.set-nav', wrap)) settingsNav();
 }
 addEventListener('resize', () => platShow(false));

@@ -142,34 +142,11 @@ def test_run_once_records_error_and_does_not_raise():
         assert "network down" in state["headhunter"]["last_error"]
 
 
-def test_run_once_notifies_on_failure():
-    with tempfile.TemporaryDirectory() as tmp:
-
-        def boom(p, k):
-            raise RuntimeError("network down")
-
-        scheduler = _make_scheduler(
-            tmp,
-            parameters={"headhunter": {"schedule_enabled": True}},
-            source_map={"headhunter": boom},
-        )
-
-        with patch("src.scheduler.notify_from_secrets") as mock_notify:
-            scheduler.run_once()
-
-        mock_notify.assert_called_once()
-        args, _ = mock_notify.call_args
-        assert args[0] is scheduler.parameters
-        assert "headhunter" in args[1]
-        assert "network down" in args[1]
-
-
 if __name__ == "__main__":
     test_due_sources_skips_disabled_sources()
     test_due_sources_respects_next_run()
     test_run_once_advances_next_run_by_interval_hours()
     test_run_once_records_error_and_does_not_raise()
-    test_run_once_notifies_on_failure()
     print("All tests passed.")
 
 
@@ -177,15 +154,10 @@ def test_reply_checks_on_by_default_but_hh_only_with_platform():
     noop = lambda p, k: None  # noqa: E731
     checks = {
         "check_email_replies": noop,
-        "check_telegram_commands": noop,
         "check_hh_replies": noop,
     }
     with tempfile.TemporaryDirectory() as tmp:
-        off = _make_scheduler(
-            tmp,
-            {"check_telegram_commands": {"schedule_enabled": False}},
-            checks,
-        )
+        off = _make_scheduler(tmp, {}, checks)
         assert off.due_sources() == [
             "check_email_replies"
         ]  # hh не в расписании — браузер не открываем
@@ -305,22 +277,19 @@ def test_continuous_cycle_gives_turn_to_longest_waiting_source():
 
 
 def test_continuous_cycle_runs_platform_before_collectors():
-    """9.10: Hirify (сборщик, вне круга) шёл первым и занимал очередь на
-    часы — ни одна площадка не стартовала. Порядок: check_* → ход
-    площадки → сборщики."""
     with tempfile.TemporaryDirectory() as tmp:
         calls = []
         parameters = {
             "headhunter": {"schedule_enabled": True},
-            "hirify": {"schedule_enabled": True},
+            "company_sites": {"schedule_enabled": True},
             "limits": {"continuous_cycle_enabled": True},
         }
         source_map = {
             name: (lambda p, k, n=name: calls.append(n))
-            for name in ("headhunter", "hirify")
+            for name in ("headhunter", "company_sites")
         }
         scheduler = _make_scheduler(
             tmp, parameters, source_map, now=datetime(2026, 10, 9, 10, 0)
         )
         scheduler.run_once()
-        assert calls == ["headhunter", "hirify"]
+        assert calls == ["headhunter", "company_sites"]

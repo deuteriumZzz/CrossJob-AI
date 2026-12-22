@@ -53,7 +53,7 @@ def _one_page_client(html: str) -> MagicMock:
     дальше — останавливает пагинацию GetMatchSource.search() так же,
     как это делает сам сайт (см. MAX_PAGES/p=10 в source.py)."""
     client = MagicMock()
-    client.search_vacancies_html.side_effect = [html, ""]
+    client.search_vacancies_api.side_effect = [parse_search_results(html), []]
     return client
 
 
@@ -67,13 +67,14 @@ def test_source_search_filters_by_position_keyword():
     jobs = source.search({"getmatch": {"positions": ["backend"]}})
 
     assert [j.role for j in jobs] == ["Backend Engineer"]
-    client.search_vacancies_html.assert_called_with(
+    client.search_vacancies_api.assert_called_with(
         page=2,
         specializations=[],
         remote_only=False,
         experience_levels=[],
         locations=[],
         period="",
+        salary="",
     )
 
 
@@ -129,19 +130,20 @@ def test_source_search_with_specializations_skips_keyword_filter():
         "Senior NLP Specialist",
         "Backend Engineer",
     ]
-    client.search_vacancies_html.assert_any_call(
+    client.search_vacancies_api.assert_any_call(
         page=1,
         specializations=["python", "data_science"],
         remote_only=False,
         experience_levels=[],
         locations=[],
         period="",
+        salary="",
     )
 
 
 def test_source_search_passes_remote_only_and_experience_level():
     """remote_only/experience_level из preferences должны долетать до
-    client.search_vacancies_html как есть (см. l=remote/se= в
+    client.search_vacancies_api как есть (см. l=remote/se= в
     src/job_sources/getmatch/client.py), а неизвестный уровень —
     отбрасываться (EXPERIENCE_LEVELS)."""
     client = _one_page_client(SEARCH_HTML)
@@ -156,13 +158,14 @@ def test_source_search_passes_remote_only_and_experience_level():
         }
     )
 
-    client.search_vacancies_html.assert_any_call(
+    client.search_vacancies_api.assert_any_call(
         page=1,
         specializations=[],
         remote_only=True,
         experience_levels=["senior"],
         locations=[],
         period="",
+        salary="",
     )
 
 

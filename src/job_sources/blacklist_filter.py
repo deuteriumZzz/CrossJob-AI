@@ -103,7 +103,7 @@ def passes_blacklists(job: Job, preferences: dict) -> bool:
         return False
 
     # Вакансия привязана к стране/региону («India only», список стран
-    # Himalayas) — отсекаем, если ни одна из них не в remote_allowed_countries
+    # отсекаем, если страна не входит в remote_allowed_countries
     # (по умолчанию пусто = отсекать все такие). country_restriction_filter:
     # false — выключить.
     if preferences.get("country_restriction_filter", True):
@@ -122,9 +122,7 @@ def passes_blacklists(job: Job, preferences: dict) -> bool:
     # Исключения — площадки, где job.location никогда не заполняется:
     # LinkedIn (фильтрует по локации на уровне самого поиска —
     # linkedin.locations/geoId в search.py, см. search_easy_apply_
-    # jobs), himalayas (карточки поиска не подтверждены вживую —
-    # анти-бот интерстишл, см. docstring search_jobs) и telegram
-    # (посты — свободный текст, структурного поля локации в принципе
+    # jobs) и telegram (посты — свободный текст, структурного поля локации в принципе
     # нет). Для любой из них allowlist проверял бы пустую строку против
     # списка городов и отбрасывал вообще ВСЕ вакансии до единой
     # (подтверждено живьём на LinkedIn: "Found 0 matching" при том, что
@@ -136,7 +134,7 @@ def passes_blacklists(job: Job, preferences: dict) -> bool:
     # независимо от списка городов, а не только вакансии в этих
     # городах — пользователь ищет удалёнку + свои города, а не только
     # свои города.
-    if job.source not in ("linkedin", "himalayas", "telegram"):
+    if job.source not in ("linkedin", "telegram"):
         locations = effective_list(preferences, job.source, "locations")
         if (
             locations

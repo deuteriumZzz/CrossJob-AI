@@ -106,37 +106,22 @@ def test_stored_hidden_contact_is_available_even_when_absent_from_post_text(
         tmp_path,
         {
             "link": "https://t.me/jobs_feed/8",
-            "source": "hirify",
+            "source": "manual",
             "channel": "jobs_feed",
             "text": "Python developer, source @jobs_feed",
             "contacts": [
                 {
                     "kind": "telegram",
                     "value": "private_hr",
-                    "source": "Hirify: контакты",
+                    "source": "manual",
                 }
             ],
         },
     )
     saved = w.get_watch_post(tmp_path, post_id)
     assert saved["recipient_options"] == [
-        {"kind": "telegram", "value": "private_hr", "source": "hirify"}
+        {"kind": "telegram", "value": "private_hr", "source": "manual"}
     ]
-
-
-def test_hirify_channel_line_is_not_inferred_as_recipient(tmp_path):
-    post_id = w.save_watch_post(
-        tmp_path,
-        {
-            "link": "https://hirify.me/jobs/python-42",
-            "source": "hirify",
-            "text": "Python developer\nКанал: @jobs_it\n",
-            "contacts": [],
-        },
-    )
-    saved = w.get_watch_post(tmp_path, post_id)
-    assert saved["contacts"] == []
-    assert saved["recipient_options"] == []
 
 
 def test_llm_check_post_is_unavailable_without_key():
@@ -649,314 +634,6 @@ def test_watch_settings_api_updates_active_llm_filter(
     assert updates == [True]
 
 
-def test_telegram_resumes_folder_and_keyboard():
-    with tempfile.TemporaryDirectory() as tmp:
-        data = Path(tmp)
-        (data / "resume.pdf").write_bytes(b"%PDF")
-        assert [p.name for p in w.telegram_resumes(data)] == ["resume.pdf"]
-        (data / "telegram").mkdir()
-        (data / "telegram" / "backend_ru.pdf").write_bytes(b"%PDF")
-        (data / "telegram" / "backend_en.pdf").write_bytes(b"%PDF")
-        resumes = w.telegram_resumes(data)
-        assert [p.name for p in resumes] == [
-            "backend_en.pdf",
-            "backend_ru.pdf",
-        ]
-
-        kb = w.vacancy_keyboard(
-            "abc",
-            [
-                {"kind": "telegram", "value": "anna_hr"},
-                {"kind": "email", "value": "hr@acme.io"},
-            ],
-            resumes,
-        )
-        rows = kb["inline_keyboard"]
-        assert [b["callback_data"] for b in rows[0]] == [
-            "q:abc:0:-1",
-            "q:abc:0:0",
-            "q:abc:0:1",
-        ]
-        assert rows[1][0]["callback_data"] == "l:abc:0"
-        assert rows[2][0]["callback_data"] == "l:abc:1"
-        assert all(len(b["callback_data"].encode()) <= 64 for r in rows for b in r)
-
-
-def _button_env(tmp, monkeypatch):
-    import main
-
-    data, out = Path(tmp) / "data", Path(tmp) / "out"
-    data.mkdir()
-    out.mkdir()
-    (data / "telegram").mkdir()
-    (data / "telegram" / "cv_ru.pdf").write_bytes(b"%PDF")
-    (data / main.PLAIN_TEXT_RESUME_YAML).write_text(
-        "personal_information:\n  name: Ann\n  surname: K\n", encoding="utf-8"
-    )
-    secrets = data / "secrets.yaml"
-    secrets.write_text("telegram:\n  api_id: 1\n  api_hash: h\n", encoding="utf-8")
-    params = {
-        "dataFolder": data,
-        "outputFileDirectory": out,
-        "secretsFile": secrets,
-        "telegram": {
-            "intro_message_template": "Здравствуйте! Вакансия «{role}» {link}"
-        },
-    }
-    post_id = w.save_watch_post(
-        out,
-        {
-            "channel": "geekjobs",
-            "link": "https://t.me/geekjobs/5",
-            "title": "Python Dev",
-            "text": "Acme ищет Python Dev. @anna_hr",
-            "contacts": [{"kind": "telegram", "value": "anna_hr"}],
-        },
-    )
-    calls = {"bot": [], "sent": [], "files": []}
-
-    class _Client:
-        def __init__(self, *a):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *e):
-            return False
-
-        def send_message(self, contact, text):
-            calls["sent"].append((contact, text))
-
-        def send_file(self, contact, path, caption=""):
-            calls["files"].append((contact, Path(path).name))
-
-    monkeypatch.setattr(main, "TelegramSourceClient", _Client)
-    monkeypatch.setattr(
-        main,
-        "bot_request",
-        lambda token, method, payload: calls["bot"].append((method, payload)) or {},
-    )
-    cb = lambda data_: {  # noqa: E731
-        "id": "cq1",
-        "data": data_,
-        "message": {"chat": {"id": 42}, "message_id": 7},
-    }
-    return main, params, post_id, calls, cb
-
-
-def test_quick_hello_with_resume(monkeypatch):
-    with tempfile.TemporaryDirectory() as tmp:
-        main, params, post_id, calls, cb = _button_env(tmp, monkeypatch)
-        main._handle_vacancy_button(params, "key", "T", cb(f"q:{post_id}:0:0"))
-        assert calls["sent"] == [
-            (
-                "anna_hr",
-                "Здравствуйте! Вакансия «Python Dev» https://t.me/geekjobs/5",
-            )
-        ]
-        assert calls["files"] == [("anna_hr", "cv_ru.pdf")]
-        edited = [p for m, p in calls["bot"] if m == "editMessageReplyMarkup"][0]
-        assert (
-            "✅ Отправлено @anna_hr + резюме"
-            in edited["reply_markup"]["inline_keyboard"][0][0]["text"]
-        )
-        conv = TelegramConversations(
-            params["outputFileDirectory"] / "telegram_conversations.json"
-        )
-        assert (
-            conv.get("anna_hr")["messages"][0]["job_link"] == "https://t.me/geekjobs/5"
-        )
-        [card] = ContactBook(params["outputFileDirectory"]).all().values()
-        assert card["contacts"][0]["value"] == "anna_hr"
-        assert card["contacts"][0]["source"] == "отклик на пост в @geekjobs"
-
-
-def test_quick_hello_uses_configured_resume_for_post_language(monkeypatch):
-    with tempfile.TemporaryDirectory() as tmp:
-        main, params, _, calls, cb = _button_env(tmp, monkeypatch)
-        data = params["dataFolder"]
-        (data / "telegram" / "selected_en.pdf").write_bytes(b"%PDF")
-        params["resume_routing"] = {
-            "telegram_ru": "telegram/cv_ru.pdf",
-            "telegram_en": "telegram/selected_en.pdf",
-        }
-        post_id = w.save_watch_post(
-            params["outputFileDirectory"],
-            {
-                "channel": "jobs",
-                "link": "https://t.me/jobs/10",
-                "title": "Backend Engineer",
-                "text": "Acme is hiring a Backend Engineer. Contact @anna_hr",
-                "contacts": [{"kind": "telegram", "value": "anna_hr"}],
-            },
-        )
-
-        main._handle_vacancy_button(params, "key", "T", cb(f"q:{post_id}:0:0"))
-
-        assert calls["files"] == [("anna_hr", "selected_en.pdf")]
-
-
-def test_stale_resume_button_fails_without_sending(monkeypatch):
-    with tempfile.TemporaryDirectory() as tmp:
-        main, params, post_id, calls, cb = _button_env(tmp, monkeypatch)
-        (params["dataFolder"] / "telegram" / "cv_ru.pdf").unlink()
-
-        main._handle_vacancy_button(params, "key", "T", cb(f"q:{post_id}:0:0"))
-
-        assert calls["sent"] == [] and calls["files"] == []
-        edited = [
-            payload
-            for method, payload in calls["bot"]
-            if method == "editMessageReplyMarkup"
-        ][0]
-        assert "недоступно" in edited["reply_markup"]["inline_keyboard"][0][0]["text"]
-
-
-def test_llm_letter_saved_to_telegram_folder_then_sent(monkeypatch):
-    with tempfile.TemporaryDirectory() as tmp:
-        main, params, post_id, calls, cb = _button_env(tmp, monkeypatch)
-        monkeypatch.setattr(
-            main,
-            "generate_first_message",
-            lambda *a: {
-                "subject": "s",
-                "text": "Под вашу вакансию: 3 примера.",
-            },
-        )
-        main._handle_vacancy_button(params, "key", "T", cb(f"l:{post_id}:0"))
-        letters = list((params["dataFolder"] / "telegram" / "letters").glob("*.txt"))
-        assert len(letters) == 1 and "3 примера" in letters[0].read_text(
-            encoding="utf-8"
-        )
-        draft_msg = [p for m, p in calls["bot"] if m == "sendMessage"][0]
-        buttons = [
-            b["callback_data"]
-            for row in draft_msg["reply_markup"]["inline_keyboard"]
-            for b in row
-        ]
-        send_with_cv = next(
-            b for b in buttons if b.startswith("d:") and not b.endswith(":-1")
-        )
-        main._handle_vacancy_button(params, "key", "T", cb(send_with_cv))
-        assert calls["sent"][-1] == (
-            "anna_hr",
-            "Под вашу вакансию: 3 примера.",
-        )
-        assert calls["files"] == [("anna_hr", "cv_ru.pdf")]
-        [card] = ContactBook(params["outputFileDirectory"]).all().values()
-        assert card["contacts"][0]["source"] == "отклик на пост в @geekjobs"
-        skip = next(b for b in buttons if b.startswith("x:"))
-        main._handle_vacancy_button(
-            params, "key", "T", cb(skip)
-        )  # уже отправлен — просто закрыть
-
-
-def test_bot_delivery_sends_buttons(monkeypatch):
-    with tempfile.TemporaryDirectory() as tmp:
-        sent = []
-        monkeypatch.setattr(
-            w,
-            "bot_request",
-            lambda token, method, payload: sent.append(payload) or {},
-        )
-        watcher = w.TelegramWatcher(
-            1,
-            "h",
-            Path(tmp) / "s",
-            [],
-            ["python"],
-            [],
-            "me",
-            {"outputFileDirectory": Path(tmp), "dataFolder": Path(tmp)},
-        )
-        watcher.bot = ("T", "42")
-        watcher.client = _FakeClient()
-        asyncio.run(
-            watcher._on_channel_post(_event("Python Dev в Acme, пишите @anna_hr"))
-        )
-        [payload] = sent
-        assert payload["chat_id"] == "42" and "🎯 python · @geekjobs" in payload["text"]
-        assert payload["reply_markup"]["inline_keyboard"][0][0]["text"] == "👋 @anna_hr"
-        assert watcher.client.forwarded == []  # с ботом — без пересылки в «Избранное»
-
-
-def test_bot_delivery_routes_into_topic_when_available(monkeypatch):
-    """Найденные вакансии от Telegram-парсера — самый шумный источник
-    уведомлений (до 50 каналов) — должны уходить в свою тему
-    "Telegram-каналы", если чат назначения это поддерживает."""
-    with tempfile.TemporaryDirectory() as tmp:
-        sent = []
-        monkeypatch.setattr(
-            w,
-            "bot_request",
-            lambda token, method, payload: sent.append(payload) or {},
-        )
-        monkeypatch.setattr(w, "get_or_create_topic", lambda parameters, category: 99)
-        watcher = w.TelegramWatcher(
-            1,
-            "h",
-            Path(tmp) / "s",
-            [],
-            ["python"],
-            [],
-            "me",
-            {"outputFileDirectory": Path(tmp), "dataFolder": Path(tmp)},
-        )
-        watcher.bot = ("T", "42")
-        watcher.client = _FakeClient()
-        asyncio.run(
-            watcher._on_channel_post(_event("Python Dev в Acme, пишите @anna_hr"))
-        )
-        [payload] = sent
-        assert payload["message_thread_id"] == 99
-
-
-def test_email_letter_sent_via_gmail_with_chosen_resume(monkeypatch):
-    with tempfile.TemporaryDirectory() as tmp:
-        main, params, _, calls, cb = _button_env(tmp, monkeypatch)
-        email_resume = params["dataFolder"] / "telegram" / "gmail_ru.pdf"
-        email_resume.write_bytes(b"%PDF")
-        params["resume_routing"] = {
-            "telegram_ru": "telegram/cv_ru.pdf",
-            "email_ru": "telegram/gmail_ru.pdf",
-        }
-        params["secretsFile"].write_text(
-            "telegram:\n  api_id: 1\n  api_hash: h\nemail:\n  address: "
-            "me@gmail.com\n  app_password: p\n",
-            encoding="utf-8",
-        )
-        post_id = w.save_watch_post(
-            params["outputFileDirectory"],
-            {
-                "channel": "jobs",
-                "link": "https://t.me/jobs/9",
-                "title": "Python Dev",
-                "text": "Пишите jobs@acme.io",
-                "contacts": [{"kind": "email", "value": "jobs@acme.io"}],
-            },
-        )
-        monkeypatch.setattr(
-            main,
-            "generate_first_message",
-            lambda *a: {"subject": "Python Dev — отклик", "text": "Письмо"},
-        )
-        mails = []
-        monkeypatch.setattr(
-            main, "send_email", lambda creds, m: mails.append(m) or "<id>"
-        )
-        main._handle_vacancy_button(params, "key", "T", cb(f"l:{post_id}:0"))
-        draft_msg = [p for m, p in calls["bot"] if m == "sendMessage"][-1]
-        buttons = [
-            b["callback_data"] for b in draft_msg["reply_markup"]["inline_keyboard"][0]
-        ]
-        assert all(not b.endswith(":-1") for b in buttons)  # у письма резюме всегда
-        main._handle_vacancy_button(params, "key", "T", cb(buttons[0]))
-        [mail] = mails
-        assert mail["To"] == "jobs@acme.io"
-        assert mail.get_payload()[1].get_filename() == "gmail_ru.pdf"
-
-
 def test_new_channels_picked_up_without_restart(tmp_path, monkeypatch):
     (tmp_path / "work_preferences.yaml").write_text(
         "telegram:\n  channels:\n    - 'old'\n    - "
@@ -1063,72 +740,6 @@ def test_watch_settings_keeps_llm_filter_when_preference_is_missing(
     assert watcher.parameters["telegram"]["llm_vacancy_filter"] is True
 
 
-def test_email_from_post_marks_base_and_do_not_write(monkeypatch):
-    """Письмо HR из поста парсера: в Базе «написали» (рассылка второй раз не
-    напишет), ответ ловится; «Не писать компании» — статус «не писать»."""
-    from src.job_sources.contact_book import ContactBook
-    from src.webui.api import _contact_status
-
-    with tempfile.TemporaryDirectory() as tmp:
-        main, params, _, calls, cb = _button_env(tmp, monkeypatch)
-        out = params["outputFileDirectory"]
-        params["secretsFile"].write_text(
-            "email:\n  address: me@gmail.com\n  app_password: p\n",
-            encoding="utf-8",
-        )
-        (params["dataFolder"] / main.RESUME_PDF).write_bytes(b"%PDF")
-        contact = {"kind": "email", "value": "HR@acme.io"}
-        ContactBook(out).add("Acme", [{**contact, "source": "пост в @geekjobs"}])
-        post_id = w.save_watch_post(
-            out,
-            {
-                "channel": "geekjobs",
-                "link": "https://t.me/geekjobs/6",
-                "title": "Python Dev",
-                "text": "Acme: HR@acme.io",
-                "contacts": [contact],
-            },
-        )
-        monkeypatch.setattr(
-            main,
-            "generate_first_message",
-            lambda *a: {"subject": "Python Dev", "text": "Hi"},
-        )
-        monkeypatch.setattr(main, "build_message", lambda *a, **k: "msg")
-        monkeypatch.setattr(main, "send_email", lambda creds, msg: "<id1>")
-        main._handle_vacancy_button(params, "key", "T", cb(f"l:{post_id}:0"))
-        draft_msg = [p for m, p in calls["bot"] if m == "sendMessage"][-1]
-        buttons = [
-            b["callback_data"]
-            for row in draft_msg["reply_markup"]["inline_keyboard"]
-            for b in row
-        ]
-        assert any(b.startswith("nd:") for b in buttons)
-        main._handle_vacancy_button(
-            params,
-            "key",
-            "T",
-            cb(next(b for b in buttons if b.startswith("d:"))),
-        )
-
-        def status() -> str:
-            return _contact_status(
-                ContactBook(out).get("acme")["contacts"][0], {}, {}, set()
-            )
-
-        assert status() == "written"
-        monkeypatch.setattr(main, "bounced_addresses", lambda creds, addrs: set())
-        monkeypatch.setattr(
-            main, "senders_replied", lambda creds, addrs: {"hr@acme.io"}
-        )
-        monkeypatch.setattr(main, "notify", lambda *a, **k: None)
-        main._check_contact_book_mail(params, {})
-        assert status() == "replied"
-
-        main._handle_vacancy_button(params, "key", "T", cb(f"n:{post_id}"))
-        assert ContactBook(out).get("acme")["do_not_contact"] is True
-
-
 def test_llm_check_post_picks_apply_email_by_rule(monkeypatch):
     """ИИ отвечает только «вакансия?»; адрес — правилом из поста: подпись
     канала «Размещение вакансий: ads@…» не адрес для отклика, даже если
@@ -1168,20 +779,18 @@ def _llm_watcher(tmp, telegram):
             "telegram": {"llm_vacancy_filter": True, **telegram},
         },
     )
-    watcher.bot = ("T", "42")
     watcher.client = _FakeClient()
     return watcher
 
 
 def test_verified_post_saves_only_apply_email_to_base(monkeypatch):
     """Проверенная вакансия: email для отклика — сразу в Базу (как адреса
-    с сайтов компаний), @username — только после отправки из бота."""
+    с сайтов компаний), @username — только после отправки из приложения."""
     monkeypatch.setattr(
         w,
         "_llm_check_post",
         lambda *args: (True, True, True, "hr@acme.io"),
     )
-    monkeypatch.setattr(w, "bot_request", lambda *a: {})
     with tempfile.TemporaryDirectory() as tmp:
         watcher = _llm_watcher(tmp, {})
         asyncio.run(
@@ -1195,14 +804,10 @@ def test_verified_post_saves_only_apply_email_to_base(monkeypatch):
     ]
 
 
-def test_unverified_post_reaches_bot_without_auto_send_or_base(monkeypatch):
-    """ИИ недоступен: пост не теряется (в бот с пометкой), но ничего
-    автоматического — ни автоотправки, ни Базы, ни вердикта каналу."""
+def test_unverified_post_is_forwarded_without_auto_send_or_base(monkeypatch):
+    """ИИ недоступен: пост не теряется (пересылается с пометкой), но
+    ничего автоматического — ни автоотправки, ни Базы, ни вердикта каналу."""
     monkeypatch.setattr(w, "_llm_check_post", lambda *a: None)
-    sent = []
-    monkeypatch.setattr(
-        w, "bot_request", lambda token, method, payload: sent.append(payload)
-    )
     with tempfile.TemporaryDirectory() as tmp:
         watcher = _llm_watcher(tmp, {"auto_message": True})
         asyncio.run(
@@ -1212,8 +817,8 @@ def test_unverified_post_reaches_bot_without_auto_send_or_base(monkeypatch):
         )
         assert w.pending_telegram_sends_count(Path(tmp)) == 0
         assert ContactBook(Path(tmp)).all() == {}
-    [payload] = sent
-    assert "⚠️ не проверено ИИ" in payload["text"]
+        assert watcher.client.forwarded == [("me", 5)]
+        assert "⚠️ не проверено ИИ" in watcher.client.sent[0][1]
 
 
 def test_automatic_send_is_visible_as_queued_then_sent(monkeypatch, tmp_path):
@@ -1269,7 +874,6 @@ def test_automatic_send_does_not_guess_between_two_unnamed_contacts(
     monkeypatch, tmp_path
 ):
     monkeypatch.setattr(w, "_llm_check_post", lambda *args: (True, ""))
-    monkeypatch.setattr(w, "bot_request", lambda *args: {})
     watcher = _llm_watcher(str(tmp_path), {"auto_message": True})
     asyncio.run(
         watcher._on_channel_post(_event("Python developer, @first_hr, @second_hr"))
@@ -1426,20 +1030,6 @@ def test_buttons_mark_contacts_already_written_or_queued():
         notes = w.contact_notes(out, contacts)
     written = f"писали {datetime.now().astimezone():%d.%m}"
     assert notes == {"anna_hr": written, "hr@acme.io": "в очереди рассылки"}
-    rows = w.vacancy_keyboard("abc", contacts, [], notes)["inline_keyboard"]
-    assert rows[0][0]["text"] == f"👋 @Anna_HR · {written}"
-    assert rows[2][0]["text"].endswith("(LLM) · в очереди рассылки")
-
-
-def test_do_not_write_creates_card_for_post_contact(monkeypatch):
-    """Контакт поста ещё не в Базе (ему не писали) — «Не писать компании»
-    всё равно срабатывает: заводит карточку сразу со статусом."""
-    with tempfile.TemporaryDirectory() as tmp:
-        main, params, post_id, calls, cb = _button_env(tmp, monkeypatch)
-        main._handle_vacancy_button(params, "key", "T", cb(f"n:{post_id}"))
-        [card] = ContactBook(params["outputFileDirectory"]).all().values()
-    assert card["do_not_contact"] is True
-    assert card["contacts"][0]["source"] == "пост в @geekjobs"
 
 
 def test_pending_telegram_sends_queue_and_flush():

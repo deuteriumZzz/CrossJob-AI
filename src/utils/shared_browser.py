@@ -63,8 +63,7 @@ _extra_windows: list = []
 
 
 def hide_extra_window(driver):
-    """Отдельные браузеры (undetected-chromedriver: LinkedIn, Himalayas,
-    Avito) тоже сворачиваем сразу после запуска и запоминаем — для ручного
+    """Отдельные браузеры (undetected-chromedriver: LinkedIn, Avito) тоже сворачиваем сразу после запуска и запоминаем — для ручного
     входа reveal_shared_browser() разворачивает и их. Возвращает driver."""
     _hide(driver)
     _extra_windows.append(driver)

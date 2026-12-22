@@ -354,41 +354,6 @@ def test_ambiguous_post_requires_explicit_safe_recipient(
     assert later.status_code == 400
 
 
-def test_post_list_backfills_hirify_history_without_sending(
-    client,  # noqa: F811
-):
-    ctx = api.get_ctx()
-    link = "https://hirify.me/jobs/7-python-dev"
-    ContactBook(ctx.output_folder).add(
-        "Ромашка",
-        [
-            {
-                "kind": "telegram",
-                "value": "nextbit_hr",
-                "source": "Hirify: контакты",
-                "source_url": link,
-            }
-        ],
-        vacancy={
-            "source": "hirify",
-            "link": link,
-            "title": "Python Developer",
-            "text": "Отклик через найденные контакты",
-        },
-    )
-
-    response = client.get("/api/telegram/posts?scope=all")
-    assert response.status_code == 200, response.text
-    posts = response.json()["posts"]
-    assert len(posts) == 1
-    assert posts[0]["source"] == "hirify"
-    assert posts[0]["recipient_options"] == [
-        {"kind": "telegram", "value": "nextbit_hr", "source": "hirify"}
-    ]
-    assert client.get("/api/telegram/posts?scope=all").json()["total"] == 1
-    assert not list(ctx.output_folder.glob("*pending*"))
-
-
 def test_removed_contact_cannot_be_selected_when_other_recipient_remains(
     client,  # noqa: F811
 ):

@@ -20,7 +20,7 @@ def _params(tmp_path: Path, source: str = "headhunter", auto_apply=True):
 def test_zero_found_streak_alerts_once_at_threshold():
     with tempfile.TemporaryDirectory() as tmp:
         parameters = _params(Path(tmp))
-        with patch("main.notify") as mock_notify:
+        with patch("main.logger.warning") as mock_notify:
             for _ in range(main.FUNNEL_ZERO_FOUND_THRESHOLD - 1):
                 main._update_funnel_health(
                     parameters, "headhunter", found=0, applied=0, dry_run=0
@@ -40,7 +40,7 @@ def test_zero_found_streak_alerts_once_at_threshold():
 def test_zero_found_streak_resets_on_recovery():
     with tempfile.TemporaryDirectory() as tmp:
         parameters = _params(Path(tmp))
-        with patch("main.notify") as mock_notify:
+        with patch("main.logger.warning") as mock_notify:
             for _ in range(main.FUNNEL_ZERO_FOUND_THRESHOLD):
                 main._update_funnel_health(
                     parameters, "headhunter", found=0, applied=0, dry_run=0
@@ -60,19 +60,19 @@ def test_zero_found_streak_resets_on_recovery():
 def test_stuck_streak_alerts_when_dry_run_but_never_applied():
     with tempfile.TemporaryDirectory() as tmp:
         parameters = _params(Path(tmp))
-        with patch("main.notify") as mock_notify:
+        with patch("main.logger.warning") as mock_notify:
             for _ in range(main.FUNNEL_STUCK_THRESHOLD):
                 main._update_funnel_health(
                     parameters, "headhunter", found=10, applied=0, dry_run=3
                 )
             mock_notify.assert_called_once()
-            assert "прогонов подряд" in mock_notify.call_args[0][1]
+            assert "прогонов подряд" in mock_notify.call_args[0][0]
 
 
 def test_no_stuck_alert_when_auto_apply_disabled():
     with tempfile.TemporaryDirectory() as tmp:
         parameters = _params(Path(tmp), auto_apply=False)
-        with patch("main.notify") as mock_notify:
+        with patch("main.logger.warning") as mock_notify:
             for _ in range(main.FUNNEL_STUCK_THRESHOLD + 2):
                 main._update_funnel_health(
                     parameters, "headhunter", found=10, applied=0, dry_run=3
@@ -85,7 +85,7 @@ def test_no_stuck_alert_when_low_fit_explains_zero_applied():
     поломка, это нормальный фильтр по score, алерта быть не должно."""
     with tempfile.TemporaryDirectory() as tmp:
         parameters = _params(Path(tmp))
-        with patch("main.notify") as mock_notify:
+        with patch("main.logger.warning") as mock_notify:
             for _ in range(main.FUNNEL_STUCK_THRESHOLD + 2):
                 main._update_funnel_health(
                     parameters, "headhunter", found=10, applied=0, dry_run=0

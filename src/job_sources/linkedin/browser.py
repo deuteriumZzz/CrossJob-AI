@@ -9,7 +9,6 @@ from src.utils.chrome_utils import (
     clear_profile_cache,
     launch_chrome_with_retry,
 )
-from src.utils.shared_browser import hide_extra_window
 
 
 def _installed_chrome_major_version() -> Optional[int]:
@@ -29,7 +28,7 @@ def _installed_chrome_major_version() -> Optional[int]:
         return None
 
 
-def init_linkedin_browser(profile_dir: Path) -> uc.Chrome:
+def init_linkedin_browser(profile_dir: Path, *, headless: bool = True) -> uc.Chrome:
     """undetected-chromedriver вместо обычного Selenium из
     chrome_utils.init_browser() — LinkedIn активно палит автоматизацию по
     отпечатку браузера, в отличие от остальных площадок проекта.
@@ -51,7 +50,10 @@ def init_linkedin_browser(profile_dir: Path) -> uc.Chrome:
     def _build() -> uc.Chrome:
         options = uc.ChromeOptions()
         options.add_argument(f"--user-data-dir={profile_dir}")
-        options.add_argument("--start-maximized")
+        if headless:
+            options.add_argument("--window-size=1440,1000")
+        else:
+            options.add_argument("--start-maximized")
         # ponytail: без этих флагов Chrome падает сразу на старте
         # (EXC_BREAKPOINT/SIGTRAP в CrBrowserMain) в связке macOS +
         # постоянный профиль + undetected-chromedriver — известный баг
@@ -81,7 +83,7 @@ def init_linkedin_browser(profile_dir: Path) -> uc.Chrome:
         # ever balloons again, as a backstop regardless of root cause.
         options.add_argument("--no-first-run")
         options.add_argument("--no-default-browser-check")
-        # Окно свёрнуто (hide_extra_window) — без этих флагов Chrome
+        # Фоновый Chrome без этих флагов может
         # душит фоновую вкладку, и через несколько минут хода страница
         # выдачи виснет «Timed out receiving message from renderer»
         # (каждый ход 6.11). У остальных площадок они есть в
@@ -96,7 +98,11 @@ def init_linkedin_browser(profile_dir: Path) -> uc.Chrome:
         # поэтому на русском UI кнопок "нет" и вакансия уходит в скип
         # (no_button/stuck/exceeded_steps — по-разному от запуска к запуску).
         options.add_argument("--lang=en-US")
-        options.add_experimental_option("prefs", {"intl.accept_languages": "en-US,en"})
+        options.add_experimental_option("prefs", {
+            "intl.accept_languages": "en-US,en",
+            "credentials_enable_service": False,
+            "profile.password_manager_enabled": False,
+        })
         # ponytail: 2026-11-04 каждый ход LinkedIn висел 17+10 мин и падал с
         # "Timed out receiving message from renderer: 300" — у uc.Chrome
         # таймаут загрузки по умолчанию 300 с, а LinkedIn никогда не
@@ -105,8 +111,8 @@ def init_linkedin_browser(profile_dir: Path) -> uc.Chrome:
         # DOMContentLoaded (eager) и короткого таймаута; повтор при
         # таймауте уже делает chrome_utils._with_resilient_get.
         options.page_load_strategy = "eager"
-        driver = uc.Chrome(options=options, version_main=version_main)
+        driver = uc.Chrome(options=options, version_main=version_main, headless=headless)
         driver.set_page_load_timeout(60)
         return driver
 
-    return hide_extra_window(launch_chrome_with_retry(_build, profile_dir))
+    return launch_chrome_with_retry(_build, profile_dir, force_cleanup=False)

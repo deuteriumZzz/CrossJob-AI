@@ -59,17 +59,7 @@ _STALE_CACHE_SUBDIRS = (
     "Default/Service Worker",
 )
 
-# ponytail: найдено вживую — .chrome_profile_himalayas распух до 746MB,
-# из них 505MB — Default/Extensions (сами компоненты Chrome вроде
-# Widevine/SafeBrowsing, не наши расширения — --disable-extensions их
-# не останавливает, это отдельный от обычных расширений механизм) и
-# ещё ~120MB component_crx_cache/optimization_guide_model_store/
-# WasmTtsEngine/OnDeviceHeadSuggestModel — Chrome сам фоном докачивает
-# это на каждый постоянный профиль и никогда не чистит. Раздутый
-# постоянный профиль — задокументированная здесь же причина крашей
-# (см. _reset_bloated_preferences ниже, тот же класс проблемы). Ничего
-# из этого не сессия входа (та в Cookies/IndexedDB/Local Storage —
-# не трогается), поэтому безопасно удалять целиком.
+# Кеши компонентов Chrome можно удалять без удаления сессии входа.
 _STALE_ROOT_SUBDIRS = (
     "component_crx_cache",
     "optimization_guide_model_store",
@@ -310,6 +300,8 @@ def launch_chrome_with_retry(
     build_driver: Callable[[], webdriver.Chrome],
     profile_dir: Optional[Path],
     attempts: int = 2,
+    *,
+    force_cleanup: bool = True,
 ) -> webdriver.Chrome:
     """Общий retry для запуска Chrome — используется и обычным Selenium
     (init_browser), и undetected-chromedriver (linkedin/browser.py).
@@ -320,7 +312,7 @@ def launch_chrome_with_retry(
     last_exc: Optional[Exception] = None
     for attempt in range(1, attempts + 1):
         if profile_dir is not None:
-            clear_stale_chrome_lock(profile_dir, force=attempt > 1)
+            clear_stale_chrome_lock(profile_dir, force=force_cleanup and attempt > 1)
         if attempt > 1:
             _clear_stale_webdriver_manager_cache()
         try:
@@ -372,6 +364,12 @@ def init_browser(profile_dir: Optional[Path] = None):
     from src.utils.shared_browser import open_tab
 
     return open_tab(profile_dir, _launch_browser)
+
+
+def open_visible_browser(profile_dir: Path):
+    """Отдельное видимое окно Chrome с постоянным профилем — для ручного
+    входа в аккаунт (в отличие от свёрнутого общего браузера площадок)."""
+    return _launch_browser(profile_dir)
 
 
 def _launch_browser(profile_dir: Optional[Path]) -> webdriver.Chrome:

@@ -18,9 +18,12 @@ def test_ensure_logged_in_retries_once_then_succeeds():
     with patch(
         "src.job_sources.habr_career.auth.init_browser",
         return_value=driver,
-    ), patch("src.job_sources.habr_career.auth.time.sleep"):
+    ), patch("src.job_sources.habr_career.auth.time.sleep"), patch(
+        "src.job_sources.http_session.save_browser_session"
+    ) as save_session:
         HabrCareerSession(profile_dir=None).ensure_logged_in({})
     assert driver.get.call_count == 2
+    save_session.assert_called_once_with(driver, None, ("career.habr.com", "habr.com"))
     driver.quit.assert_called_once()
 
 

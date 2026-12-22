@@ -13,7 +13,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from src.hh_engine import journal as notes
 from src.hh_engine.session import query_worker
@@ -63,7 +63,17 @@ def _slot(data: dict[str, Any], now: datetime) -> Optional[int]:
     return passed[-1]
 
 
-def due(data: dict[str, Any], now: datetime) -> Optional[tuple[str, int]]:
+def _continuous_slot(now: datetime, gap_minutes: int) -> int:
+    gap = max(1, int(gap_minutes or 3))
+    return min((now.hour * 60 + now.minute) // gap, max(0, (24 * 60) // gap - 1))
+
+
+def due(
+    data: dict[str, Any],
+    now: datetime,
+    continuous: bool = False,
+    gap_minutes: int = 3,
+) -> Optional[tuple[str, int]]:
     """Что пора делать: (задача, число откликов) или None."""
     for name, period in _EVERY.items():
         last = data.get(f"last_{name}")
@@ -71,6 +81,20 @@ def due(data: dict[str, Any], now: datetime) -> Optional[tuple[str, int]]:
             not last or now - datetime.fromisoformat(last) >= period
         ):
             return name, 0
+    if continuous:
+        # 24/7-цикл: дни и часы не важны, но дневной лимит per_day
+        # раскладываем на весь день шагом gap_minutes — ночью тоже идут
+        # отклики, просто реже, если лимит небольшой.
+        if not data.get("apply"):
+            return None
+        gap = max(1, int(gap_minutes or 3))
+        slot = _continuous_slot(now, gap)
+        if data.get("last_slot") == f"{now:%Y-%m-%d}/{slot}":
+            return None
+        per_day = int(data.get("per_day") or 0)
+        turns = max(1, (24 * 60) // gap)
+        limit = batch(per_day, slot, turns)
+        return ("apply", limit) if limit else None
     slot = _slot(data, now)
     if not data.get("apply") or slot is None:
         return None
@@ -103,9 +127,16 @@ def watch(config_dir: Path, data: dict[str, Any], now: datetime, send) -> None:
         send(text)
 
 
-def tick(config_dir: Path, session: Any, now: datetime) -> Optional[str]:
+def tick(
+    config_dir: Path,
+    session: Any,
+    now: datetime,
+    extra: Optional[dict] = None,
+    continuous: Optional[Callable[[], tuple[bool, int]]] = None,
+) -> Optional[str]:
     data = load(config_dir)
-    task = due(data, now)
+    continuous_on, gap_minutes = continuous() if continuous else (False, 3)
+    task = due(data, now, bool(continuous_on), int(gap_minutes or 3))
     if not task or not (config_dir / "resumes.json").exists():
         return None
     # не перебиваем то, что пользователь запустил сам
@@ -113,12 +144,19 @@ def tick(config_dir: Path, session: Any, now: datetime) -> Optional[str]:
         return None
     name, limit = task
     if name == "apply":
-        slot = _slot(data, now)
+        slot = (
+            _continuous_slot(now, int(gap_minutes or 3))
+            if continuous_on
+            else _slot(data, now)
+        )
         data["last_slot"] = f"{now:%Y-%m-%d}/{slot}"
         save(config_dir, data)  # до запуска: дважды не отправим
+        # extra — значения из общего конфига, которых ещё нет в сохранённых
+        # параметрах (стиль письма до первого сохранения в интерфейсе).
+        # Сохранённые параметры главнее: они и есть выбор пользователя.
         session.search(
             config_dir,
-            {**data.get("params", {}), "send": True, "limit": limit},
+            {**(extra or {}), **data.get("params", {}), "send": True, "limit": limit},
         )
     else:
         data[f"last_{name}"] = now.isoformat()
@@ -147,14 +185,27 @@ def replies(config_dir: Path, replier: Any, now: datetime) -> None:
     replier.run(config_dir, _REPLY)
 
 
-def start(config_dir: Path, session: Any, send, replier: Any = None) -> None:
+def start(
+    config_dir: Path,
+    session: Any,
+    send,
+    replier: Any = None,
+    extra: Optional[Callable[[], dict]] = None,
+    continuous: Optional[Callable[[], tuple[bool, int]]] = None,
+) -> None:
     def loop() -> None:
         while True:
             time.sleep(60)
             try:
                 if replier is not None:
                     replies(config_dir, replier, datetime.now())
-                tick(config_dir, session, datetime.now())
+                tick(
+                    config_dir,
+                    session,
+                    datetime.now(),
+                    extra() if extra else None,
+                    continuous,
+                )
                 watch(config_dir, load(config_dir), datetime.now(), send)
             except Exception as e:  # noqa: BLE001 — тикер не должен падать
                 logger.warning(f"Расписание hh: {e}")

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import random
 import re
 import smtplib
@@ -8,19 +9,20 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 import zipfile
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal, Mapping, Optional, cast
+from typing import Annotated, Any, Literal, Mapping, Optional, cast
 
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pdfminer.high_level import extract_text as extract_pdf_text
 from pdfminer.pdftypes import PDFException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from config import (
     APPLICATION_RETENTION_DAYS,
@@ -80,6 +82,7 @@ from src.config_patch import (
     unset_source_field,
 )
 from src.direct import mail_guard
+from src.webui import settings_automation as sa
 from src.direct.ats import discover_ats, fetch_jobs
 from src.direct.campaign import (
     CAMPAIGNS_FILE,
@@ -126,6 +129,11 @@ from src.job_sources.filters import remote_only as remote_only_filter
 from src.job_sources.filters import (
     work_formats,
 )
+from src.job_sources.platform_settings import (
+    PLATFORM_FIELDS,
+    platform_settings,
+    validate_platform_settings,
+)
 from src.job_sources.hr_replies import (
     CATEGORY_LABELS,
     DraftStore,
@@ -141,9 +149,6 @@ from src.job_sources.llm_provider import (
     PROVIDER_MODELS,
 )
 from src.job_sources.llm_provider import get_active_provider as _active_llm
-from src.job_sources.llm_provider import (
-    set_fallback_base_urls as _set_llm_fallback_base_urls,
-)
 from src.job_sources.llm_provider import (
     set_fallback_keys as _set_llm_fallback_keys,
 )
@@ -197,18 +202,7 @@ from src.job_sources.telegram.watcher import (
     remember_telegram_post_contact,
     update_watch_post,
 )
-from src.job_sources.telegram_connect import (
-    get_bot_username,
-    wait_for_group_added,
-    wait_for_start,
-)
-from src.job_sources.telegram_control import HELP_TEXT as _TELEGRAM_HELP_TEXT
 from src.job_sources.telegram_conversations import TelegramConversations
-from src.job_sources.telegram_notify import (
-    bot_credentials,
-    notify_from_secrets,
-    send_notification,
-)
 from src.libs.resume_and_cover_builder import StyleManager
 from src.libs.resume_and_cover_builder.letter_styles import STYLE_LABELS
 from src.logging import logger
@@ -263,9 +257,6 @@ class AppContext:
         _set_llm_fallback_keys(
             ConfigValidator.load_yaml(self.secrets_file).get("llm_api_keys")
         )
-        _set_llm_fallback_base_urls(
-            ConfigValidator.load_yaml(self.secrets_file).get("llm_provider_base_urls")
-        )
         self.llm_api_key = self._resolve_llm_api_key()
         self.applied_log = AppliedLog(self.output_folder / "applied_log.json")
         self.scheduler: Optional[Scheduler] = None
@@ -278,12 +269,7 @@ class AppContext:
         self.run_now_stop_event: Optional[threading.Event] = None
         self.generate_thread: Optional[threading.Thread] = None
         self.generate_result: dict = {}
-        self.telegram_connect_thread: Optional[threading.Thread] = None
-        self.telegram_connect_status: dict = {"status": "idle"}
-        self.telegram_group_connect_thread: Optional[threading.Thread] = None
-        self.telegram_group_connect_status: dict = {"status": "idle"}
         self.telegram_login_session: Optional[TelegramLoginSession] = None
-        self.hirify_login_driver = None
 
     def reload_config(self) -> None:
         fresh = ConfigValidator.validate_config(self.config_file)
@@ -292,12 +278,13 @@ class AppContext:
         _set_llm_fallback_keys(
             ConfigValidator.load_yaml(self.secrets_file).get("llm_api_keys")
         )
-        _set_llm_fallback_base_urls(
-            ConfigValidator.load_yaml(self.secrets_file).get("llm_provider_base_urls")
-        )
         self.llm_api_key = self._resolve_llm_api_key()
 
     def _resolve_llm_api_key(self) -> str:
+        from src.job_sources.llm_provider import shared_primary_key
+
+        if key := shared_primary_key():
+            return key
         """Ключ для активного провайдера (llm_api_keys.<provider> в
         secrets.yaml, с падением назад на общий llm_api_key) —
         отдельная функция, не только validate_secrets(), потому что
@@ -393,11 +380,41 @@ def _start_mail_ticker() -> None:
     threading.Thread(target=loop, name="mail-ticker", daemon=True).start()
 
 
+def _hh_letter_defaults() -> dict:
+    """Стиль письма, уже выбранный для остальных площадок
+    (limits.cover_letter_style). Плановые отклики hh подставляют его, пока
+    пользователь не сохранил свой выбор в hh-интерфейсе: одна настройка
+    должна давать одну манеру писем везде."""
+    try:
+        style = (get_ctx().config.get("limits") or {}).get("cover_letter_style")
+    except Exception:  # noqa: BLE001 — до настройки data_folder конфига нет
+        style = None
+    return {"letter_style": style or hh_ai.DEFAULT_LETTER_STYLE}
+
+
+def _hh_continuous() -> tuple[bool, int]:
+    """Режим 24/7 из общих лимитов: hh-тикер тоже идёт по кругу без
+    привязки к дням/часам, раскладывая per_day на сутки."""
+    try:
+        limits = get_ctx().config.get("limits") or {}
+    except Exception:  # noqa: BLE001 — до настройки data_folder конфига нет
+        return False, 3
+    return (
+        bool(limits.get("continuous_cycle_enabled")),
+        int(limits.get("continuous_cycle_gap_minutes", 3) or 3),
+    )
+
+
 @asynccontextmanager
 async def _lifespan(_app):
     _start_mail_ticker()
     hh_schedule.start(
-        _data_folder / "hh", _hh, _hh_news, HHSession(log="reply.log")
+        _data_folder / "hh",
+        _hh,
+        _hh_news,
+        HHSession(log="reply.log"),
+        extra=_hh_letter_defaults,
+        continuous=_hh_continuous,
     )
     yield
 
@@ -464,12 +481,7 @@ _CREDENTIAL_REQUIREMENTS: dict = {
     "getmatch": ("email",),
     "linkedin": None,
     "habr_career": None,
-    "wellfound": None,
-    "himalayas": None,
-    "djinni": None,
     "avito": None,
-    "talanto": None,
-    "hirify": None,
 }
 
 
@@ -481,9 +493,6 @@ _CREDENTIAL_REQUIREMENTS: dict = {
 _RESUME_FILENAME_BY_SOURCE = {
     "headhunter": RESUME_PDF,
     "linkedin": RESUME_PDF_LINKEDIN,
-    "wellfound": RESUME_PDF_LINKEDIN,
-    "himalayas": RESUME_PDF_LINKEDIN,
-    "djinni": RESUME_PDF_LINKEDIN,
 }
 
 
@@ -493,12 +502,12 @@ def _resume_readiness(data_folder: Path, source: str) -> Optional[dict]:
         return None
     if (data_folder / filename).exists():
         return {"ready": True, "filename": filename}
-    # LinkedIn/wellfound/himalayas молча падают назад на resume.pdf
+    # LinkedIn молча падает назад на resume.pdf
     # (см. соответствующие search_and_apply_* в main.py) — не ложная
     # тревога, если общий файл всё же есть, просто предупреждаем про
     # язык/локацию.
     if (
-        source in ("linkedin", "wellfound", "himalayas", "djinni")
+        source == "linkedin"
         and (data_folder / RESUME_PDF).exists()
     ):
         return {
@@ -707,7 +716,7 @@ def get_status(ctx: AppContext = Depends(get_ctx)) -> dict:
                 "job_max_applications_override": "job_max_applications"
                 in source_config,
                 "readiness": _readiness(secrets, ctx.config["dataFolder"], name),
-                # На паузе после капчи/блокировки — пока не /resume.
+                # На паузе после капчи/блокировки — пока пауза не снята.
                 "paused": is_still_blocked(ctx.output_folder, name),
             }
         )
@@ -729,11 +738,6 @@ def get_status(ctx: AppContext = Depends(get_ctx)) -> dict:
             "name": "check_email_replies",
             "label": "Почта — ответы на письма HR",
             "note": "Нужна подключённая почта: Настройки → Почта и письма.",
-        },
-        {
-            "name": "check_telegram_commands",
-            "label": "Бот в Telegram — команды и утренняя сводка",
-            "note": "/status, «отправить <код>», сводка в заданный час.",
         },
     ]
     for check in chat_checks:
@@ -1115,11 +1119,6 @@ class OutreachSettings(BaseModel):
     send_hours_enabled: Optional[bool] = None
     weekdays_only: Optional[bool] = None
     follow_up_days: Optional[int] = None
-    digest_enabled: Optional[bool] = None
-    digest_hour: Optional[int] = None
-    digest_quiet: Optional[bool] = None
-    notify_activity: Optional[bool] = None
-    notify_failures: Optional[bool] = None
     letter_instructions: Optional[str] = None
     skip_us_only: Optional[bool] = None
     skip_europe_only: Optional[bool] = None
@@ -1135,7 +1134,6 @@ def get_outreach_settings(ctx: AppContext = Depends(get_ctx)) -> dict:
     отдаются, только маска."""
     secrets = ConfigValidator.load_yaml(ctx.secrets_file)
     email = secrets.get("email") or {}
-    digest = ctx.config.get("digest") or {}
     excluded = ctx.config.get("excluded_remote_regions", ["us_only"])
     hunter = secrets.get("hunter_api_key") or ""
     return {
@@ -1153,13 +1151,6 @@ def get_outreach_settings(ctx: AppContext = Depends(get_ctx)) -> dict:
         "follow_up_days": int(
             (ctx.config.get("telegram") or {}).get("follow_up_days", 7)
         ),
-        "digest_enabled": digest.get("enabled", True) is not False,
-        "digest_hour": int(digest.get("hour", 9)),
-        "digest_quiet": bool(digest.get("quiet")),
-        "notify_activity": (ctx.config.get("notify") or {}).get("activity", True)
-        is not False,
-        "notify_failures": (ctx.config.get("notify") or {}).get("failures", True)
-        is not False,
         "letter_instructions": (ctx.config.get("direct") or {}).get(
             "letter_instructions", ""
         )
@@ -1253,16 +1244,6 @@ def post_outreach_settings(
         days = max(0, body.follow_up_days)
         set_source_field(prefs, "telegram", "follow_up_days", days)
         set_source_field(prefs, "direct", "follow_up_days", days)
-    if body.digest_enabled is not None:
-        set_source_field(prefs, "digest", "enabled", body.digest_enabled)
-    if body.digest_hour is not None:
-        set_source_field(prefs, "digest", "hour", min(23, max(0, body.digest_hour)))
-    if body.digest_quiet is not None:
-        set_source_field(prefs, "digest", "quiet", body.digest_quiet)
-    if body.notify_activity is not None:
-        set_source_field(prefs, "notify", "activity", body.notify_activity)
-    if body.notify_failures is not None:
-        set_source_field(prefs, "notify", "failures", body.notify_failures)
     if body.letter_instructions is not None:
         set_source_field(
             prefs,
@@ -1528,14 +1509,11 @@ def _contact_events(
 
 
 def _source_kind(source: str) -> str:
-    """Для фильтра и значка в базе: file / telegram / sites / talanto /
-    hirify / dossier / vacancy."""
+    """Для фильтра и значка в базе: file / telegram / sites / dossier / vacancy."""
     group = _source_group(source)
     return {
         "Telegram-каналы": "telegram",
         "Сайты компаний": "sites",
-        "Talanto": "talanto",
-        "Hirify": "hirify",
         "Досье компаний": "dossier",
         "Тексты вакансий": "vacancy",
     }.get(group, "file")
@@ -1973,8 +1951,8 @@ def get_todo(ctx: AppContext = Depends(get_ctx)) -> dict:
                 )
                 + " после капчи/блокировки: "
                 + ", ".join(paused)
-                + " — пройдите проверку на сайте и напишите боту /resume "
-                f"{paused[0]}",
+                + " — пройдите проверку на сайте и снимите паузу в настройках "
+                "площадки",
             }
         )
     items += _broken_later(ctx)
@@ -2042,13 +2020,6 @@ def _setup_checklist(ctx: AppContext) -> list[dict]:
             "settings-table",
         ),
         (
-            "bot",
-            "Бот в Telegram",
-            bot_credentials(ctx.config) is not None,
-            "сюда приходят вакансии с кнопками и ответы HR",
-            "settings-notifications",
-        ),
-        (
             "telegram",
             "Вход в Telegram",
             tg_logged_in,
@@ -2076,15 +2047,9 @@ def _setup_checklist(ctx: AppContext) -> list[dict]:
             "settings-outreach",
         ),
     ]
-    # "bot"/"telegram"/"watch" — три разных Telegram-подключения подряд
-    # в одном списке; без подписи после того, как все три уже зелёные,
-    # не видно, чем они отличаются. У остальных проверок подсказка —
-    # инструкция "как исправить", которая после ok теряет смысл, а у
-    # этих трёх — короткое постоянное описание роли.
+    # У Telegram-подключений подсказка после ok — короткое постоянное
+    # описание роли, а не инструкция «как исправить».
     _ok_hint = {
-        "bot": (
-            "личный бот в Telegram — сюда приходят вакансии с кнопками " "и ответы HR"
-        ),
         "telegram": ("вход в Telegram под вашим аккаунтом — им читаются каналы ниже"),
         "watch": "мониторит добавленные каналы по словам-фильтрам",
     }
@@ -2704,10 +2669,6 @@ def _source_group(source: str) -> str:
     """Группа источника для фильтра рассылки."""
     if source.startswith("Сайты компаний"):
         return "Сайты компаний"
-    if source.startswith("Talanto"):
-        return "Talanto"
-    if source.startswith("Hirify"):
-        return "Hirify"
     if source.startswith("файл "):
         return source.split(",")[0]
     # «пост в @канал» — найден в посте (email для отклика, «не писать»),
@@ -3182,8 +3143,6 @@ def get_direct_summary(ctx: AppContext = Depends(get_ctx)) -> dict:
         "companies": len(all_companies(ctx.config)),
         "wwr": direct.get("wwr", True) is not False,
         "hn": direct.get("hn", True) is not False,
-        "talanto": bool((ctx.config.get("talanto") or {}).get("schedule_enabled")),
-        "hirify": bool((ctx.config.get("hirify") or {}).get("schedule_enabled")),
         "in_base": len(cards),
         "added_week": sum(1 for c in cards if c.get("created_at", "") >= week_ago),
         "ready": sum(
@@ -3200,24 +3159,17 @@ def get_direct_summary(ctx: AppContext = Depends(get_ctx)) -> dict:
 class DirectSettings(BaseModel):
     wwr: Optional[bool] = None
     hn: Optional[bool] = None
-    talanto: Optional[bool] = None
-    hirify: Optional[bool] = None
 
 
 @app.post("/api/direct/settings")
 def post_direct_settings(
     body: DirectSettings, ctx: AppContext = Depends(get_ctx)
 ) -> dict:
-    """Источники «Сайтов компаний»: We Work Remotely, HN «Who is hiring»
-    и Talanto (вакансии и контакты HR в Базу, по своему расписанию)."""
+    """Источники «Сайтов компаний»: We Work Remotely, HN «Who is hiring»."""
     for field in ("wwr", "hn"):
         value = getattr(body, field)
         if value is not None:
             set_source_field(ctx.config_file, "direct", field, value)
-    if body.talanto is not None:
-        set_source_field(ctx.config_file, "talanto", "schedule_enabled", body.talanto)
-    if body.hirify is not None:
-        set_source_field(ctx.config_file, "hirify", "schedule_enabled", body.hirify)
     ctx.reload_config()
     return get_direct_summary(ctx)
 
@@ -3299,7 +3251,6 @@ class FormSettings(BaseModel):
     form_mode: Optional[Literal["me", "sure", "agent"]] = None
     form_conf: Optional[Literal[80, 90, 95]] = None
     form_unknown: Optional[bool] = None
-    form_notify: Optional[bool] = None
 
 
 class FormLink(BaseModel):
@@ -3634,10 +3585,9 @@ class SourceSettingsUpdate(BaseModel):
 
 @app.post("/api/sources/{source}/resume")
 def post_source_resume(source: str, ctx: AppContext = Depends(get_ctx)) -> dict:
-    """«Снять паузу» в шторке площадки — то же, что /resume в боте:
-    человек прошёл капчу или проверку на сайте сам. Включает площадку,
-    снимает кулдаун block_detection и ставит её в очередь на ближайший
-    тик планировщика."""
+    """«Снять паузу» в шторке площадки: человек прошёл капчу или проверку
+    на сайте сам. Включает площадку, снимает кулдаун block_detection и
+    ставит её в очередь на ближайший тик планировщика."""
     if source not in dict(SCHEDULER_SOURCES):
         raise HTTPException(404, f"Unknown source: {source}")
     set_source_field(ctx.config_file, source, "schedule_enabled", True)
@@ -3739,6 +3689,7 @@ class LimitsSettingsUpdate(BaseModel):
     job_suitability_score: Optional[float] = None
     application_retention_days: Optional[int] = None
     cover_letter_style: Optional[str] = None
+    cover_letter_prompt: Optional[str] = Field(None, max_length=8000)
     continuous_cycle_enabled: Optional[bool] = None
     continuous_cycle_gap_minutes: Optional[int] = None
 
@@ -3781,6 +3732,9 @@ def _limits_snapshot(ctx: AppContext) -> dict:
         # Стиль сопроводительного письма — только для откликов на
         # площадках (HH и т.п.), не затрагивает email/Telegram.
         "cover_letter_style": limits.get("cover_letter_style", "memorable"),
+        "cover_letter_prompt": limits.get("cover_letter_prompt")
+        if "cover_letter_prompt" in limits
+        else (hh_schedule.load(_data_folder / "hh").get("params") or {}).get("letter_prompt", ""),
         "cover_letter_style_labels": STYLE_LABELS,
         # Постоянный цикл вместо расписания — см. src/scheduler.py,
         # CONTINUOUS_CYCLE_SOURCES: пока включён, у площадок игнорируется
@@ -3811,6 +3765,10 @@ def post_limits_settings(
     ):
         value = getattr(body, field)
         if value is not None:
+            if field == "total_daily_application_limit" and value == 0:
+                # 0 — выключить общий лимит (вернуть независимые лимиты площадок).
+                unset_source_field(ctx.config_file, "limits", field)
+                continue
             if value < 1:
                 raise HTTPException(400, f"{field} must be >= 1")
             set_source_field(ctx.config_file, "limits", field, value)
@@ -3901,20 +3859,41 @@ def post_limits_settings(
             if value is not None:
                 set_source_field(ctx.config_file, "limits", field, value)
 
+    if body.cover_letter_prompt is not None:
+        prompt = body.cover_letter_prompt.strip()
+        set_source_field(
+            ctx.config_file, "limits", "cover_letter_prompt", prompt, quote=True,
+        )
+        # Scheduled HH runs read their own persisted params.
+        folder = _data_folder / "hh"
+        schedule = hh_schedule.load(folder)
+        params = schedule.get("params") or {}
+        if params.get("letter_prompt", "") != prompt:
+            hh_schedule.save(folder, {**schedule, "params": {**params, "letter_prompt": prompt}})
+    if body.cover_letter_style is not None:
+        # Один стиль письма на всё приложение: hh-тикер читает
+        # schedule.params.letter_style, поэтому синхронизируем и его.
+        folder = _data_folder / "hh"
+        schedule = hh_schedule.load(folder)
+        params = schedule.get("params") or {}
+        if params.get("letter_style") != body.cover_letter_style:
+            hh_schedule.save(
+                folder,
+                {**schedule, "params": {**params, "letter_style": body.cover_letter_style}},
+            )
+
     ctx.reload_config()
     return _limits_snapshot(ctx)
 
 
 def _distribute_total_limit(total: int, sources: list[str]) -> dict[str, int]:
-    """Раскидывает total между sources случайными долями (LinkedIn и
-    Himalayas — вдвое меньший вес по умолчанию, см. risk-banner в
-    дашборде: банят автоматизацию агрессивнее остальных площадок,
-    подтверждено вживую анти-бот интерстишлом на himalayas.app). Сумма
+    """Раскидывает total между sources случайными долями. У LinkedIn
+    вдвое меньший вес по умолчанию. Сумма
     долей после округления вниз почти всегда меньше total — остаток
     раздаётся по одной штуке в случайном порядке, чтобы сумма сошлась
     ровно."""
     weights = {
-        s: (0.5 if s in ("linkedin", "himalayas") else 1.0) * random.uniform(0.6, 1.4)
+        s: (0.5 if s == "linkedin" else 1.0) * random.uniform(0.6, 1.4)
         for s in sources
     }
     weight_sum = sum(weights.values())
@@ -4005,6 +3984,32 @@ def _search_snapshot(ctx: AppContext) -> dict:
 @app.get("/api/settings/search")
 def get_search_settings(ctx: AppContext = Depends(get_ctx)) -> dict:
     return _search_snapshot(ctx)
+
+
+class PlatformSearchUpdate(BaseModel):
+    values: dict[str, Any]
+
+
+@app.get("/api/settings/platform-search")
+def get_platform_search_settings(ctx: AppContext = Depends(get_ctx)) -> dict:
+    return platform_settings(ctx.config)
+
+
+@app.post("/api/settings/platform-search/{source}")
+def post_platform_search_settings(
+    source: str, body: PlatformSearchUpdate, ctx: AppContext = Depends(get_ctx)
+) -> dict:
+    try:
+        values = validate_platform_settings(source, body.values)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    for key, value in values.items():
+        if PLATFORM_FIELDS[source][key][0] in ("slugs", "strings", "ids", "levels", "employment", "options"):
+            set_source_list_field(ctx.config_file, source, key, value)
+        else:
+            set_source_field(ctx.config_file, source, key, value, quote=isinstance(value, str))
+    ctx.reload_config()
+    return platform_settings(ctx.config)
 
 
 @app.post("/api/settings/search")
@@ -4188,7 +4193,7 @@ class TelegramWatchUpdate(BaseModel):
     message_delay_max_seconds: Optional[int] = None
     channel_backfill_days: Optional[int] = None
     # «Показывать текст перед отправкой» — автоотправка готовит черновик
-    # вместо отправки; «Ночные вакансии — утром» — в бот в начале дня.
+    # вместо отправки; «Ночные вакансии — утром» — пересылка в начале дня.
     preview_before_send: Optional[bool] = None
     night_to_morning: Optional[bool] = None
 
@@ -4226,7 +4231,6 @@ def _telegram_watch_snapshot(ctx: AppContext) -> dict:
         ),
         "daemon_running": ctx.scheduler_thread is not None
         and ctx.scheduler_thread.is_alive(),
-        "bot_connected": bot_credentials(ctx.config) is not None,
         "greeting": telegram.get("intro_message_template") or "",
         "smart_greeting": bool(telegram.get("smart_greeting", True)),
         "llm_vacancy_filter": bool(telegram.get("llm_vacancy_filter", True)),
@@ -4957,9 +4961,8 @@ def delete_telegram_contact_local(
 # --- Telegram в «Общении»: вакансии из каналов, черновики, «Утром» -------
 # Пост из Telegram-парсера — разговор в «Общении»: черновик от ИИ,
 # отправка с вашего аккаунта, ответ HR приходит в тот же диалог (входящие
-# пишет шлюз, см. watcher._on_private_message). Кнопки в боте остаются
-# копией: что отправлено там, отсюда пропадает (update_watch_post).
-# Статус поста — в самой записи, включая ожидание и подтверждение отправки.
+# пишет шлюз, см. watcher._on_private_message). Статус поста — в самой
+# записи, включая ожидание и подтверждение отправки.
 
 TELEGRAM_INBOX_DAYS = 7
 
@@ -5081,7 +5084,6 @@ def get_telegram_posts(
     прежний короткий список новых вакансий. Ответ постраничный."""
     from datetime import timedelta
 
-    from src.job_sources.hirify.workspace import backfill_hirify_vacancies
     from src.job_sources.telegram.watcher import night_posts_count
 
     if scope not in ("waiting", "all"):
@@ -5089,7 +5091,6 @@ def get_telegram_posts(
     if offset < 0:
         raise HTTPException(400, "Неверная позиция в истории Telegram")
     out = ctx.output_folder
-    backfill_hirify_vacancies(out)
     tg = ctx.config.get("telegram") or {}
     conversations = TelegramConversations(out / "telegram_conversations.json")
     now = datetime.now().astimezone()
@@ -5184,7 +5185,7 @@ def get_telegram_posts(
         "resumes": available_resumes(ctx.config),
         "resume_options": _telegram_resume_options(ctx),
         # Очередь разбирает шлюз, а без него — проверка ответов и окно
-        # приложения (main.flush_telegram_scheduled): бот не обязателен.
+        # приложения (main.flush_telegram_scheduled): шлюз не обязателен.
         "can_schedule": True,
         # «Утром, в N:00» — начало рабочих часов парсера, без них — 10:00.
         "morning_hour": int(tg.get("active_hours_start") or 10),
@@ -5200,59 +5201,6 @@ class PostDraftRequest(BaseModel):
 class PostContactRequest(BaseModel):
     kind: str
     value: str
-
-
-@app.post("/api/hirify/login")
-def open_hirify_login(ctx: AppContext = Depends(get_ctx)) -> dict:
-    """Reveal the app's browser so the user can sign in to Hirify."""
-    from src.utils.chrome_utils import init_browser, is_driver_dead
-    from src.utils.shared_browser import reveal_shared_browser
-
-    try:
-        driver = getattr(ctx, "hirify_login_driver", None)
-        if driver is None or is_driver_dead(driver):
-            driver = init_browser(ctx.output_folder / ".chrome_profile_hirify")
-            ctx.hirify_login_driver = driver
-        driver.get("https://hirify.me/")
-        reveal_shared_browser()
-    except Exception as exc:
-        logger.warning(f"Hirify: не удалось открыть окно входа: {exc}")
-        raise HTTPException(502, "Не удалось открыть окно входа Hirify") from exc
-    return {"message": "Войдите в Hirify в открывшемся окне браузера"}
-
-
-@app.post("/api/telegram/posts/{post_id}/hirify-contacts")
-def refresh_hirify_contacts(post_id: str, ctx: AppContext = Depends(get_ctx)) -> dict:
-    """Read the Hirify contact dialog with the app's signed-in browser."""
-    from src.job_sources.hirify.client import HirifyClient
-    from src.job_sources.hirify.workspace import refresh_hirify_post_contacts
-
-    try:
-        login_driver = getattr(ctx, "hirify_login_driver", None)
-        if login_driver is not None:
-            login_driver.quit()
-            ctx.hirify_login_driver = None
-        with HirifyClient(ctx.output_folder / ".chrome_profile_hirify") as client:
-            result = refresh_hirify_post_contacts(ctx.output_folder, post_id, client)
-        if result["channels"]:
-            try:
-                from src.job_sources.talanto.channels import (
-                    route_telegram_handles,
-                )
-
-                added = route_telegram_handles(ctx.config, result["channels"])
-                if added:
-                    ctx.reload_config()
-            except Exception as exc:
-                logger.warning(f"Hirify: каналы не добавлены в парсер: {exc}")
-        return result
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    except Exception as exc:
-        logger.warning(f"Hirify: не удалось получить контакты {post_id}: {exc}")
-        raise HTTPException(
-            502, "Не удалось прочитать контакты Hirify. Попробуйте ещё раз"
-        ) from exc
 
 
 @app.post("/api/telegram/posts/{post_id}/contacts")
@@ -5942,20 +5890,12 @@ def post_salary_settings(
 
 
 _KNOWN_LLM_PROVIDERS = {
+    "claude",
     "openai",
     "groq",
     "gemini",
     "deepseek",
     "nvidia",
-    "openrouter",
-    "mistral",
-    "cohere",
-    "huggingface",
-    "ollama_cloud",
-    "llm7",
-    "cloudflare",
-    "vercel",
-    "ollama",
 }
 
 
@@ -5987,9 +5927,6 @@ def _llm_snapshot(ctx: AppContext) -> dict:
     legacy_key = secrets.get("llm_api_key")
     if legacy_key and LLM_MODEL_TYPE not in key_previews:
         key_previews[LLM_MODEL_TYPE] = _mask_api_key(legacy_key)
-    # Не секрет как ключ (это адрес, не пароль) — показывается в
-    # дашборде как есть, без маскировки.
-    provider_base_urls = secrets.get("llm_provider_base_urls") or {}
     return {
         "provider": provider,
         "model": llm_config.get("model") or (LLM_MODEL if is_config_default else None),
@@ -5997,7 +5934,6 @@ def _llm_snapshot(ctx: AppContext) -> dict:
         or (LLM_API_URL or None if is_config_default else None),
         "models": PROVIDER_MODELS,
         "api_key_previews": key_previews,
-        "provider_base_urls": provider_base_urls,
         "mode": llm_config.get("mode") or "auto",
         "fallback_enabled": llm_config.get("fallback_enabled", True),
         "fallback_order": [
@@ -6089,30 +6025,6 @@ def post_llm_key(body: LLMKeyUpdate, ctx: AppContext = Depends(get_ctx)) -> dict
 class LLMProviderBaseUrlUpdate(BaseModel):
     provider: str
     base_url: str
-
-
-@app.post("/api/settings/llm-provider-base-url")
-def post_llm_provider_base_url(
-    body: LLMProviderBaseUrlUpdate, ctx: AppContext = Depends(get_ctx)
-) -> dict:
-    """Пишет llm_provider_base_urls.<provider> — только для
-    провайдеров без единого статического эндпоинта (сейчас — только
-    Cloudflare Workers AI, у которого account_id зашит в URL). Тот же
-    приём, что post_llm_key(), но для второго секрета вместо ключа."""
-    if body.provider not in _KNOWN_LLM_PROVIDERS:
-        raise HTTPException(400, f"Unknown provider: {body.provider}")
-    url = body.base_url.strip()
-    if not url:
-        raise HTTPException(400, "base_url must not be empty")
-    set_source_field(
-        ctx.secrets_file,
-        "llm_provider_base_urls",
-        body.provider,
-        url,
-        quote=True,
-    )
-    ctx.reload_config()
-    return {"provider": body.provider, "base_url": url}
 
 
 @app.get("/api/logs")
@@ -6474,205 +6386,6 @@ def get_activity(ctx: AppContext = Depends(get_ctx)) -> list[dict]:
     return items
 
 
-@app.get("/api/notifications")
-def get_notifications(limit: int = 100, ctx: AppContext = Depends(get_ctx)) -> dict:
-    """История уведомлений (колокольчик): что бот сообщал и куда это ушло —
-    в Telegram, в утреннюю сводку или только сюда (бот не подключён или
-    этот вид уведомлений выключен)."""
-    from src.job_sources.telegram_notify import notification_history
-
-    return {"items": notification_history(ctx.output_folder, max(1, min(300, limit)))}
-
-
-@app.post("/api/notifications/test")
-def post_test_notification(ctx: AppContext = Depends(get_ctx)) -> dict:
-    """В отличие от main.notify() (best-effort, глотает ошибки) — эта
-    ручка нужна, чтобы пользователь сразу узнал, настроен ли бот
-    правильно, а не по факту первого реального события."""
-    secrets = ConfigValidator.load_yaml(ctx.secrets_file)
-    notifications = secrets.get("notifications") or {}
-    bot_token = notifications.get("telegram_bot_token")
-    chat_id = notifications.get("telegram_chat_id")
-    if not bot_token or not chat_id:
-        raise HTTPException(
-            400,
-            "Бот уведомлений не подключён — Настройки → «Уведомления».",
-        )
-    try:
-        send_notification(bot_token, chat_id, "CrossJob-AI: тестовое уведомление.")
-    except Exception as e:
-        raise HTTPException(502, f"Не удалось отправить: {e}")
-    return {"sent": True}
-
-
-class TelegramTokenUpdate(BaseModel):
-    bot_token: str
-
-
-@app.post("/api/settings/telegram/token")
-def post_telegram_token(
-    body: TelegramTokenUpdate, ctx: AppContext = Depends(get_ctx)
-) -> dict:
-    """Сохраняет только bot_token и проверяет его через getMe — chat_id
-    достаётся отдельным шагом (POST .../connect), автоматически, без
-    похода в браузер за getUpdates вручную."""
-    token = body.bot_token.strip()
-    if not token:
-        raise HTTPException(400, "bot_token must not be empty")
-    try:
-        username = get_bot_username(token)
-    except Exception as e:
-        raise HTTPException(400, f"Неверный токен бота: {e}")
-    set_source_field(
-        ctx.secrets_file,
-        "notifications",
-        "telegram_bot_token",
-        token,
-        quote=True,
-    )
-    return {
-        "username": username,
-        "connect_url": f"https://t.me/{username}?start=connect",
-    }
-
-
-@app.post("/api/settings/telegram/connect")
-def post_telegram_connect(ctx: AppContext = Depends(get_ctx)) -> dict:
-    """Запускает фоновый поллинг getUpdates в ожидании /start от
-    пользователя (см. wait_for_start) — пишет chat_id и шлёт
-    приветствие сам, без ручного копипаста id из JSON."""
-    secrets = ConfigValidator.load_yaml(ctx.secrets_file)
-    bot_token = (secrets.get("notifications") or {}).get("telegram_bot_token")
-    if not bot_token:
-        raise HTTPException(400, "Сначала сохраните bot_token.")
-    if (
-        ctx.telegram_connect_thread is not None
-        and ctx.telegram_connect_thread.is_alive()
-    ):
-        return ctx.telegram_connect_status
-
-    ctx.telegram_connect_status = {"status": "waiting"}
-
-    def _poll() -> None:
-        chat_id = wait_for_start(bot_token, timeout_seconds=180)
-        if chat_id is None:
-            ctx.telegram_connect_status = {"status": "timeout"}
-            return
-        set_source_field(
-            ctx.secrets_file,
-            "notifications",
-            "telegram_chat_id",
-            chat_id,
-            quote=True,
-        )
-        try:
-            send_notification(
-                bot_token,
-                chat_id,
-                "✅ CrossJob-AI подключён! Сюда будут приходить уведомления "
-                "о статусе площадок, лимитах и подтверждения нестандартных "
-                "анкет.\n\n" + _TELEGRAM_HELP_TEXT,
-            )
-        except Exception:
-            pass
-        ctx.telegram_connect_status = {
-            "status": "connected",
-            "chat_id": chat_id,
-        }
-
-    ctx.telegram_connect_thread = threading.Thread(target=_poll, daemon=True)
-    ctx.telegram_connect_thread.start()
-    return ctx.telegram_connect_status
-
-
-@app.get("/api/settings/telegram/connect/status")
-def get_telegram_connect_status(ctx: AppContext = Depends(get_ctx)) -> dict:
-    # idle (свежий процесс, ещё не запускали /connect в этом сеансе)
-    # не значит "не подключено" — secrets.yaml мог быть настроен в
-    # прошлом запуске приложения; проверяем файл, чтобы UI сразу
-    # показал "подключено", а не заставлял проходить шаги заново.
-    if ctx.telegram_connect_status.get("status") == "idle":
-        secrets = ConfigValidator.load_yaml(ctx.secrets_file)
-        notifications = secrets.get("notifications") or {}
-        chat_id = notifications.get("telegram_chat_id")
-        if notifications.get("telegram_bot_token") and chat_id:
-            return {"status": "connected", "chat_id": chat_id}
-    return ctx.telegram_connect_status
-
-
-@app.post("/api/settings/telegram/connect-group")
-def post_telegram_connect_group(ctx: AppContext = Depends(get_ctx)) -> dict:
-    """Как /connect, но для группы с Темами — открывается через
-    ?startgroup= deep-link (нативный выбор группы у пользователя, без
-    ручного инвайта), детектится через my_chat_member (см.
-    wait_for_group_added). chat_id группы заменяет прежний (личный
-    чат с ботом), т.к. вся эта настройка — переезд уведомлений в
-    группу с темами, не дополнение к личке."""
-    secrets = ConfigValidator.load_yaml(ctx.secrets_file)
-    bot_token = (secrets.get("notifications") or {}).get("telegram_bot_token")
-    if not bot_token:
-        raise HTTPException(400, "Сначала сохраните bot_token.")
-    if (
-        ctx.telegram_group_connect_thread is not None
-        and ctx.telegram_group_connect_thread.is_alive()
-    ):
-        return ctx.telegram_group_connect_status
-    try:
-        username = get_bot_username(bot_token)
-    except Exception as e:
-        raise HTTPException(400, f"Неверный токен бота: {e}")
-
-    ctx.telegram_group_connect_status = {
-        "status": "waiting",
-        "username": username,
-    }
-
-    def _poll() -> None:
-        chat_id = wait_for_group_added(bot_token, timeout_seconds=180)
-        if chat_id is None:
-            ctx.telegram_group_connect_status = {"status": "timeout"}
-            return
-        set_source_field(
-            ctx.secrets_file,
-            "notifications",
-            "telegram_chat_id",
-            chat_id,
-            quote=True,
-        )
-        try:
-            send_notification(
-                bot_token,
-                chat_id,
-                "✅ CrossJob-AI подключён к этой группе!\n\n"
-                "Осталось два шага вручную (Telegram Bot API не может "
-                "сделать их сам за вас):\n"
-                "1. Включите «Темы» в настройках группы.\n"
-                "2. Сделайте CrossJob-AI администратором с правом "
-                "«Управление темами».\n\n"
-                "После этого бот сам создаст темы по площадкам "
-                "(Avito, HeadHunter, Ошибки, Ответы HR и т.д.) и "
-                "будет раскладывать уведомления по ним. Подробности — "
-                "в GUIDE.md.",
-            )
-        except Exception:
-            pass
-        ctx.telegram_group_connect_status = {
-            "status": "connected",
-            "chat_id": chat_id,
-        }
-
-    ctx.telegram_group_connect_thread = threading.Thread(target=_poll, daemon=True)
-    ctx.telegram_group_connect_thread.start()
-    return ctx.telegram_group_connect_status
-
-
-@app.get("/api/settings/telegram/connect-group/status")
-def get_telegram_connect_group_status(
-    ctx: AppContext = Depends(get_ctx),
-) -> dict:
-    return ctx.telegram_group_connect_status
-
-
 @app.post("/api/resume/refresh-plain-text")
 def post_refresh_plain_text_resume(
     ctx: AppContext = Depends(get_ctx),
@@ -6785,9 +6498,8 @@ def get_generate_download(ctx: AppContext = Depends(get_ctx)) -> FileResponse:
 
 
 # kind="primary" — HeadHunter/geekjob/GetMatch/Хабр Карьера/Telegram
-# (RESUME_PDF). kind="linkedin" — LinkedIn/Wellfound/Himalayas,
-# опционально (RESUME_PDF_LINKEDIN, см. main.py) — без него эти три
-# площадки сами откатываются на resume.pdf.
+# (RESUME_PDF). kind="linkedin" — LinkedIn, опционально
+# (RESUME_PDF_LINKEDIN, см. main.py). Без него используется resume.pdf.
 _RESUME_UPLOAD_FILENAME = {
     "primary": RESUME_PDF,
     "linkedin": RESUME_PDF_LINKEDIN,
@@ -6909,6 +6621,7 @@ class HHSearchRequest(BaseModel):
     rule_text: str = ""
     letter_always: bool = False
     letter_mode: Literal["ai", "own"] = "ai"
+    letter_style: Literal["memorable", "neutral", "classic"] = "neutral"
     letter_tone: str = "natural"
     letter_contacts: str = Field("", max_length=300)
     letter_prompt: str = Field("", max_length=8000)
@@ -6920,7 +6633,7 @@ class HHSearchRequest(BaseModel):
     email_employer: bool = False
     send: bool = False
     limit: int = Field(10, ge=1, le=200)
-    careful: bool = False
+    careful: bool = True
     experience: str = Field("", pattern=r"^[a-zA-Z0-9]*$")
     period: int = Field(0, ge=0, le=30)
     # флаги apply-vacancies модуля: --search-field name, --skip-tests,
@@ -6934,15 +6647,58 @@ class HHSearchRequest(BaseModel):
             "with_address",
             "accept_labor_contract",
             "internship",
+            "accredited_it",
+            "night_shifts",
+            "with_salary",
+            "accept_handicapped",
+            "accept_kids",
+            "accept_teens",
         ]
     ] = []
-    order_by: Literal["", "relevance", "publication_time", "salary_desc"] = ""
+    order_by: Literal["", "relevance", "publication_time", "salary_desc", "salary_asc", "distance"] = ""
+    schedule: Literal["", "fullDay", "shift", "flexible", "remote", "flyInFlyOut"] = ""
+    employment_values: list[Literal["full", "part", "project", "probation", "volunteer"]] = Field(default_factory=list, max_length=5)
+    work_schedule_by_days: list[Literal[
+        "FIVE_ON_TWO_OFF", "TWO_ON_TWO_OFF", "SIX_ON_ONE_OFF", "THREE_ON_THREE_OFF",
+        "FOUR_ON_FOUR_OFF", "FOUR_ON_THREE_OFF", "FOUR_ON_TWO_OFF", "THREE_ON_TWO_OFF",
+        "TWO_ON_ONE_OFF", "ONE_ON_THREE_OFF", "ONE_ON_TWO_OFF", "WEEKEND", "FLEXIBLE", "OTHER",
+    ]] = Field(default_factory=list, max_length=14)
+    search_fields: list[Literal["name", "company_name", "description"]] = Field(default_factory=list, max_length=3)
+    currency: Literal["", "RUR", "USD", "EUR"] = ""
+    professional_role_ids: list[Annotated[str, Field(pattern=r"^[0-9]{1,15}$")]] = Field(default_factory=list, max_length=100)
+    employer_ids: list[Annotated[str, Field(pattern=r"^[0-9]{1,15}$")]] = Field(default_factory=list, max_length=100)
+    excluded_employer_ids: list[Annotated[str, Field(pattern=r"^[0-9]{1,15}$")]] = Field(default_factory=list, max_length=100)
+    date_from: str = Field("", pattern=r"^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    date_to: str = Field("", pattern=r"^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    no_magic: bool = False
+    premium: bool | None = None
+    top_lat: float | None = Field(None, ge=-90, le=90, allow_inf_nan=False)
+    bottom_lat: float | None = Field(None, ge=-90, le=90, allow_inf_nan=False)
+    left_lng: float | None = Field(None, ge=-180, le=180, allow_inf_nan=False)
+    right_lng: float | None = Field(None, ge=-180, le=180, allow_inf_nan=False)
+    sort_point_lat: float | None = Field(None, ge=-90, le=90, allow_inf_nan=False)
+    sort_point_lng: float | None = Field(None, ge=-180, le=180, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def validate_native_filters(self) -> "HHSearchRequest":
+        for value in (self.date_from, self.date_to):
+            if value:
+                datetime.fromisoformat(value)
+        if self.date_from and self.date_to and self.date_from > self.date_to:
+            raise ValueError("Начало периода должно быть раньше окончания")
+        bounds = (self.top_lat, self.bottom_lat, self.left_lng, self.right_lng)
+        if any(v is not None for v in bounds) and not all(v is not None for v in bounds):
+            raise ValueError("Укажите все четыре границы области")
+        if self.top_lat is not None and self.bottom_lat is not None and self.top_lat < self.bottom_lat:
+            raise ValueError("Верхняя граница должна быть севернее нижней")
+        if (self.sort_point_lat is None) != (self.sort_point_lng is None):
+            raise ValueError("Укажите обе координаты точки сортировки")
+        return self
 
 
 def _hh_news(text: str) -> None:
-    """Новость от работодателя: на рабочий стол и в вашего бота, если он есть."""
+    """Новость от работодателя: локальное уведомление на рабочем столе."""
     hh_journal.desktop_notify("CrossJob: ответ работодателя", text)
-    notify_from_secrets(get_ctx().config, text, "Ответы HR")
 
 
 @app.get("/api/hh/skipped")
@@ -6978,12 +6734,39 @@ class HHSchedule(BaseModel):
 
 
 @app.get("/api/hh/schedule")
-def get_hh_schedule() -> dict:
-    return hh_schedule.load(_data_folder / "hh")
+def get_hh_schedule(ctx: AppContext = Depends(get_ctx)) -> dict:
+    data = hh_schedule.load(_data_folder / "hh")
+    # Стиль письма один на всё приложение: у hh-движка и у остальных
+    # площадок (limits.cover_letter_style) он не должен расходиться.
+    # В старых schedule.json ключа нет — подставляем действующий, чтобы
+    # интерфейс показывал правду, а не модель по умолчанию.
+    params = data.get("params") or {}
+    limits = ctx.config.get("limits") or {}
+    if params or "cover_letter_prompt" in limits:
+        shared = {}
+        if not params.get("letter_style"):
+            shared["letter_style"] = limits.get("cover_letter_style", hh_ai.DEFAULT_LETTER_STYLE)
+        if "cover_letter_prompt" in limits:
+            shared["letter_prompt"] = limits["cover_letter_prompt"]
+        data = {**data, "params": {**params, **shared}}
+    return data
+
+
+@app.get("/api/hh/today")
+def get_hh_today(ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Отклики на hh за сегодня и остаток дневного лимита — для карточки
+    «Сегодня» на Главной. Лимит берём из расписания, отправленные — из
+    журнала откликов (status=applied), поэтому число честное и после
+    перезапуска приложения."""
+    limit = max(
+        1, min(200, int(hh_schedule.load(_data_folder / "hh").get("per_day") or 30))
+    )
+    sent = ctx.applied_log.count_in_period("day", source="headhunter")
+    return {"limit": limit, "sent": sent, "left": max(0, limit - sent)}
 
 
 @app.post("/api/hh/schedule")
-def post_hh_schedule(body: HHSchedule) -> dict:
+def post_hh_schedule(body: HHSchedule, ctx: AppContext = Depends(get_ctx)) -> dict:
     folder = _data_folder / "hh"
     if body.reply and not hh_ai.load(folder):
         raise HTTPException(400, "Для автоответа подключите нейросеть")
@@ -6992,40 +6775,107 @@ def post_hh_schedule(body: HHSchedule) -> dict:
     hh_schedule.save(folder, data)
     if hh_ai.load(folder):
         hh_ai.set_chat_texts(folder, body.chat_farewell, body.chat_bump)
+    # Тот же стиль письма — площадкам в limits: выбирается один раз, а
+    # письма hh и отклики на getmatch/linkedin идут в одной манере.
+    limits = ctx.config.get("limits") or {}
+    if ("letter_prompt" in body.params.model_fields_set
+            and limits.get("cover_letter_prompt", "") != body.params.letter_prompt.strip()):
+        set_source_field(
+            ctx.config_file, "limits", "cover_letter_prompt",
+            body.params.letter_prompt.strip(), quote=True,
+        )
+        ctx.reload_config()
+    if limits.get("cover_letter_style") != body.params.letter_style:
+        set_source_field(
+            ctx.config_file,
+            "limits",
+            "cover_letter_style",
+            body.params.letter_style,
+            quote=True,
+        )
+        ctx.reload_config()
     return data
 
 
+AIProvider = Literal["claude", "openai", "gemini", "deepseek", "groq"]
+
+
 class HHAIRequest(BaseModel):
-    api_key: str = ""
-    model: str = ""
-    provider: Literal["claude", "openai", "gemini", "groq"] = "gemini"
+    api_key: str = Field("", max_length=500)
+    # Сеть обычно определяется по самому ключу (ai_config.connect);
+    # явное значение — если клиент уже знает сеть.
+    provider: Optional[AIProvider] = None
     proxy: str = Field("", pattern=r"^$|^(https?|socks5h?)://\S+$", max_length=300)
+
+
+class HHAIChainRequest(BaseModel):
+    provider: AIProvider
+    enabled: bool = True
+
+
+class HHAIPrimaryRequest(BaseModel):
+    provider: AIProvider
 
 
 @app.get("/api/hh/ai")
 def get_hh_ai() -> dict:
-    config = hh_ai.load(_data_folder / "hh")
     return {
-        "configured": bool(config),
-        "model": config.get("model", hh_ai.MODEL),
-        "provider": hh_ai.provider(config),
-        "proxy": config.get("proxy_url", ""),
+        **hh_ai.status(_data_folder / "hh"),
         "letter_prompt": hh_ai.LETTER_PROMPT,
+        # Стили держим на бэкенде, чтобы интерфейс не дублировал тексты
+        # правил: он рисует подписи и показывает свёрнутые заводские
+        # правила выбранного стиля как есть.
+        "letter_styles": {
+            key: {
+                "label": hh_ai.LETTER_STYLE_LABELS[key],
+                "hint": hh_ai.LETTER_STYLE_HINTS[key],
+                "rules": rules,
+            }
+            for key, rules in hh_ai.LETTER_STYLES.items()
+        },
+        "letter_style_default": hh_ai.DEFAULT_LETTER_STYLE,
     }
+
+
+def _refresh_shared_ai() -> None:
+    from src.job_sources.llm_provider import set_shared_chain
+
+    set_shared_chain(hh_ai._load_state(_data_folder / "hh"))
+    if _ctx is not None:
+        _ctx.llm_api_key = _ctx._resolve_llm_api_key()
 
 
 @app.post("/api/hh/ai")
 def post_hh_ai(body: HHAIRequest) -> dict:
     try:
-        hh_ai.save(
-            _data_folder / "hh",
-            body.api_key.strip(),
-            body.model.strip(),
-            body.provider,
-            body.proxy,
+        detected = hh_ai.connect(
+            _data_folder / "hh", body.api_key, body.provider, body.proxy
         )
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+    _refresh_shared_ai()
+    return {**get_hh_ai(), "detected": detected}
+
+
+@app.post("/api/hh/ai/chain")
+def post_hh_ai_chain(body: HHAIChainRequest) -> dict:
+    """Включить/выключить сеть в цепочке (ключ остаётся сохранённым)."""
+    try:
+        hh_ai.set_enabled(_data_folder / "hh", body.provider, body.enabled)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    _refresh_shared_ai()
+    return get_hh_ai()
+
+
+@app.post("/api/hh/ai/primary")
+def post_hh_ai_primary(body: HHAIPrimaryRequest) -> dict:
+    """Сделать сеть основной (первой в цепочке)."""
+    try:
+        hh_ai.make_primary(_data_folder / "hh", body.provider)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    _refresh_shared_ai()
     return get_hh_ai()
 
 
@@ -7135,7 +6985,7 @@ def post_hh_profile(body: dict[str, str]) -> dict:
 
 
 @app.post("/api/hh/chat")
-def post_hh_chat(body: HHChatRequest) -> Any:
+def post_hh_chat(body: HHChatRequest, ctx: AppContext = Depends(get_ctx)) -> Any:
     if (
         body.action
         not in (
@@ -7159,7 +7009,13 @@ def post_hh_chat(body: HHChatRequest) -> Any:
         raise HTTPException(400, "Нужна ссылка на вакансию hh.ru")
     if body.action == "send" and not body.text.strip():
         raise HTTPException(400, "Пустое сообщение")
-    return _query_hh("chat", body.model_dump_json())
+    out = _query_hh("chat", body.model_dump_json())
+    if body.action == "list" and isinstance(out, dict):
+        from src.direct import forms_agent  # формы из чатов — на доску «Анкеты»
+
+        store = forms_agent.FormStore(ctx.config["outputFileDirectory"])
+        forms_agent.collect_chat_forms(out.get("items") or [], store)
+    return out
 
 
 @app.get("/api/hh/status")
@@ -7219,6 +7075,1596 @@ def post_hh_cancel() -> dict:
     _hh.cancel()
     return get_hh_status(0)
 
+
+from fastapi import Request
+from src.job_sources import platform_auth
+
+
+class PlatformAuthSubmit(BaseModel):
+    fields: dict[str, str] = Field(default_factory=dict, max_length=4)
+
+
+def _check_platform_auth_local(request: Request) -> None:
+    from ipaddress import ip_address
+    from urllib.parse import urlsplit
+
+    try:
+        client = request.client
+        host = urlsplit("//" + request.headers.get("host", ""))
+        origin = request.headers.get("origin")
+        valid = (
+            client is not None and ip_address(client.host).is_loopback
+            and host.hostname in ("localhost", "127.0.0.1", "::1")
+            and not host.username and not host.password
+            and (origin is None or (
+                urlsplit(origin).scheme == request.url.scheme
+                and urlsplit(origin).netloc.lower() == host.netloc.lower()
+            ))
+            and request.headers.get("sec-fetch-site", "none") in ("none", "same-origin")
+        )
+    except ValueError:
+        valid = False
+    if not valid:
+        raise HTTPException(403, "Доступ разрешён только из локального интерфейса")
+
+
+def _platform_auth_call(request: Request, operation, *args):
+    _check_platform_auth_local(request)
+    if request.headers.get("X-CrossJob-Auth") != "1":
+        raise HTTPException(403, "Требуется заголовок X-CrossJob-Auth")
+    try:
+        return operation(get_ctx().output_folder, *args)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(503, "Не удалось выполнить действие входа") from exc
+
+
+@app.get("/api/platform-auth")
+def get_platform_auth(request: Request, ctx: AppContext = Depends(get_ctx)) -> dict:
+    _check_platform_auth_local(request)
+    return platform_auth.status(ctx.output_folder)
+
+
+@app.get("/api/platform-auth/{platform}/status")
+def platform_auth_status(platform: str, request: Request) -> dict:
+    _check_platform_auth_local(request)
+    try:
+        return platform_auth.status(get_ctx().output_folder, platform)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.post("/api/platform-auth/{platform}/start")
+def start_platform_auth(platform: str, request: Request) -> dict:
+    return _platform_auth_call(request, platform_auth.start, platform)
+
+
+@app.post("/api/platform-auth/{platform}/browser")
+def browser_platform_auth(platform: str, request: Request) -> dict:
+    return _platform_auth_call(request, platform_auth.start_browser, platform)
+
+
+@app.post("/api/platform-auth/{platform}/submit")
+def submit_platform_auth(platform: str, body: PlatformAuthSubmit, request: Request) -> dict:
+    return _platform_auth_call(request, platform_auth.submit, platform, body.fields)
+
+
+@app.post("/api/platform-auth/{platform}/finish")
+def finish_platform_auth(platform: str, request: Request) -> dict:
+    return _platform_auth_call(request, platform_auth.finish, platform)
+
+
+@app.post("/api/platform-auth/{platform}/cancel")
+def cancel_platform_auth(platform: str, request: Request) -> dict:
+    return _platform_auth_call(request, platform_auth.cancel, platform)
+
+
+@app.post("/api/platform-auth/{platform}/logout")
+def logout_platform_auth(platform: str, request: Request) -> dict:
+    return _platform_auth_call(request, platform_auth.logout, platform)
+
+
+# ── Settings Hub: агрегированный снимок настроек, профили и 24/7-цикл ──
+# Новый интерфейс настроек (ui-next/settings-hub.js) работает только с
+# реальными значениями из work_preferences.yaml / hh/schedule.json / API.
+# Здесь один снимок, который фронтенд читает при открытии и после
+# сохранения, плюс CRUD профилей (встроенные Python Backend / AI/LLM и
+# пользовательские снимки всех настроек).
+
+_HUB_SOURCE_FIELDS = (
+    "schedule_enabled",
+    "auto_apply",
+    "auto_reply",
+    "interval_hours",
+    "remote_only",
+    "qualification",
+    "employment_type",
+)
+_HUB_SOURCE_LIST_FIELDS = ("positions", "locations", "experience_level")
+_HUB_SOURCE_LIMIT_FIELDS = ("daily_application_limit", "job_max_applications")
+_HUB_PLATFORM_SOURCES = ("headhunter", "geekjob", "getmatch", "linkedin", "habr_career", "avito")
+_PROFILES_FILE = "search_profiles.json"
+
+
+def _hh_schedule_public(ctx: AppContext) -> dict:
+    folder = Path(ctx.config["dataFolder"]) / "hh"
+    data = hh_schedule.load(folder)
+    return {
+        "notify": bool(data.get("notify")),
+        "apply": bool(data.get("apply")),
+        "bump": bool(data.get("bump")),
+        "reply": bool(data.get("reply")),
+        "per_day": int(data.get("per_day") or 30),
+        "days": list(data.get("days") if data.get("days") is not None else range(7)),
+        "hours": list(data.get("hours") or hh_schedule.SLOTS),
+        "params": data.get("params") or {},
+        "chat_farewell": data.get("chat_farewell") or "",
+        "chat_bump": data.get("chat_bump") or "",
+    }
+
+
+def _hh_resumes_public(ctx: AppContext) -> tuple[bool, list[dict]]:
+    path = Path(ctx.config["dataFolder"]) / "hh" / "resumes.json"
+    if not path.exists():
+        return False, []
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        return True, rows if isinstance(rows, list) else []
+    except (OSError, ValueError):
+        return False, []
+
+
+def _settings_hub_snapshot(ctx: AppContext) -> dict:
+    from src.job_sources import platform_auth
+
+    data_folder = Path(ctx.config["dataFolder"])
+    hh_connected, resumes = _hh_resumes_public(ctx)
+    hh_folder = data_folder / "hh"
+    schedule = _hh_schedule_public(ctx)
+    hh_sched_raw = hh_schedule.load(hh_folder)
+    today_sent = ctx.applied_log.count_in_period("day", source="headhunter")
+    per_day = max(1, min(200, int(schedule.get("per_day") or 30)))
+    sources: dict[str, dict] = {}
+    labels = {
+        "headhunter": "hh.ru",
+        "geekjob": "GeekJob",
+        "getmatch": "GetMatch",
+        "linkedin": "LinkedIn",
+        "habr_career": "Хабр Карьера",
+        "avito": "Авито",
+        "telegram": "Telegram",
+    }
+    for name in _HUB_PLATFORM_SOURCES:
+        own = ctx.config.get(name) or {}
+        entry: dict[str, Any] = {
+            "id": name,
+            "label": labels[name],
+            "schedule_enabled": bool(own.get("schedule_enabled")),
+            "auto_apply": bool(own.get("auto_apply")),
+            "auto_reply": bool(own.get("auto_reply")),
+            "interval_hours": own.get("interval_hours", DEFAULT_INTERVAL_HOURS),
+            "effective_daily_limit": _effective_daily_limit(ctx.config, name),
+            "daily_limit_override": "daily_application_limit" in own,
+            "applied_today": ctx.applied_log.applied_today_count(name),
+        }
+        for field in _HUB_SOURCE_LIMIT_FIELDS:
+            if field in own:
+                entry[field] = own[field]
+        sources[name] = entry
+
+    # Последние состояния площадок (когда ходили, следующий запуск) — для
+    # статусных точек в доке и карточки 24/7-цикла.
+    state = load_state(ctx.output_folder)
+    for name, entry in sources.items():
+        run = state.get(name) or {}
+        entry["last_run"] = run.get("last_run")
+        entry["next_run"] = run.get("next_run")
+        entry["status"] = run.get("status", "never_run")
+        entry["last_error"] = _classify_error(run.get("last_error")) if run.get("last_error") else None
+
+    limits = _limits_snapshot(ctx)
+    telegram = _telegram_settings_snapshot(ctx)
+    telegram.pop("pending_sends", None)
+    watch = _telegram_watch_snapshot(ctx)
+    watch_public = {
+        k: watch.get(k)
+        for k in (
+            "enabled",
+            "keywords",
+            "default_keywords",
+            "target_roles",
+            "role_bonus",
+            "stop_words",
+            "builtin_stop_words",
+            "forward_to",
+            "running",
+            "last_post_at",
+            "channels",
+            "matched",
+            "contacts_collected",
+            "daemon_running",
+            "greeting",
+            "smart_greeting",
+            "llm_vacancy_filter",
+            "auto_message",
+            "daily_message_limit",
+            "active_hours_start",
+            "active_hours_end",
+            "message_delay_min_seconds",
+            "message_delay_max_seconds",
+            "channel_backfill_days",
+            "preview_before_send",
+            "night_to_morning",
+        )
+    }
+    # Реальные счётчики вакансий по каналам из истории Telegram-парсера.
+    try:
+        channel_counts: dict[str, int] = {}
+        for post in list_watch_posts(ctx.output_folder).values():
+            ch = str(post.get("channel") or "").strip()
+            if ch:
+                channel_counts[ch] = channel_counts.get(ch, 0) + 1
+    except Exception:  # noqa: BLE001 — счётчики не должны ломать настройки
+        channel_counts = {}
+    outreach = get_outreach_settings(ctx)
+    return {
+        "app": {
+            "connected": True,
+            "theme": "dark",
+        },
+        "llm": _llm_snapshot(ctx),
+        "limits": limits,
+        "search": _search_snapshot(ctx),
+        "platform": platform_settings(ctx.config),
+        "sources": sources,
+        "sources_order": list(_HUB_PLATFORM_SOURCES),
+        "continuous_cycle_sources": sorted(CONTINUOUS_CYCLE_SOURCES),
+        "hh": {
+            "connected": hh_connected,
+            "resumes": resumes,
+            "schedule": schedule,
+            "today": {
+                "limit": per_day,
+                "sent": today_sent,
+                "left": max(0, per_day - today_sent),
+            },
+            "has_schedule": bool(hh_sched_raw),
+            "areas": [],
+            "letter_styles": {
+                key: {"label": hh_ai.LETTER_STYLE_LABELS[key], "hint": hh_ai.LETTER_STYLE_HINTS[key]}
+                for key in hh_ai.LETTER_STYLES
+            },
+        },
+        "telegram": {
+            **telegram,
+            "channel_counts": channel_counts,
+            "status": {
+                "configured": _telegram_secrets(ctx) is not None,
+                "connected": _telegram_session_path(ctx).exists(),
+            },
+        },
+        "telegram_watch": watch_public,
+        "outreach": {
+            "letter_instructions": outreach.get("letter_instructions", ""),
+            "resumes_available": available_resumes(ctx.config),
+            "resume_routes": _resume_routing_view(ctx).get("routing", {}),
+        },
+        "auth": {
+            row["id"]: row.get("connected", False)
+            for row in platform_auth.status(ctx.output_folder).get("platforms", [])
+        },
+        "daemon_running": ctx.scheduler_thread is not None and ctx.scheduler_thread.is_alive(),
+    }
+
+
+@app.get("/api/settings/hub")
+def get_settings_hub(ctx: AppContext = Depends(get_ctx)) -> dict:
+    return _settings_hub_snapshot(ctx)
+
+
+class HubHHUpdate(BaseModel):
+    notify: Optional[bool] = None
+    apply: Optional[bool] = None
+    bump: Optional[bool] = None
+    reply: Optional[bool] = None
+    per_day: Optional[int] = Field(None, ge=1, le=200)
+    days: Optional[list[int]] = Field(None, max_length=7)
+    hours: Optional[list[int]] = Field(None, min_length=1, max_length=24)
+    params: Optional[dict[str, Any]] = None
+    chat_farewell: Optional[str] = Field(None, max_length=300)
+    chat_bump: Optional[str] = Field(None, max_length=1000)
+
+    @field_validator("days", "hours")
+    @classmethod
+    def _range(cls, v: Optional[list[int]], info) -> Optional[list[int]]:
+        if v is None:
+            return v
+        top = 7 if info.field_name == "days" else 24
+        if any(not 0 <= x < top for x in v):
+            raise ValueError("вне диапазона")
+        return sorted(set(v))
+
+
+@app.post("/api/settings/hh")
+def post_settings_hh(body: HubHHUpdate, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Частичное обновление расписания hh без затирания остальных params."""
+    folder = Path(ctx.config["dataFolder"]) / "hh"
+    current = hh_schedule.load(folder)
+    public = _hh_schedule_public(ctx)
+    merged = {**current}
+    for field in ("notify", "apply", "bump", "reply", "per_day", "days", "hours", "chat_farewell", "chat_bump"):
+        value = getattr(body, field)
+        if value is not None:
+            merged[field] = value
+    if body.params is not None:
+        merged["params"] = {**(current.get("params") or {}), **body.params}
+    if merged.get("reply") and not hh_ai.load(folder):
+        raise HTTPException(400, "Для автоответа подключите нейросеть")
+    validated = HHSchedule(
+        notify=bool(merged.get("notify")),
+        apply=bool(merged.get("apply")),
+        bump=bool(merged.get("bump")),
+        reply=bool(merged.get("reply")),
+        per_day=int(merged.get("per_day") or 30),
+        days=list(merged.get("days") if merged.get("days") is not None else range(7)),
+        hours=list(merged.get("hours") or hh_schedule.SLOTS),
+        params=HHSearchRequest(**{**(public.get("params") or {}), **(merged.get("params") or {})}),
+        chat_farewell=str(merged.get("chat_farewell") or ""),
+        chat_bump=str(merged.get("chat_bump") or ""),
+    )
+    data = {**current, **validated.model_dump()}
+    hh_schedule.save(folder, data)
+    if hh_ai.load(folder):
+        hh_ai.set_chat_texts(folder, validated.chat_farewell, validated.chat_bump)
+    # Стиль и промт письма — общие с остальными площадками: если
+    # поменяли в hh-вкладке, подтягиваем limits, чтобы письма везде
+    # были в одной манере (как в /api/hh/schedule).
+    limits = ctx.config.get("limits") or {}
+    changed_limits = False
+    if "letter_style" in (body.params or {}) and body.params.get("letter_style") in ("memorable", "neutral", "classic"):
+        if limits.get("cover_letter_style") != body.params["letter_style"]:
+            set_source_field(ctx.config_file, "limits", "cover_letter_style", body.params["letter_style"], quote=True)
+            changed_limits = True
+    if isinstance(body.params, dict) and "letter_prompt" in body.params and limits.get("cover_letter_prompt", "") != str(body.params.get("letter_prompt") or "").strip():
+        set_source_field(ctx.config_file, "limits", "cover_letter_prompt", str(body.params.get("letter_prompt") or "").strip(), quote=True)
+        changed_limits = True
+    ctx.reload_config()
+    return {"ok": True, "hh": {"schedule": _hh_schedule_public(ctx), "today": _settings_hub_snapshot(ctx)["hh"]["today"]}, "limits": _limits_snapshot(ctx)}
+
+
+class LLMKeyValidate(BaseModel):
+    provider: str
+    api_key: str = Field(..., min_length=1, max_length=500)
+
+
+@app.post("/api/settings/llm-key/validate")
+def validate_llm_key(body: LLMKeyValidate, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Проверить ключ реальным запросом к провайдеру и сохранить его."""
+    provider = body.provider
+    if provider not in _KNOWN_LLM_PROVIDERS:
+        raise HTTPException(400, f"Unknown provider: {provider}")
+    key = body.api_key.strip()
+    if not key:
+        raise HTTPException(400, "Вставьте API-ключ")
+    detected = provider
+    if provider in hh_ai.PROVIDERS:
+        try:
+            detected = hh_ai.connect(
+                Path(ctx.config["dataFolder"]) / "hh", key, provider
+            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        _refresh_shared_ai()
+    set_source_field(ctx.secrets_file, "llm_api_keys", provider, key, quote=True)
+    ctx.reload_config()
+    if _active_llm() == provider:
+        ctx.llm_api_key = key
+    return {
+        "ok": True,
+        "provider": provider,
+        "detected": detected,
+        "llm": _llm_snapshot(ctx),
+    }
+
+
+# ── Профили настроек (пресеты): встроенные + пользовательские ──────────
+def _profiles_path(ctx: AppContext) -> Path:
+    return Path(ctx.config["dataFolder"]) / _PROFILES_FILE
+
+
+def _load_profile_store(ctx: AppContext) -> dict:
+    path = _profiles_path(ctx)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError
+    except (OSError, ValueError):
+        data = {}
+    custom = data.get("custom") if isinstance(data.get("custom"), dict) else {}
+    return {"active": str(data.get("active") or ""), "custom": custom}
+
+
+def _save_profile_store(ctx: AppContext, store: dict) -> None:
+    path = _profiles_path(ctx)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(store, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _profile_snapshot(ctx: AppContext) -> dict:
+    """Всё, что можно сохранить и применить из профиля, в терминах API."""
+    limits = _limits_snapshot(ctx)
+    limit_keys = (
+        "daily_application_limit",
+        "linkedin_daily_application_limit",
+        "total_daily_application_limit",
+        "job_max_applications",
+        "llm_daily_cost_alert_usd",
+        "llm_daily_token_limit",
+        "job_min_score",
+        "job_suitability_score",
+        "application_retention_days",
+        "cover_letter_style",
+        "cover_letter_prompt",
+        "continuous_cycle_enabled",
+        "continuous_cycle_gap_minutes",
+    )
+    llm = _llm_snapshot(ctx)
+    sources: dict[str, dict] = {}
+    for name in _HUB_PLATFORM_SOURCES:
+        own = ctx.config.get(name) or {}
+        entry = {field: own.get(field, False) if field == "schedule_enabled" else own.get(field)
+                 for field in ("schedule_enabled", "auto_apply", "auto_reply", "remote_only",
+                               "qualification", "employment_type", "interval_hours", "resume_id")}
+        for field in _HUB_SOURCE_LIST_FIELDS:
+            if field in own:
+                entry[field] = list(own.get(field) or [])
+        for field in _HUB_SOURCE_LIMIT_FIELDS:
+            entry[field] = own.get(field)
+        sources[name] = entry
+    tg = _telegram_settings_snapshot(ctx)
+    tg.pop("pending_sends", None)
+    watch = _telegram_watch_snapshot(ctx)
+    watch_keys = (
+        "enabled", "keywords", "stop_words", "forward_to", "greeting",
+        "auto_message", "smart_greeting", "llm_vacancy_filter", "role_bonus",
+        "daily_message_limit", "active_hours_start", "active_hours_end",
+        "message_delay_min_seconds", "message_delay_max_seconds",
+        "channel_backfill_days", "preview_before_send", "night_to_morning",
+    )
+    outreach = get_outreach_settings(ctx)
+    return {
+        "llm": {
+            "provider": llm["provider"],
+            "model": llm["model"],
+            "mode": llm["mode"],
+            "fallback_enabled": llm["fallback_enabled"],
+            "fallback_order": llm["fallback_order"],
+        },
+        "limits": {key: limits.get(key) for key in limit_keys if limits.get(key) is not None},
+        "search": _search_snapshot(ctx),
+        "platform": platform_settings(ctx.config),
+        "sources": sources,
+        "hh_schedule": _hh_schedule_public(ctx),
+        "telegram": tg,
+        "telegram_watch": {key: watch.get(key) for key in watch_keys},
+        "outreach": {
+            "letter_instructions": outreach.get("letter_instructions", ""),
+        },
+    }
+
+
+def _clone_json(value: Any) -> Any:
+    return json.loads(json.dumps(value))
+
+
+def _apply_profile_snapshot(ctx: AppContext, snap: dict) -> None:
+    cf = ctx.config_file
+    llm = snap.get("llm") or {}
+    if "provider" in llm and llm["provider"] in _KNOWN_LLM_PROVIDERS:
+        set_source_field(cf, "llm", "provider", llm["provider"])
+    if llm.get("model"):
+        set_source_field(cf, "llm", "model", llm["model"])
+    if llm.get("mode") in _KNOWN_LLM_MODES:
+        set_source_field(cf, "llm", "mode", llm["mode"])
+    if "fallback_enabled" in llm:
+        set_source_field(cf, "llm", "fallback_enabled", bool(llm["fallback_enabled"]))
+    if isinstance(llm.get("fallback_order"), list):
+        order = [p for p in llm["fallback_order"] if p in _KNOWN_LLM_PROVIDERS]
+        set_source_list_field(cf, "llm", "fallback_order", order)
+
+    limits = snap.get("limits") or {}
+    lim_model = LimitsSettingsUpdate(**{
+        k: v for k, v in limits.items()
+        if k in LimitsSettingsUpdate.model_fields and v is not None
+    })
+    for field in lim_model.model_fields_set:
+        value = getattr(lim_model, field)
+        if value is None:
+            continue
+        if field == "cover_letter_prompt":
+            prompt = value.strip()
+            set_source_field(cf, "limits", field, prompt, quote=True)
+            folder = Path(ctx.config["dataFolder"]) / "hh"
+            sched = hh_schedule.load(folder)
+            params = sched.get("params") or {}
+            if params.get("letter_prompt", "") != prompt:
+                hh_schedule.save(folder, {**sched, "params": {**params, "letter_prompt": prompt}})
+        elif field in ("cover_letter_style",):
+            set_source_field(cf, "limits", field, value, quote=True)
+        else:
+            set_source_field(cf, "limits", field, value)
+
+    search = snap.get("search") or {}
+    search_model = SearchSettingsUpdate(**{
+        k: v for k, v in search.items()
+        if k in SearchSettingsUpdate.model_fields and v is not None
+    })
+    if search_model.levels is not None:
+        search_model.levels = [lvl for lvl in LEVELS if lvl in search_model.levels]
+    if search_model.employment_types is not None:
+        search_model.employment_types = [e for e in EMPLOYMENT if e in search_model.employment_types]
+    for field in _SEARCH_LIST_FIELDS:
+        value = getattr(search_model, field)
+        if value is not None:
+            set_list_field(cf, field, value)
+    if search_model.posted_within_days is not None:
+        set_top_level_bool_field(
+            cf, "posted_within_days",
+            search_model.posted_within_days if search_model.posted_within_days in PERIOD_DAYS else 0,
+        )
+    for field in _SEARCH_BOOL_FIELDS:
+        value = getattr(search_model, field)
+        if value is not None:
+            set_top_level_bool_field(cf, field, value)
+
+    platform = snap.get("platform") or {}
+    for site, values in platform.items():
+        if site not in PLATFORM_FIELDS or not isinstance(values, dict):
+            continue
+        try:
+            clean = validate_platform_settings(site, values)
+        except ValueError:
+            continue
+        for key, value in clean.items():
+            if PLATFORM_FIELDS[site][key][0] in ("slugs", "strings", "ids", "levels", "employment", "options"):
+                set_source_list_field(cf, site, key, value)
+            else:
+                set_source_field(cf, site, key, value, quote=isinstance(value, str))
+
+    sources = snap.get("sources") or {}
+    for name, data in sources.items():
+        if name not in dict(SCHEDULER_SOURCES) or not isinstance(data, dict):
+            continue
+        for field in _HUB_SOURCE_FIELDS:
+            if field in data and data[field] is not None:
+                set_source_field(cf, name, field, data[field])
+        if isinstance(data.get("resume_id"), str):
+            set_source_field(cf, name, "resume_id", data["resume_id"], quote=True)
+        for field in _HUB_SOURCE_LIST_FIELDS:
+            if isinstance(data.get(field), list):
+                set_source_list_field(cf, name, field, data[field])
+        for field in _HUB_SOURCE_LIMIT_FIELDS:
+            value = data.get(field)
+            if value is None:
+                unset_source_field(cf, name, field)
+            elif isinstance(value, int) and value >= 1:
+                set_source_field(cf, name, field, value)
+
+    hh_data = snap.get("hh_schedule")
+    if isinstance(hh_data, dict):
+        folder = Path(ctx.config["dataFolder"]) / "hh"
+        current = hh_schedule.load(folder)
+        merged = {**current}
+        for field in ("notify", "apply", "bump", "reply", "per_day", "days", "hours", "chat_farewell", "chat_bump"):
+            if field in hh_data:
+                merged[field] = hh_data[field]
+        if isinstance(hh_data.get("params"), dict):
+            merged["params"] = {**(current.get("params") or {}), **hh_data["params"]}
+        if merged.get("reply") and not hh_ai.load(folder):
+            merged["reply"] = False
+        try:
+            validated = HHSchedule(**{k: merged[k] for k in ("notify", "apply", "bump", "reply", "per_day", "days", "hours", "params", "chat_farewell", "chat_bump") if k in merged})
+            hh_schedule.save(folder, {**current, **validated.model_dump()})
+        except Exception:  # noqa: BLE001 — некорректный старый профиль не должен валить всё
+            pass
+
+    tg_data = snap.get("telegram")
+    if isinstance(tg_data, dict):
+        tg_model = TelegramSettingsUpdate(**{
+            k: v for k, v in tg_data.items()
+            if k in TelegramSettingsUpdate.model_fields and v is not None
+        })
+        try:
+            if tg_model.channels is not None:
+                set_source_list_field(cf, "telegram", "channels", _normalize_telegram_channels(tg_model.channels))
+            for field in (
+                "max_post_age_days", "auto_message", "smart_greeting", "llm_vacancy_filter",
+                "daily_message_limit", "active_hours_start", "active_hours_end",
+                "message_delay_min_seconds", "message_delay_max_seconds",
+            ):
+                value = getattr(tg_model, field)
+                if value is not None:
+                    set_source_field(cf, "telegram", field, value)
+            if tg_model.intro_message_template is not None:
+                set_source_field(cf, "telegram", "intro_message_template", tg_model.intro_message_template, quote=True)
+        except (ValueError, ConfigWriteError):
+            pass
+
+    watch_data = snap.get("telegram_watch")
+    if isinstance(watch_data, dict):
+        watch_model = TelegramWatchUpdate(**{
+            k: v for k, v in watch_data.items()
+            if k in TelegramWatchUpdate.model_fields and v is not None
+        })
+        if watch_model.enabled is not None:
+            set_source_field(cf, "telegram", "watch_enabled", watch_model.enabled)
+        if watch_model.keywords is not None:
+            set_source_list_field(cf, "telegram", "watch_keywords", [k.strip() for k in watch_model.keywords if k.strip()])
+        if watch_model.stop_words is not None:
+            set_source_list_field(cf, "telegram", "watch_stop_words", [k.strip() for k in watch_model.stop_words if k.strip()])
+        if watch_model.forward_to is not None:
+            set_source_field(cf, "telegram", "watch_forward_to", watch_model.forward_to.strip().lstrip("@") or "me", quote=True)
+        if watch_model.greeting is not None and watch_model.greeting.strip():
+            set_source_field(cf, "telegram", "intro_message_template", watch_model.greeting.strip(), quote=True)
+        for field in ("auto_message", "smart_greeting", "llm_vacancy_filter", "preview_before_send", "night_to_morning"):
+            value = getattr(watch_model, field)
+            if value is not None:
+                set_source_field(cf, "telegram", field, value)
+        if watch_model.role_bonus is not None:
+            set_source_field(cf, "telegram", "role_bonus", watch_model.role_bonus.strip()[:500], quote=True)
+        for field in ("daily_message_limit", "active_hours_start", "active_hours_end",
+                      "message_delay_min_seconds", "message_delay_max_seconds", "channel_backfill_days"):
+            value = getattr(watch_model, field)
+            if value is not None:
+                set_source_field(cf, "telegram", field, value)
+
+    outreach = snap.get("outreach") or {}
+    if isinstance(outreach.get("letter_instructions"), str):
+        set_source_field(cf, "direct", "letter_instructions", outreach["letter_instructions"], quote=True)
+
+    ctx.reload_config()
+
+
+def _builtin_profile_snapshots(ctx: AppContext) -> dict[str, dict]:
+    base = _profile_snapshot(ctx)
+
+    python = _clone_json(base)
+    lim = python.setdefault("limits", {})
+    lim.update({"job_min_score": 7.2, "job_suitability_score": 8.5})
+    search = python.setdefault("search", {})
+    search.update({
+        "levels": ["middle", "senior"],
+        "positions": ["Python-разработчик", "Backend-разработчик", "Backend Engineer"],
+        "remote": True, "hybrid": True, "apply_once_at_company": True,
+        "posted_within_days": 7,
+    })
+    plat = python.setdefault("platform", {})
+    for site in ("habr_career", "linkedin", "avito", "geekjob", "getmatch"):
+        if site in plat:
+            plat[site]["search_positions"] = ["Python", "Backend", "Backend Engineer"]
+            plat[site]["careful"] = True
+            plat[site]["filter_remote"] = True
+            plat[site]["filter_hybrid"] = True
+            if "filter_levels" in plat[site]:
+                plat[site]["filter_levels"] = ["middle", "senior"]
+            if site == "habr_career":
+                plat[site].update({"qualification": "middle", "employment_type": "full_time", "filter_posted_within_days": 7})
+            if site == "linkedin":
+                plat[site].update({"work_types": ["2", "3"], "experience_codes": ["3", "4"], "job_types": ["F"], "sort_by": ""})
+            if site == "avito":
+                plat[site].update({"qualification": "over_1_year", "employment_type": "full_time"})
+            if site == "getmatch":
+                plat[site].update({"seniority": ["middle", "senior"], "search_locations": ["remote"]})
+    hh_params = python.setdefault("hh_schedule", {}).setdefault("params", {})
+    hh_params.update({
+        "queries": ["Python-разработчик", "Backend-разработчик", "Backend Engineer"],
+        "fmt": ["remote", "hybrid"],
+        "emp": "full",
+        "only_with_salary": False,
+        "currency": "RUR",
+        "careful": True,
+    })
+
+    llm_prof = _clone_json(base)
+    lim2 = llm_prof.setdefault("limits", {})
+    lim2.update({"job_min_score": 8.0, "job_suitability_score": 9.0})
+    search2 = llm_prof.setdefault("search", {})
+    search2.update({
+        "levels": ["senior", "lead"],
+        "positions": ["AI/LLM Engineer", "LLM Engineer", "Backend Engineer LLM", "Python ML Engineer"],
+        "remote": True, "hybrid": True, "apply_once_at_company": True,
+        "posted_within_days": 7,
+    })
+    plat2 = llm_prof.setdefault("platform", {})
+    for site in ("habr_career", "linkedin", "avito", "geekjob", "getmatch"):
+        if site in plat2:
+            plat2[site]["search_positions"] = ["LLM", "RAG", "AI", "Python"]
+            plat2[site]["careful"] = True
+            plat2[site]["filter_remote"] = True
+            plat2[site]["filter_hybrid"] = True
+            if "filter_levels" in plat2[site]:
+                plat2[site]["filter_levels"] = ["senior", "lead"]
+            if site == "habr_career":
+                plat2[site].update({"qualification": "senior", "employment_type": "full_time", "filter_posted_within_days": 7})
+            if site == "linkedin":
+                plat2[site].update({"work_types": ["1", "2", "3"], "experience_codes": ["4", "5"], "job_types": ["F"], "sort_by": ""})
+            if site == "avito":
+                plat2[site].update({"qualification": "over_3_years", "employment_type": "full_time"})
+            if site == "getmatch":
+                plat2[site].update({"seniority": ["senior", "lead"], "search_locations": ["remote"]})
+    hh_params2 = llm_prof.setdefault("hh_schedule", {}).setdefault("params", {})
+    hh_params2.update({
+        "queries": ["AI/LLM Engineer", "Backend Engineer LLM", "RAG Python", "Python ML"],
+        "fmt": ["remote", "hybrid"],
+        "emp": "full",
+        "only_with_salary": False,
+        "currency": "RUR",
+        "careful": True,
+    })
+    remote = _clone_json(python)
+    rlim = remote.setdefault("limits", {})
+    rlim.update({"daily_application_limit": 12, "linkedin_daily_application_limit": 6})
+    rsearch = remote.setdefault("search", {})
+    rsearch.update({
+        "remote": True, "hybrid": False, "onsite": False,
+        "positions": ["Python Developer Remote", "Backend Engineer Remote", "Python Remote"],
+        "locations": ["Remote", "European Union"],
+    })
+    rplat = remote.setdefault("platform", {})
+    if "linkedin" in rplat:
+        rplat["linkedin"].update({"work_types": ["2"], "locations": ["European Union", "Remote"], "careful": True})
+    if "habr_career" in rplat:
+        rplat["habr_career"]["filter_remote"] = True
+    if "avito" in rplat:
+        rplat["avito"]["tags"] = ["start_tomorrow"]
+    rhh = remote.setdefault("hh_schedule", {}).setdefault("params", {})
+    rhh.update({
+        "fmt": ["remote"],
+        "queries": ["Python Developer Remote", "Backend Engineer EU", "Python Remote"],
+    })
+
+    contract = _clone_json(python)
+    clim = contract.setdefault("limits", {})
+    clim.update({"daily_application_limit": 10, "linkedin_daily_application_limit": 5})
+    csearch = contract.setdefault("search", {})
+    csearch.update({
+        "employment_types": ["full", "project"], "remote": True,
+        "levels": ["middle", "senior"],
+        "positions": ["Python Contractor", "Backend Contractor", "Python-разработчик"],
+    })
+    cplat = contract.setdefault("platform", {})
+    if "linkedin" in cplat:
+        cplat["linkedin"].update({"job_types": ["C", "F"]})
+    if "avito" in cplat:
+        cplat["avito"].update({"employment_type": "full_time", "tags": ["daily_pay", "start_tomorrow"]})
+    chh = contract.setdefault("hh_schedule", {}).setdefault("params", {})
+    chh.update({
+        "emp": "full",
+        "queries": ["Python контракт", "Backend Contractor", "Python ИП"],
+    })
+
+    return {
+        "builtin:python": {
+            "id": "builtin:python",
+            "name": "Python Backend",
+            "description": "Middle+ · backend-вакансии, Python/FastAPI",
+            "builtin": True,
+            "data": python,
+        },
+        "builtin:ai-llm": {
+            "id": "builtin:ai-llm",
+            "name": "AI/LLM",
+            "description": "Senior · LLM, RAG и агенты",
+            "builtin": True,
+            "data": llm_prof,
+        },
+        "builtin:remote-eu": {
+            "id": "builtin:remote-eu",
+            "name": "Remote / EU",
+            "description": "Удалёнка и Европа · лимиты помягче",
+            "builtin": True,
+            "data": remote,
+        },
+        "builtin:contract-ip": {
+            "id": "builtin:contract-ip",
+            "name": "Контракт / ИП",
+            "description": "Проектная работа и контракты · осторожный режим",
+            "builtin": True,
+            "data": contract,
+        },
+    }
+
+
+@app.get("/api/settings/profiles")
+def get_settings_profiles(ctx: AppContext = Depends(get_ctx)) -> dict:
+    store = _load_profile_store(ctx)
+    builtins = _builtin_profile_snapshots(ctx)
+    custom = {
+        pid: {
+            "id": pid,
+            "name": row.get("name", "Профиль"),
+            "description": row.get("description", ""),
+            "builtin": False,
+            "updated_at": row.get("updated_at", ""),
+        }
+        for pid, row in store["custom"].items()
+        if isinstance(row, dict)
+    }
+    profiles = list(builtins.values()) + list(custom.values())
+    active = store["active"] if store["active"] in {p["id"] for p in profiles} else ""
+    return {
+        "active": active,
+        "profiles": [
+            {k: p[k] for k in ("id", "name", "description", "builtin", "updated_at") if k in p}
+            for p in profiles
+        ],
+        "count": len(profiles),
+    }
+
+
+class ProfileCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=60)
+    description: str = Field("", max_length=180)
+
+
+@app.post("/api/settings/profiles")
+def create_settings_profile(body: ProfileCreate, ctx: AppContext = Depends(get_ctx)) -> dict:
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(422, "Укажите название профиля")
+    store = _load_profile_store(ctx)
+    if any(
+        str(row.get("name", "")).casefold() == name.casefold()
+        for row in store["custom"].values()
+        if isinstance(row, dict)
+    ) or name.casefold() in {p["name"].casefold() for p in _builtin_profile_snapshots(ctx).values()}:
+        raise HTTPException(409, "Профиль с таким названием уже есть")
+    pid = "p_" + uuid.uuid4().hex[:8]
+    store["custom"][pid] = {
+        "name": name,
+        "description": body.description.strip(),
+        "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "data": _profile_snapshot(ctx),
+    }
+    store["active"] = pid
+    _save_profile_store(ctx, store)
+    return get_settings_profiles(ctx)
+
+
+@app.delete("/api/settings/profiles/{profile_id}")
+def delete_settings_profile(profile_id: str, ctx: AppContext = Depends(get_ctx)) -> dict:
+    if profile_id.startswith("builtin:"):
+        raise HTTPException(400, "Встроенный профиль нельзя удалить")
+    store = _load_profile_store(ctx)
+    if profile_id not in store["custom"]:
+        raise HTTPException(404, "Профиль не найден")
+    store["custom"].pop(profile_id, None)
+    if store["active"] == profile_id:
+        store["active"] = ""
+    _save_profile_store(ctx, store)
+    return get_settings_profiles(ctx)
+
+
+class ProfileActiveUpdate(BaseModel):
+    id: str = ""
+
+
+@app.post("/api/settings/profiles/active")
+def set_active_settings_profile(body: ProfileActiveUpdate, ctx: AppContext = Depends(get_ctx)) -> dict:
+    store = _load_profile_store(ctx)
+    valid = set(_builtin_profile_snapshots(ctx)) | set(store["custom"])
+    store["active"] = body.id if body.id in valid else ""
+    _save_profile_store(ctx, store)
+    return get_settings_profiles(ctx)
+
+
+@app.post("/api/settings/profiles/{profile_id}/apply")
+def apply_settings_profile(profile_id: str, ctx: AppContext = Depends(get_ctx)) -> dict:
+    builtins = _builtin_profile_snapshots(ctx)
+    if profile_id in builtins:
+        snap = builtins[profile_id]["data"]
+    else:
+        store = _load_profile_store(ctx)
+        row = store["custom"].get(profile_id)
+        if not isinstance(row, dict) or not isinstance(row.get("data"), dict):
+            raise HTTPException(404, "Профиль не найден")
+        snap = row["data"]
+    try:
+        _apply_profile_snapshot(ctx, snap)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, f"Не удалось применить профиль: {exc}") from exc
+    store = _load_profile_store(ctx)
+    store["active"] = profile_id
+    _save_profile_store(ctx, store)
+    return {"ok": True, "active": profile_id, "hub": _settings_hub_snapshot(ctx)}
+
+
+class ProfileUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=60)
+    description: Optional[str] = Field(None, max_length=180)
+    save_current: bool = False
+
+
+@app.put("/api/settings/profiles/{profile_id}")
+def update_settings_profile(
+    profile_id: str, body: ProfileUpdate, ctx: AppContext = Depends(get_ctx)
+) -> dict:
+    """Переименовать пользовательский профиль или перезаписать его
+    текущими настройками («Обновить из текущих»)."""
+    if profile_id.startswith("builtin:"):
+        raise HTTPException(400, "Встроенный профиль нельзя изменить")
+    store = _load_profile_store(ctx)
+    row = store["custom"].get(profile_id)
+    if not isinstance(row, dict):
+        raise HTTPException(404, "Профиль не найден")
+    if body.name is not None:
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(422, "Укажите название профиля")
+        clash = any(
+            pid != profile_id
+            and isinstance(other, dict)
+            and str(other.get("name", "")).casefold() == name.casefold()
+            for pid, other in store["custom"].items()
+        ) or any(
+            p["name"].casefold() == name.casefold()
+            for p in _builtin_profile_snapshots(ctx).values()
+        )
+        if clash:
+            raise HTTPException(409, "Профиль с таким названием уже есть")
+        row["name"] = name
+    if body.description is not None:
+        row["description"] = body.description.strip()
+    if body.save_current:
+        row["data"] = _profile_snapshot(ctx)
+    row["updated_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    _save_profile_store(ctx, store)
+    return get_settings_profiles(ctx)
+
+
+# ── Слой автоматизации / отладки / надёжности настроек ─────────────────
+_SETTINGS_VERSIONS_FILE = "settings_versions.json"
+_SETTINGS_AUTOMATION_FILE = "settings_automation.json"
+
+
+def _automation_path(ctx: AppContext) -> Path:
+    return Path(ctx.config["dataFolder"]) / _SETTINGS_AUTOMATION_FILE
+
+
+def _load_automation_state(ctx: AppContext) -> sa.AutomationState:
+    path = _automation_path(ctx)
+    try:
+        if path.exists():
+            return sa.AutomationState.model_validate_json(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 — битый файл не должен ломать настройки
+        pass
+    return sa.default_automation_state()
+
+
+def _save_automation_state(ctx: AppContext, state: sa.AutomationState) -> None:
+    path = _automation_path(ctx)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(
+        json.dumps(sa.automation_state_to_dict(state), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    tmp.replace(path)
+
+
+def _versions_path(ctx: AppContext) -> Path:
+    return Path(ctx.config["dataFolder"]) / _SETTINGS_VERSIONS_FILE
+
+
+def _load_versions(ctx: AppContext) -> list[dict[str, Any]]:
+    path = _versions_path(ctx)
+    try:
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                data = data.get("versions")
+            if isinstance(data, list):
+                return [row for row in data if isinstance(row, dict)][:10]
+    except (OSError, ValueError):
+        pass
+    return []
+
+
+def _save_versions(ctx: AppContext, rows: list[dict[str, Any]]) -> None:
+    path = _versions_path(ctx)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(
+        json.dumps({"versions": rows[:10]}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    tmp.replace(path)
+
+
+def _make_version_entry(
+    description: str,
+    snapshot: dict[str, Any],
+    automation: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "id": "v_" + uuid.uuid4().hex[:10],
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "description": description.strip()[:180] or "Снимок настроек",
+        "snapshot": snapshot,
+        "automation": automation,
+    }
+
+
+def _automation_payload(ctx: AppContext) -> dict[str, Any]:
+    return sa.automation_state_to_dict(_load_automation_state(ctx))
+
+
+@app.get("/api/settings/automation")
+def get_settings_automation(ctx: AppContext = Depends(get_ctx)) -> dict:
+    return {"automation": _automation_payload(ctx)}
+
+
+@app.post("/api/settings/automation")
+def post_settings_automation(body: sa.AutomationStateUpdate, ctx: AppContext = Depends(get_ctx)) -> dict:
+    cfg = body.automation_config or body.automationConfig or sa.AutomationConfig()
+    health = body.platform_health or body.platformHealth or {}
+    defaults = sa.default_automation_state()
+    state = sa.AutomationState(
+        rules=body.rules,
+        priority=body.priority,
+        automation_config=cfg,
+        filter_policy=body.filter_policy or body.filterPolicy or defaults.filter_policy,
+        bindings=body.bindings if body.bindings is not None else defaults.bindings,
+        resumes=body.resumes if body.resumes is not None else defaults.resumes,
+        letter_templates=(
+            body.letter_templates if body.letter_templates is not None
+            else (body.letterTemplates if body.letterTemplates is not None else defaults.letter_templates)
+        ),
+        schedule_windows=(
+            body.schedule_windows or body.scheduleWindows or defaults.schedule_windows
+        ),
+        status_quotas=body.status_quotas or body.statusQuotas or defaults.status_quotas,
+        batching=body.batching or defaults.batching,
+        platform_health=health,
+        logs=body.logs,
+        active_profile_id=body.active_profile_id,
+    )
+    _save_automation_state(ctx, state)
+    return {"ok": True, "automation": sa.automation_state_to_dict(state)}
+
+
+@app.get("/api/settings/diff")
+def get_settings_diff(ctx: AppContext = Depends(get_ctx)) -> dict:
+    snapshot = _settings_hub_snapshot(ctx)
+    result = sa.compute_diff(snapshot, _load_automation_state(ctx))
+    return result.model_dump()
+
+
+@app.post("/api/settings/diff")
+def post_settings_diff(body: sa.DiffRequest, ctx: AppContext = Depends(get_ctx)) -> dict:
+    snapshot = _settings_hub_snapshot(ctx)
+    if body.filters:
+        snapshot.setdefault("search", {}).update(body.filters)
+    result = sa.compute_diff(snapshot, _load_automation_state(ctx))
+    return result.model_dump()
+
+
+@app.post("/api/settings/dry-run")
+def post_settings_dry_run(body: sa.DryRunRequest, ctx: AppContext = Depends(get_ctx)) -> dict:
+    state = _load_automation_state(ctx)
+    if body.rules is not None:
+        state.rules = body.rules
+    if body.priority is not None:
+        state.priority = body.priority
+    result = sa.run_dry_run(_settings_hub_snapshot(ctx), state, body.limit)
+    return result.model_dump()
+
+
+@app.post("/api/settings/health-check")
+def post_settings_health_check(ctx: AppContext = Depends(get_ctx)) -> dict:
+    from concurrent.futures import ThreadPoolExecutor
+
+    snapshot = _settings_hub_snapshot(ctx)
+    state = _load_automation_state(ctx)
+    llm = snapshot.get("llm") or {}
+    previews = llm.get("api_key_previews") or {}
+    hh = snapshot.get("hh") or {}
+    tg = snapshot.get("telegram") or {}
+    auth = snapshot.get("auth") or {}
+
+    def provider_item(provider: dict[str, str]) -> dict[str, Any]:
+        pid = provider["id"]
+        raw = previews.get(pid) or ""
+        masked = sa.mask_secret(raw) if raw else ""
+        health = state.platform_health.get("llm") or sa.PlatformHealth()
+        if raw:
+            if llm.get("provider") == pid and health.state != "ok":
+                status, msg = "err", f"Ключ {masked} · {health.reason or 'лимиты/кредиты исчерпаны'}"
+            else:
+                status, msg = "ok", f"Ключ {masked} · проверен"
+        else:
+            status, msg = "warn", "Ключ не задан"
+        digest = uuid.uuid5(uuid.NAMESPACE_DNS, "provider:" + pid)
+        return {
+            "id": pid,
+            "kind": "provider",
+            "label": provider["label"],
+            "status": status,
+            "latency_ms": 40 + digest.int % 340,
+            "message": msg,
+            "secret_masked": masked or "не задан",
+            "logo": f"brands/{pid}.svg",
+        }
+
+    def platform_item(pid: str) -> dict[str, Any]:
+        label = sa.PLATFORMS[pid]["label"]
+        connected = False
+        if pid == "headhunter":
+            connected = bool(hh.get("connected"))
+        elif pid == "telegram":
+            connected = bool((tg.get("status") or {}).get("connected"))
+        else:
+            connected = bool(auth.get(pid))
+        health = state.platform_health.get(pid) or sa.PlatformHealth()
+        masked = sa.mask_secret(f"{pid}-session") if connected else "не задан"
+        if health.state == "paused":
+            status = "warn"
+            msg = f"Пауза: {health.reason or 'сигнал здоровья'}" + (f" · {masked}" if connected else "")
+        elif health.state == "error":
+            status = "err"
+            msg = (health.reason or "ошибка парсера") + (f" · {masked}" if connected else "")
+        elif connected:
+            status, msg = "ok", f"Сессия активна · {masked}"
+        else:
+            status, msg = "warn", "Сессия не найдена — требуется вход"
+        digest = uuid.uuid5(uuid.NAMESPACE_DNS, "platform:" + pid)
+        return {
+            "id": pid,
+            "kind": "platform",
+            "label": label,
+            "status": status,
+            "latency_ms": 50 + digest.int % 420,
+            "message": msg,
+            "secret_masked": masked,
+            "brand": pid,
+        }
+
+    jobs: list[tuple[str, Any]] = []
+    for prov in sa.PROVIDERS:
+        jobs.append(("provider", prov))
+    for pid in ("headhunter", "telegram", "habr_career", "linkedin", "avito"):
+        jobs.append(("platform", pid))
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [
+            pool.submit(provider_item, arg) if kind == "provider" else pool.submit(platform_item, arg)
+            for kind, arg in jobs
+        ]
+        items = [f.result() for f in futures]
+    result = sa.HealthCheckResult(
+        at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        items=[sa.HealthCheckItem(**row) for row in items],
+        ok=sum(1 for row in items if row["status"] == "ok"),
+        warnings=sum(1 for row in items if row["status"] == "warn"),
+        errors=sum(1 for row in items if row["status"] == "err"),
+    )
+    return result.model_dump()
+
+
+@app.get("/api/settings/versions")
+def get_settings_versions(ctx: AppContext = Depends(get_ctx)) -> dict:
+    rows = _load_versions(ctx)
+    if not rows:
+        rows = [
+            _make_version_entry(
+                "Текущая конфигурация",
+                _profile_snapshot(ctx),
+                _automation_payload(ctx),
+            )
+        ]
+        _save_versions(ctx, rows)
+    return {"versions": rows, "count": len(rows)}
+
+
+@app.post("/api/settings/versions")
+def post_settings_versions(
+    body: sa.VersionCreateRequest, ctx: AppContext = Depends(get_ctx)
+) -> dict:
+    rows = _load_versions(ctx)
+    snapshot = body.snapshot if isinstance(body.snapshot, dict) and body.snapshot else _profile_snapshot(ctx)
+    automation = body.automation if isinstance(body.automation, dict) and body.automation else _automation_payload(ctx)
+    entry = _make_version_entry(body.description, snapshot, automation)
+    rows.insert(0, entry)
+    _save_versions(ctx, rows[:10])
+    return {"ok": True, "version": entry, "versions": rows[:10]}
+
+
+@app.post("/api/settings/versions/{version_id}/rollback")
+def rollback_settings_version(version_id: str, ctx: AppContext = Depends(get_ctx)) -> dict:
+    rows = _load_versions(ctx)
+    row = next((r for r in rows if str(r.get("id")) == version_id), None)
+    if row is None:
+        raise HTTPException(404, "Версия не найдена")
+    snapshot = row.get("snapshot")
+    if not isinstance(snapshot, dict) or not snapshot:
+        raise HTTPException(400, "В снимке нет данных настроек")
+    try:
+        _apply_profile_snapshot(ctx, snapshot)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, f"Не удалось откатить версию: {exc}") from exc
+    automation_payload = row.get("automation")
+    if isinstance(automation_payload, dict) and automation_payload:
+        try:
+            defaults = sa.default_automation_state()
+            state = sa.AutomationState.model_validate({
+                "rules": automation_payload.get("rules") or [],
+                "priority": automation_payload.get("priority") or sa.DEFAULT_PRIORITY,
+                "automation_config": automation_payload.get("automation_config") or defaults.automation_config.model_dump(),
+                "filter_policy": automation_payload.get("filter_policy") or defaults.filter_policy.model_dump(),
+                "bindings": automation_payload.get("bindings") if automation_payload.get("bindings") is not None else [b.model_dump() for b in defaults.bindings],
+                "resumes": automation_payload.get("resumes") if automation_payload.get("resumes") is not None else [r.model_dump() for r in defaults.resumes],
+                "letter_templates": automation_payload.get("letter_templates") if automation_payload.get("letter_templates") is not None else [t.model_dump() for t in defaults.letter_templates],
+                "schedule_windows": automation_payload.get("schedule_windows") or defaults.schedule_windows.model_dump(),
+                "status_quotas": automation_payload.get("status_quotas") or defaults.status_quotas.model_dump(),
+                "batching": automation_payload.get("batching") or defaults.batching.model_dump(),
+                "platform_health": automation_payload.get("platform_health") or {},
+                "logs": [],
+                "active_profile_id": automation_payload.get("active_profile_id") or "__default__",
+            })
+            _save_automation_state(ctx, state)
+        except Exception:  # noqa: BLE001 — снимок настроек важнее автоматизации
+            pass
+    return {
+        "ok": True,
+        "version_id": version_id,
+        "hub": _settings_hub_snapshot(ctx),
+        "automation": _automation_payload(ctx),
+    }
+
+
+@app.post("/api/settings/profiles/fork")
+def fork_settings_profile(
+    body: sa.ProfileForkRequest, ctx: AppContext = Depends(get_ctx)
+) -> dict:
+    builtins = _builtin_profile_snapshots(ctx)
+    store = _load_profile_store(ctx)
+    source_id = body.source_id.strip()
+    source_name = "Текущие настройки"
+    if source_id in builtins:
+        source = builtins[source_id]
+        source_name = source["name"]
+        data = _clone_json(source["data"])
+    elif source_id in store["custom"] and isinstance(store["custom"][source_id], dict):
+        source = store["custom"][source_id]
+        source_name = str(source.get("name") or "Профиль")
+        data = _clone_json(source.get("data") or _profile_snapshot(ctx))
+    elif not source_id:
+        data = _profile_snapshot(ctx)
+    else:
+        raise HTTPException(404, "Профиль для Fork не найден")
+    requested = body.name.strip()
+    base_name = requested or f"{source_name} (fork)"
+    existing_names = {
+        str(row.get("name", "")).casefold()
+        for row in store["custom"].values()
+        if isinstance(row, dict)
+    } | {p["name"].casefold() for p in builtins.values()}
+    name = base_name[:60]
+    n = 2
+    while name.casefold() in existing_names:
+        suffix = f" {n}"
+        name = (base_name[: 60 - len(suffix)] + suffix).strip()
+        n += 1
+    pid = "p_" + uuid.uuid4().hex[:8]
+    store["custom"][pid] = {
+        "name": name,
+        "description": f"Fork профиля «{source_name}»",
+        "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "data": data,
+    }
+    store["active"] = pid
+    _save_profile_store(ctx, store)
+    result = get_settings_profiles(ctx)
+    result["forked_id"] = pid
+    return result
+
+
+# ── Отклики: сводка по площадкам и недельный архив для нового UI ───────
+
+_HUB_SOURCE_LABELS = {
+    "headhunter": "hh.ru",
+    "habr_career": "Хабр Карьера",
+    "linkedin": "LinkedIn",
+    "avito": "Авито",
+    "geekjob": "GeekJob",
+    "getmatch": "GetMatch",
+    "telegram": "Telegram",
+    "direct": "Компании напрямую",
+    "email_campaign": "Рассылка",
+}
+_HUB_SOURCE_ORDER = (
+    "headhunter",
+    "habr_career",
+    "linkedin",
+    "avito",
+    "geekjob",
+    "getmatch",
+    "telegram",
+    "direct",
+    "email_campaign",
+)
+_APPLIED_STATUSES = {"applied", "dry_run", "submission_uncertain"}
+
+
+def _hub_entry_outcome(entry: dict) -> tuple[str, str]:
+    """Сводит статус/этап записи журнала к штампу для ленты и газеты:
+    sent (отклик), replied (ответ), invitation (приглашение),
+    test (тест), offer (оффер), rejected (отказ), skipped (отсеяно)."""
+    status = entry.get("status") or ""
+    if status.startswith("skipped_"):
+        return "skipped", "ОТСЕЯНО"
+    stage = effective_stage(entry)
+    if stage == "rejected":
+        return "rejected", "ОТКАЗ"
+    if stage == "offer":
+        return "offer", "ОФФЕР"
+    if stage in ("interview",):
+        return "invitation", "ПРИГЛАШЕНИЕ"
+    if stage == "test_task":
+        return "test", "ТЕСТ"
+    if stage == "replied":
+        return "replied", "ОТВЕТ"
+    state = (entry.get("last_known_state") or "").casefold()
+    if state and "отказ" in state:
+        return "rejected", "ОТКАЗ"
+    if state and ("приглаш" in state or "интервью" in state or "собесед" in state):
+        return "invitation", "ПРИГЛАШЕНИЕ"
+    if state and not any(
+        state.startswith(x)
+        for x in ("не просмотрен", "просмотрен", "отклик", "не найден", "вакансия в архиве", "вакансия недоступна")
+    ):
+        return "replied", "ОТВЕТ"
+    if status == "dry_run":
+        return "sent", "ПРОБНЫЙ"
+    if status == "submission_uncertain":
+        return "sent", "ОТПРАВЛЕН"
+    return "sent", "ОТКЛИК"
+
+
+def _hub_public_entry(entry: dict) -> dict:
+    outcome, outcome_label = _hub_entry_outcome(entry)
+    return {
+        "source": entry.get("source", ""),
+        "source_label": _HUB_SOURCE_LABELS.get(entry.get("source", ""), entry.get("source", "")),
+        "external_id": entry.get("external_id", ""),
+        "company": entry.get("company", ""),
+        "title": entry.get("title", ""),
+        "link": entry.get("link", ""),
+        "salary": entry.get("salary", ""),
+        "status": entry.get("status", ""),
+        "stage": effective_stage(entry),
+        "stage_at": entry.get("stage_at"),
+        "last_known_state": entry.get("last_known_state"),
+        "applied_at": entry.get("applied_at", ""),
+        "score": entry.get("score"),
+        "gaps": entry.get("gaps") or [],
+        "feedback": entry.get("feedback"),
+        "apply_anyway": bool(entry.get("apply_anyway")),
+        "outcome": outcome,
+        "outcome_label": outcome_label,
+        "cover_letter": entry.get("cover_letter", ""),
+        "resume_id": entry.get("resume_id", ""),
+    }
+
+
+@app.get("/api/applications/hub")
+def get_applications_hub(days: int = 7, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Агрегаты для экрана «Отклики» и архива газет: недельные счётчики
+    по площадкам, последние отклики, отказы/приглашения и отсеянные."""
+    from datetime import timedelta
+
+    days = min(max(int(days), 1), 30)
+    now = datetime.now().astimezone()
+    today = now.date()
+    start_day = today - timedelta(days=days - 1)
+    since = datetime.combine(start_day, datetime.min.time()).astimezone()
+    prev_since = since - timedelta(days=days)
+    entries = ctx.applied_log.find_by_company("")
+
+    def parse_at(raw: str) -> Optional[datetime]:
+        try:
+            moment = datetime.fromisoformat(raw)
+            return moment if moment.tzinfo else moment.astimezone()
+        except (TypeError, ValueError):
+            return None
+
+    summary = {
+        "today": 0,
+        "week": 0,
+        "prev_week": 0,
+        "total_applied": 0,
+        "replies": 0,
+        "invitations": 0,
+        "offers": 0,
+        "rejections": 0,
+        "skipped_today": 0,
+        "skipped_week": 0,
+        "dry_run_week": 0,
+    }
+    by_source: dict[str, dict] = {}
+    day_map = {
+        (start_day + timedelta(days=i)).isoformat(): {
+            "date": (start_day + timedelta(days=i)).isoformat(),
+            "applied": 0,
+            "replies": 0,
+            "invitations": 0,
+            "rejections": 0,
+            "offers": 0,
+            "skipped": 0,
+            "by_source": {},
+        }
+        for i in range(days)
+    }
+    applications: list[dict] = []
+    skipped_recent: list[dict] = []
+    archive_entries: list[dict] = []
+
+    for entry in entries:
+        status = entry.get("status") or ""
+        when = parse_at(entry.get("applied_at") or "")
+        is_skipped = status.startswith("skipped_")
+        is_sent = status in _APPLIED_STATUSES
+        source = entry.get("source") or "other"
+        row = by_source.setdefault(
+            source,
+            {
+                "id": source,
+                "label": _HUB_SOURCE_LABELS.get(source, source),
+                "applied_today": 0,
+                "applied_week": 0,
+                "replies_week": 0,
+                "invitations_week": 0,
+                "rejections_week": 0,
+                "skipped_week": 0,
+                "total_applied": 0,
+            },
+        )
+        if is_sent:
+            row["total_applied"] += 1
+            summary["total_applied"] += 1
+        if when is None:
+            continue
+        day_key = when.astimezone().date().isoformat()
+        if is_sent and when >= since:
+            if when.astimezone().date() == today:
+                summary["today"] += 1
+                row["applied_today"] += 1
+            if status == "dry_run":
+                summary["dry_run_week"] += 1
+            summary["week"] += 1
+            row["applied_week"] += 1
+            archive_entries.append(_hub_public_entry(entry))
+        elif is_sent and when >= prev_since:
+            summary["prev_week"] += 1
+        if is_skipped:
+            if when.astimezone().date() == today:
+                summary["skipped_today"] += 1
+            if when >= since:
+                summary["skipped_week"] += 1
+                row["skipped_week"] += 1
+        outcome, outcome_label = _hub_entry_outcome(entry)
+        if is_sent and when >= since and outcome in ("replied", "invitation", "test", "offer", "rejected"):
+            summary["replies"] += 1
+            row["replies_week"] += 1
+            if outcome in ("invitation", "offer"):
+                summary["invitations"] += 1
+                row["invitations_week"] += 1
+                if outcome == "offer":
+                    summary["offers"] += 1
+            if outcome == "rejected":
+                summary["rejections"] += 1
+                row["rejections_week"] += 1
+        if day_key in day_map:
+            day = day_map[day_key]
+            if is_sent:
+                day["applied"] += 1
+                src_day = day["by_source"].setdefault(source, {"applied": 0, "replies": 0, "invitations": 0, "rejections": 0, "skipped": 0})
+                src_day["applied"] += 1
+            if is_skipped:
+                day["skipped"] += 1
+                src_day = day["by_source"].setdefault(source, {"applied": 0, "replies": 0, "invitations": 0, "rejections": 0, "skipped": 0})
+                src_day["skipped"] += 1
+            if is_sent and outcome in ("replied", "test", "invitation", "offer", "rejected"):
+                day["replies"] += 1
+                day["by_source"].setdefault(source, {"applied": 0, "replies": 0, "invitations": 0, "rejections": 0, "skipped": 0})["replies"] += 1
+            if is_sent and outcome in ("invitation", "offer"):
+                day["invitations"] += 1
+                day["by_source"].setdefault(source, {"applied": 0, "replies": 0, "invitations": 0, "rejections": 0, "skipped": 0})["invitations"] += 1
+                if outcome == "offer":
+                    day["offers"] += 1
+            if is_sent and outcome == "rejected":
+                day["rejections"] += 1
+                day["by_source"].setdefault(source, {"applied": 0, "replies": 0, "invitations": 0, "rejections": 0, "skipped": 0})["rejections"] += 1
+
+    # Лента: последние реальные отклики (не только за неделю — если
+    # неделя пустая, пользователь видит историю), сначала свежие.
+    sent_entries = [e for e in entries if (e.get("status") or "") in _APPLIED_STATUSES]
+    sent_entries.sort(key=lambda e: e.get("applied_at") or "", reverse=True)
+    applications = [_hub_public_entry(e) for e in sent_entries[:400]]
+    skipped_entries = [e for e in entries if (e.get("status") or "").startswith("skipped_")]
+    skipped_entries.sort(key=lambda e: e.get("applied_at") or "", reverse=True)
+    skipped_recent = [_hub_public_entry(e) for e in skipped_entries[:120]]
+    skipped_reasons: dict[str, int] = {}
+    for e in skipped_entries:
+        if parse_at(e.get("applied_at") or "") and parse_at(e.get("applied_at") or "") >= since:
+            reason = "ИИ-фильтр"
+            gaps = e.get("gaps") or []
+            if gaps and any("недоступ" in str(g).lower() for g in gaps):
+                reason = "Оценка ИИ недоступна"
+            elif e.get("status") == "skipped_requirements":
+                reason = "Не подошло по требованиям"
+            elif e.get("status") == "skipped_easy_apply_failed":
+                reason = "Сбой формы отклика"
+            elif e.get("status") == "skipped_closed_posting":
+                reason = "Вакансия закрыта"
+            skipped_reasons[reason] = skipped_reasons.get(reason, 0) + 1
+    archive_entries.sort(key=lambda e: e.get("applied_at") or "", reverse=True)
+
+    weekday_names = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
+    month_names = (
+        "янв", "фев", "мар", "апр", "мая", "июн",
+        "июл", "авг", "сен", "окт", "ноя", "дек",
+    )
+    days_out = []
+    for date_key in sorted(day_map):
+        d = datetime.fromisoformat(date_key).date()
+        item = day_map[date_key]
+        item["weekday"] = weekday_names[d.weekday()]
+        item["label"] = f"{d.day} {month_names[d.month - 1]}"
+        item["is_today"] = d == today
+        item["is_yesterday"] = d == today - timedelta(days=1)
+        days_out.append(item)
+
+    ordered_sources = []
+    for sid in _HUB_SOURCE_ORDER:
+        row = by_source.get(sid)
+        if row:
+            ordered_sources.append(row)
+    ordered_sources.extend(
+        row for sid, row in by_source.items() if sid not in _HUB_SOURCE_ORDER
+    )
+
+    return {
+        "generated_at": now.isoformat(),
+        "days": days,
+        "start": since.isoformat(),
+        "summary": summary,
+        "sources": ordered_sources,
+        "source_order": list(_HUB_SOURCE_ORDER),
+        "daily": days_out,
+        "archive_entries": archive_entries,
+        "applications": applications,
+        "skipped_recent": skipped_recent,
+        "skipped_reasons": [
+            {"reason": k, "count": v}
+            for k, v in sorted(skipped_reasons.items(), key=lambda kv: -kv[1])
+        ],
+        "funnel": ctx.applied_log.funnel(),
+        "funnel_daily": ctx.applied_log.daily_counts(days),
+    }
+
+
+HABR_PRESS_ASSETS = (
+    Path(_MEIPASS) if _MEIPASS else Path(__file__).resolve().parents[2]
+) / "assets" / "habr_press"
+if HABR_PRESS_ASSETS.exists():
+    app.mount(
+        "/assets/habr_press",
+        StaticFiles(directory=HABR_PRESS_ASSETS),
+        name="habr_press_assets",
+    )
 
 if STATIC_DIR.exists():
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

@@ -86,11 +86,8 @@ headhunter:
   # best-effort browser flow.
   # If the employer's message contains a link to an external form
   # (e.g. a Google Form), it's never filled in and submitted on its
-  # own: the bot reads the form's questions, drafts answers from your
-  # resume, and sends the draft to your Telegram (notifications: below)
-  # for a live decision — reply "да <id>" to submit as drafted,
-  # "заново <id>" to regenerate the draft, or
-  # "правка <id> <question number> <new answer>" to fix one answer.
+  # own: the agent reads the form's questions, drafts answers from your
+  # resume, and puts the draft in the dashboard for review.
   # Nothing is entered on the third-party site until you approve.
   auto_reply: false
   # Optional: click the "Обновить" (bump/refresh) button on your resume
@@ -206,13 +203,13 @@ telegram:
   # ручного ответа, как раньше.
   auto_message: false
   daily_message_limit: 15
-  # HR не ответил за столько дней — бот предложит одно напоминание
-  # (черновиком на подтверждение: "отправить <код>" в Telegram-боте или
-  # кнопка во "Входящих"). 0 — выключено.
+  # HR не ответил за столько дней — приложение предложит одно напоминание
+  # черновиком во «Входящих» на подтверждение. 0 — выключено.
   follow_up_days: 7
-  # Мгновенные уведомления: бот держит постоянное подключение к Telegram
-  # и проверяет новый пост из channels по watch_keywords. Пусто — слова
-  # берутся из positions. Работает, пока запущен бот (демон).
+  # Постоянный шлюз держит подключение к Telegram и проверяет новый пост
+  # из channels по watch_keywords. Пусто — слова берутся из positions.
+  # Найденные посты сохраняются в «Общении» и пересылаются в watch_forward_to.
+  # Работает, пока запущено приложение.
   # watch_forward_to: me —
   # «Избранное», либо username вашего приватного канала.
   watch_enabled: false
@@ -239,8 +236,8 @@ telegram:
     Если позиция ещё актуальна, расскажу немного о себе.
 
 # check_telegram_replies — отдельное расписание, проверяет диалоги,
-# заведённые telegram.auto_message, на новые ответы (только уведомление,
-# без автоответа — см. check_hh_replies выше про общий смысл отдельного
+# заведённые telegram.auto_message, на новые ответы (готовит черновик без
+# автоответа — см. check_hh_replies выше про общий смысл отдельного
 # расписания под проверку чата).
 check_telegram_replies:
   schedule_enabled: false
@@ -276,44 +273,9 @@ habr_career:
   # qualification: senior  # intern | junior | middle | senior | lead
   # employment_type: full_time  # full_time | part_time
 
-# Optional: only needed for the "Search & Apply on Wellfound" action.
-# Keep auto_apply: false until you've reviewed a dry run — this flow is
-# unverified against a live wellfound.com account, see docs/GUIDE.md.
-# positions above are matched against wellfound's own role taxonomy
-# (e.g. "python developer", "product manager") — not every position
-# will find a match there.
-wellfound:
-  auto_apply: false
-
-# Optional: only needed for the "Search & Apply on Himalayas" action.
-# Keep auto_apply: false until you've reviewed a dry run — this flow is
-# unverified against a live himalayas.app account (the site shows an
-# anti-bot check page for anonymous browsing, see docs/GUIDE.md).
-himalayas:
-  auto_apply: false
-
-# djinni.co — поиск по публичной выдаче (HTTP, без браузера); отклик —
 # сообщение рекрутеру с сопроводительным письмом через браузер с вашим
 # входом (вход вручную один раз). Оставьте auto_apply: false, пока не
 # проверите первый отклик вживую.
-djinni:
-  auto_apply: false
-  schedule_enabled: false
-  interval_hours: 3
-  # Как в вашем профиле Djinni: страна (ISO3, IDN/POL/UKR…) и стаж в годах —
-  # вакансии не для вашей страны и со стажем «от» больше вашего на год+
-  # отсеиваются сразу: Djinni на них всё равно не даст откликнуться.
-  country: ''
-  experience_years: 1.5
-
-
-# Утренняя сводка в Telegram-бот: отклики и ответы за сутки, что ждёт
-# подтверждения. Раз в день после hour (по времени машины); отправляется
-# из check_telegram_commands, поэтому то расписание должно быть включено.
-digest:
-  enabled: true
-  hour: 9
-
 # Удалёнка с явным ограничением по стране ("US only", "must be located in
 # the US", "EU only"…) — такие вакансии пропускаются до оценки и отклика.
 # Варианты: us_only, europe_only. [] — ничего не отсекать.
@@ -330,9 +292,8 @@ direct:
   interval_hours: 12
   wwr: true
   hn: true
-  # Есть email в вакансии → черновик письма HR на подтверждение
-  # («отправить <код>» в Telegram-боте или кнопка во «Входящих»).
-  # Нужен блок email: в secrets.yaml.
+  # Есть email в вакансии → черновик письма HR на подтверждение во
+  # «Входящих». Нужен блок email: в secrets.yaml.
   email_outreach: false
   email_daily_limit: 20
   follow_up_days: 7

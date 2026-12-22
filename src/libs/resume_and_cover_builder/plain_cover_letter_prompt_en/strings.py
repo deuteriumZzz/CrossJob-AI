@@ -62,9 +62,7 @@ process, ensuring the identification of the most qualified candidates.
 
 # Job Description Summary"""
 
-# English counterpart of plain_cover_letter_prompt/strings.py — used for
-# wellfound.com/himalayas.app, which take a plain <textarea>/log entry,
-# not a rendered PDF like LinkedIn (cover_letter_prompt). Kept as a
+# English counterpart of plain_cover_letter_prompt/strings.py. Kept as a
 # separate template rather than force_russian=False + strip-HTML-after
 # so the LLM never writes the HTML letterhead in the first place — the
 # plain-text/no-markup rule below is what prevents that leak, keep it

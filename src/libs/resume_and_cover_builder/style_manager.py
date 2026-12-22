@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Tuple
 # Раньше здесь был logging.basicConfig(level=DEBUG) — он на импорте
 # перенастраивал root-логгер всего процесса на DEBUG, из-за чего
 # httpx начинал логировать полные URL запросов вместе с секретами в
-# пути (например токен Telegram-бота в /bot<TOKEN>/sendMessage) в
+# пути (например токен в /bot<TOKEN>/sendMessage) в
 # log/desktop_app.log. Уровень и обработчики root-логгера настраивает
 # src/logging.py — этот модуль не должен их переопределять.
 

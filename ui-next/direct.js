@@ -105,7 +105,7 @@ async function dSources() {
     const [sum, list] = await Promise.all([dApi('direct/summary'), dApi('direct/companies')]);
     const flag = (k, t) => `<label class="opt"><span class="t">${t}</span><input type="checkbox" data-src="${k}" ${sum[k] ? 'checked' : ''}></label>`;
     box.innerHTML = `${hint(`Компаний в списке: ${sum.companies}. В базе контактов с сайтов: ${sum.in_base}, можно написать: ${sum.ready}.`)}
-      <div class="card">${flag('wwr', 'We Work Remotely')}${flag('hn', 'Hacker News «Who is hiring»')}${flag('talanto', 'Talanto')}${flag('hirify', 'Hirify')}</div>
+      <div class="card">${flag('wwr', 'We Work Remotely')}${flag('hn', 'Hacker News «Who is hiring»')}</div>
       <input class="field" id="d-site" placeholder="Сайт компании, например https://company.com" aria-label="Сайт компании">
       <button type="button" class="btn w" data-act="d-add">Добавить компанию</button>
       <details class="adv"><summary>Список компаний</summary><div class="card">${list.slice(0, 200).map((c, i) => `<div class="row"><span class="t">${esc(c.name)}<small>${esc(c.ats)}</small></span><button type="button" class="pill" data-act="d-rm:${i}">Убрать</button></div>`).join('')}</div></details>`;

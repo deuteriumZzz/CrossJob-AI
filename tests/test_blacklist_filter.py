@@ -30,7 +30,7 @@ def test_locations_allowlist_does_not_zero_out_sources_without_location():
     """telegram never populates job.location (see blacklist_filter.py) —
     a locations allowlist must not silently drop every vacancy from
     this source, the exact "Found 0" bug already fixed for
-    linkedin/himalayas."""
+    linkedin."""
     job = Job(role="Python", company="Acme", location="", source="telegram")
     assert passes_blacklists(job, {"locations": ["Москва"]})
 

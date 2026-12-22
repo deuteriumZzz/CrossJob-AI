@@ -27,4 +27,3 @@ def test_zero_new_run_is_recorded_and_served_in_status(client):  # noqa: F811
 
     sources = {s["name"]: s for s in client.get("/api/status").json()["sources"]}
     assert sources["geekjob"]["last_summary"]["new"] == 0
-    assert sources["hirify"]["last_summary"] is None  # ещё не заходила

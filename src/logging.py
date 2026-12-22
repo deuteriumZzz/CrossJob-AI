@@ -11,8 +11,8 @@ from selenium.webdriver.remote.remote_connection import (
 
 from config import LOG_LEVEL, LOG_SELENIUM_LEVEL, LOG_TO_CONSOLE, LOG_TO_FILE
 
-# Токен Telegram-бота лежит в адресе запросов (…/bot<id>:<токен>/…) и раньше
-# попадал в журнал открытым текстом через INFO-логи httpx.
+# Токены лежат в адресе запросов (…/bot<id>:<токен>/…) и раньше
+# попадали в журнал открытым текстом через INFO-логи httpx.
 _TOKEN_RE = re.compile(r"\b(bot)?\d{6,12}:[A-Za-z0-9_-]{30,}")
 
 

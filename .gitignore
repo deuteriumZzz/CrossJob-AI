@@ -17,4 +17,12 @@ dist/
 # Real user data — secrets, resume, generated output. Never commit this;
 # only data_folder_example/ is meant to be shared.
 data_folder/
+
+# HTTP session cookies must never be committed, even with a custom output path.
+.crossjob_http_cookies.json
+.crossjob-cookie-*
 log/
+
+# Test coverage artifacts
+.coverage
+htmlcov/

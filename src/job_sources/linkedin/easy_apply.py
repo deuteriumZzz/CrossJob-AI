@@ -1,4 +1,5 @@
 import json
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -50,6 +51,38 @@ MODAL_SELECTOR = "dialog[data-testid='dialog']"
 MAX_STEPS = 12
 
 
+from src.job_sources.block_detection import PlatformBlockedError, raise_if_page_blocked
+from src.job_sources.http_session import SubmissionUncertain
+from src.job_sources.request_pacing import note_rate_limit, wait_before_request
+
+
+def _wait_for_submission(driver) -> bool:
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        body = driver.find_element(By.TAG_NAME, "body").text
+        if re.search(r"application (?:was |has been )?(?:submitted|sent)", body, re.I):
+            return True
+        time.sleep(1)
+    return False
+
+
+def _submit_once(driver) -> bool:
+    for button in driver.find_elements(By.XPATH, SUBMIT_XPATH):
+        try:
+            if not button.is_displayed():
+                continue
+        except StaleElementReferenceException:
+            continue
+        try:
+            button.click()
+            if _wait_for_submission(driver):
+                return True
+        except Exception as exc:
+            raise SubmissionUncertain("LinkedIn submission could not be confirmed") from exc
+        raise SubmissionUncertain("LinkedIn did not confirm the submission")
+    return False
+
+
 def run_easy_apply(
     driver,
     job,
@@ -80,7 +113,13 @@ def run_easy_apply(
     переживает будущие изменения вёрстки лучше, чем привязка к
     конкретным атрибутам, дороже по времени/токенам, но именно это и
     выбрано осознанно (надёжнее и медленнее)."""
+    wait_before_request("linkedin")
     driver.get(job.link)
+    try:
+        raise_if_page_blocked(driver)
+    except PlatformBlockedError:
+        note_rate_limit("linkedin")
+        raise
 
     # ponytail: вакансия дошла сюда уже пройдя f_AL=true в поиске (см.
     # search.py) — Easy Apply на ней точно был. Тяжёлый SPA-рендер
@@ -210,8 +249,7 @@ def run_easy_apply(
                 )
                 _dismiss(driver)
                 return True, ""
-        elif _click(driver, SUBMIT_XPATH):
-            time.sleep(1)
+        elif _submit_once(driver):
             return True, ""
 
         if not _click(driver, NEXT_OR_REVIEW_XPATH):

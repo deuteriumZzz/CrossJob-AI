@@ -45,32 +45,8 @@ def test_every_platform_is_described():
         "getmatch",
         "habr_career",
         "avito",
-        "talanto",
     ):
         assert source in FILTER_SUPPORT
-
-
-def test_djinni_employment_only_for_a_single_format():
-    from src.job_sources.djinni.search import search_params
-    from src.job_sources.filters import djinni_employment
-
-    assert djinni_employment({"remote": True}) == "remote"
-    assert djinni_employment({"onsite": True}) == "office"
-    assert djinni_employment({"remote": True, "onsite": True}) is None
-    assert djinni_employment({}) is None
-    assert (
-        search_params("Python Developer", 1, {"remote": True})["employment"] == "remote"
-    )
-    assert "employment" not in search_params("Python Developer", 1)
-
-
-def test_talanto_formats_use_site_names():
-    from src.job_sources.filters import talanto_work_formats
-
-    assert talanto_work_formats({"remote": True, "onsite": True}) == [
-        "remote",
-        "office",
-    ]
 
 
 def test_levels_are_translated_for_each_platform():
@@ -80,7 +56,6 @@ def test_levels_are_translated_for_each_platform():
         hh_experience,
         levels,
         linkedin_search_params,
-        talanto_levels,
     )
 
     prefs = {"levels": ["junior", "middle", "bogus"]}
@@ -91,7 +66,6 @@ def test_levels_are_translated_for_each_platform():
         "between3And6",
     ]
     assert getmatch_seniority(prefs) == ["junior", "middle"]
-    assert talanto_levels(prefs) == ["junior", "mid"]
     assert habr_qualifications(prefs) == ["junior", "middle"]
     assert linkedin_search_params(prefs)["f_E"] == "2,3,4"
 
@@ -108,13 +82,6 @@ def test_no_levels_means_no_level_filters():
     assert "f_E" not in linkedin_search_params({})
 
 
-def test_remote_only_platforms_skipped_for_office_seekers():
-    from src.job_sources.filters import skip_remote_only_platform
-
-    assert skip_remote_only_platform({"onsite": True})
-    assert skip_remote_only_platform({"onsite": True, "hybrid": True})
-    assert not skip_remote_only_platform({"remote": True, "onsite": True})
-    assert not skip_remote_only_platform({})
 
 
 def test_employment_and_period_adapters():
@@ -159,51 +126,11 @@ def test_getmatch_and_avito_office_hybrid_adapters():
     assert avito_click_format({"onsite": True, "hybrid": True}) == ""
 
 
-def test_talanto_extra_query_has_types_period_salary():
-    from src.job_sources.filters import talanto_extra_query
-
-    assert talanto_extra_query({}) == ""
-    query = talanto_extra_query(
-        {
-            "employment_types": ["full", "internship"],
-            "posted_within_days": 3,
-            "only_with_salary": True,
-        }
-    )
-    assert "&work_types=full" in query and "&work_types=intern" in query
-    assert "&period=three_days" in query and "salary_min=1" in query
 
 
-def test_himalayas_query():
-    from src.job_sources.filters import himalayas_query
-
-    assert himalayas_query({}) == ""
-    query = himalayas_query(
-        {
-            "employment_types": ["full", "internship"],
-            "levels": ["junior", "senior"],
-            "only_with_salary": True,
-        }
-    )
-    assert query == (
-        "&type=full-time,intern&experience=entry-level,senior" "&salary-required=true"
-    )
-
-
-def test_djinni_parttime_only_when_format_free():
-    from src.job_sources.filters import djinni_employment
-
-    part = {"employment_types": ["part"]}
-    assert djinni_employment(part) == "parttime"
-    assert djinni_employment({**part, "remote": True}) == "remote"
-    assert djinni_employment({}) is None
-
-
-def test_period_filter_by_vacancy_date_for_djinni_and_habr():
-    import json
+def test_period_filter_by_habr_vacancy_date():
     from datetime import datetime, timedelta
 
-    from src.job_sources.djinni.search import parse_jobs
     from src.job_sources.filters import posted_too_old
     from src.job_sources.habr_career.mapping import parse_search_dates
 
@@ -212,23 +139,8 @@ def test_period_filter_by_vacancy_date_for_djinni_and_habr():
     old = (datetime.now() - timedelta(days=9)).isoformat()
     assert not posted_too_old(fresh, prefs)
     assert posted_too_old(old, prefs)
-    assert not posted_too_old("", prefs)  # дата неизвестна — не отсекаем
-    assert not posted_too_old(old, {})  # период не выбран
-
-    def ld(i, date):
-        item = {
-            "@type": "JobPosting",
-            "url": f"https://djinni.co/jobs/{i}-x/",
-            "title": "Dev",
-            "identifier": i,
-            "datePosted": date,
-        }
-        return '<script type="application/ld+json">' f"{json.dumps(item)}</script>"
-
-    html = ld(1, fresh) + ld(2, old)
-    jobs = parse_jobs(html, preferences=prefs)
-    assert [j.external_id for j in jobs] == ["1"]
-    assert len(parse_jobs(html)) == 2
+    assert not posted_too_old("", prefs)
+    assert not posted_too_old(old, {})
 
     card = (
         '<div class="vacancy-card"><a class="vacancy-card__backdrop-link" '

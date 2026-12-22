@@ -7,22 +7,18 @@ from src.job_sources.avito.browser import (
     dismiss_vpn_notice,
     init_avito_browser,
 )
-from src.job_sources.telegram_notify import notify_manual_login_required
+from src.utils.browser_login import browser_login_required
 from src.logging import logger
 from src.utils.chrome_utils import get_with_retry
 
 AVITO_BASE = "https://www.avito.ru"
-LOGIN_TIMEOUT_SECONDS = 300
 
 
 class AvitoSession:
-    """Вход на avito.ru — по номеру телефона + SMS-код (подтверждено
-    вживую при публикации резюме), как у HeadHunter — код вводит сам
-    пользователь в открывшемся окне браузера, пароль здесь никогда не
-    вводится. Сессия держится через постоянный профиль Chrome
-    (profile_dir)."""
+    """Persistent Avito profile used by the background browser."""
 
     def __init__(self, profile_dir: Path):
+        self.profile_dir = profile_dir
         self.driver = init_avito_browser(profile_dir)
 
     def _is_logged_in(self) -> bool:
@@ -33,7 +29,7 @@ class AvitoSession:
         прогон 2026-09-29 показал блокировку ("Доступ ограничен") при
         первом же запросе прямо на /all/vakansii?q=... с чистого
         профиля без предварительного визита на главную (в отличие от
-        Himalayas/HH, где ensure_logged_in всегда заходит на главную
+        HH, где ensure_logged_in всегда заходит на главную
         первой). Не ждёт входа — только даёт антибот-системе увидеть
         обычную навигацию, а не прыжок сразу на глубокий URL.
 
@@ -56,17 +52,7 @@ class AvitoSession:
         self.warm_up()
         if self._is_logged_in():
             return
-
-        logger.info(
-            "Открылось окно входа avito.ru — войдите вручную (телефон + "
-            f"SMS-код) в открывшемся браузере (до {LOGIN_TIMEOUT_SECONDS}с)."
-        )
-        notify_manual_login_required(parameters, "avito.ru", LOGIN_TIMEOUT_SECONDS)
-        deadline = time.monotonic() + LOGIN_TIMEOUT_SECONDS
-        while not self._is_logged_in():
-            if time.monotonic() > deadline:
-                raise RuntimeError("Timed out waiting for avito.ru login.")
-            time.sleep(2)
+        raise browser_login_required("avito", self.profile_dir)
 
     def quit(self) -> None:
         self.driver.quit()

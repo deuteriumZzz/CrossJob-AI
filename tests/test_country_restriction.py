@@ -6,13 +6,8 @@ def job(**kw):
     return Job(role="Python Developer", company="X", **kw)
 
 
-def test_himalayas_country_list_blocked():
-    assert not passes_blacklists(job(location="India", source="himalayas"), {})
 
 
-def test_himalayas_worldwide_or_empty_passes():
-    assert passes_blacklists(job(location="", source="himalayas"), {})
-    assert passes_blacklists(job(location="Worldwide", source="himalayas"), {})
 
 
 def test_text_only_phrase_blocked():
@@ -28,8 +23,8 @@ def test_normal_job_passes():
 
 def test_allowed_country_and_switch():
     prefs = {"remote_allowed_countries": ["India"]}
-    assert passes_blacklists(job(location="India", source="himalayas"), prefs)
+    assert passes_blacklists(job(description="India only"), prefs)
     assert passes_blacklists(
-        job(location="India", source="himalayas"),
+        job(description="India only"),
         {"country_restriction_filter": False},
     )

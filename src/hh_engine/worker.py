@@ -23,14 +23,53 @@ from pathlib import Path
 from typing import Any, Callable
 
 import yaml
+from hh_applicant_tool.ai import openai as hh_openai
 from hh_applicant_tool.ai.base import AIError
 from hh_applicant_tool.operations import apply_vacancies
 from hh_applicant_tool.tool import HHApplicantTool
 from hh_applicant_tool.utils.logging import logger
 
 from src.job import Job
+from src.job_sources.apply_pacing import wait_before_apply
 from src.job_sources.applied_log import AppliedLog
 from src.hh_engine import ai_config, chats, commands, journal as notes
+
+# Каталог конфига hh текущего процесса: запросы ИИ из hh-applicant-tool
+# обслуживает ai_config.complete (цепочка сетей), а не один base_url из
+# config.toml. Один процесс worker.py — один config_dir.
+_AI_DIR: Path | None = None
+
+
+def _bind_ai(config_dir: str | Path) -> None:
+    global _AI_DIR
+    _AI_DIR = Path(config_dir)
+
+
+def _post_chat_via_chain(
+    self,
+    messages,
+    *,
+    temperature=None,
+    max_completion_tokens=None,
+    **_,
+):
+    """Любой запрос ИИ из hh-applicant-tool идёт через цепочку сетей:
+    одна не ответила или кончился лимит — пробуем следующую, а не
+    бросаем вакансию как «ИИ не ответил» и не идём дальше."""
+    if _AI_DIR is None:
+        raise hh_openai.OpenAIError("ИИ не настроен")
+    try:
+        return ai_config.complete(
+            _AI_DIR,
+            messages,
+            temperature=temperature or 0.0,
+            max_completion_tokens=max_completion_tokens or 1000,
+        )
+    except ValueError as ex:
+        raise hh_openai.OpenAIError(str(ex)) from ex
+
+
+hh_openai.OpenAIClient._post_chat = _post_chat_via_chain
 
 
 class _LastError(logging.Handler):
@@ -44,6 +83,8 @@ class _LastError(logging.Handler):
 
 def _run(argv: list[str], ask: Callable[..., str], tool_cls: type) -> tuple[Any, str]:
     """Одна команда инструмента. Возвращает (tool, текст ошибки или "")."""
+    if "--config-dir" in argv:
+        _bind_ai(argv[argv.index("--config-dir") + 1])
 
     class Tool(tool_cls):  # type: ignore[misc, valid-type]
         def _solve_captcha(self, image_data: bytes) -> str:
@@ -89,11 +130,13 @@ def login(
     emit(done=True, resumes=resumes)
 
 
-_WORK_FORMATS = {"remote": "REMOTE", "office": "ON_SITE", "hybrid": "HYBRID"}
+_WORK_FORMATS = {"remote": "REMOTE", "office": "ON_SITE", "hybrid": "HYBRID", "travel": "FIELD_WORK"}
+_GEO_FIELDS = ("top_lat", "bottom_lat", "left_lng", "right_lng", "sort_point_lat", "sort_point_lng")
 
 
 def _open(config_dir: str, ask: Callable[..., str], tool_cls: type) -> Any:
     """Клиент API без запуска операции — для городов и счётчиков."""
+    _bind_ai(config_dir)
 
     class Tool(tool_cls):  # type: ignore[misc, valid-type]
         def _solve_captcha(self, image_data: bytes) -> str:
@@ -102,7 +145,7 @@ def _open(config_dir: str, ask: Callable[..., str], tool_cls: type) -> Any:
 
     tool = Tool()
     args = tool._create_parser().parse_args(
-        ["--config-dir", config_dir, "--manual-captcha", "whoami"]
+        ["--config-dir", config_dir, "--manual-captcha", "--api-delay=5", "whoami"]
     )
     tool._assign_args(args)
     tool.setup()
@@ -154,7 +197,7 @@ def _search_argv(params: dict[str, Any], query: str) -> list[str]:
         argv.append("--dry-run")
     if params.get("experience"):
         argv += ["--experience", params["experience"]]
-    if params.get("period"):
+    if params.get("period") and not (params.get("date_from") or params.get("date_to")):
         argv.append(f"--period={int(params['period'])}")
     if params.get("letter_always"):
         argv.append("--force-cover-letter")
@@ -169,8 +212,9 @@ def _search_argv(params: dict[str, Any], query: str) -> list[str]:
     formats = [_WORK_FORMATS[f] for f in params.get("fmt", []) if f in _WORK_FORMATS]
     if formats and "any" not in params.get("fmt", []):
         argv += ["--work-format", *formats]
-    if params.get("emp") in ("full", "part"):
-        argv += ["--employment", params["emp"]]
+    employment = params.get("employment_values") or ([params["emp"]] if params.get("emp") in ("full", "part") else [])
+    if employment:
+        argv += ["--employment", *employment]
     stop = [re.escape(w) for w in params.get("stop", []) if w.strip()]
     if stop:
         argv.append(f"--excluded-filter={'|'.join(stop)}")
@@ -180,14 +224,28 @@ def _search_argv(params: dict[str, Any], query: str) -> list[str]:
         argv += ["--industry", *params["industry_ids"]]
     if params.get("metro_ids"):
         argv += ["--metro", *params["metro_ids"]]
-    if params.get("title_only"):
-        argv += ["--search-field", "name"]
+    search_fields = params.get("search_fields") or (["name"] if params.get("title_only") else [])
+    if search_fields:
+        argv += ["--search-field", *search_fields]
     if params.get("skip_tests"):
         argv.append("--skip-tests")
     if params.get("labels"):
         argv += ["--label", *params["labels"]]
     if params.get("order_by"):
         argv.append(f"--order-by={params['order_by']}")
+    for key, flag in (("schedule", "--schedule"), ("currency", "--currency"), ("date_from", "--date-from"), ("date_to", "--date-to")):
+        if params.get(key):
+            argv += [flag, params[key]]
+    for key, flag in (("professional_role_ids", "--professional-role"), ("employer_ids", "--employer-id"), ("excluded_employer_ids", "--excluded-employer-id")):
+        if params.get(key):
+            argv += [flag, *params[key]]
+    for key in _GEO_FIELDS:
+        if params.get(key) is not None:
+            argv += ["--" + key.replace("_", "-"), str(params[key])]
+    if params.get("no_magic"):
+        argv.append("--no-magic")
+    if params.get("premium"):
+        argv.append("--premium")
     return argv
 
 
@@ -261,7 +319,9 @@ def _named_ids(api: Any, params: dict[str, Any]) -> dict[str, list[str]]:
     return result
 
 
-def _card(vacancy: dict[str, Any], reason: str) -> dict[str, str]:
+def _card(
+    vacancy: dict[str, Any], reason: str, fit: int | None = None
+) -> dict[str, Any]:
     salary = vacancy.get("salary") or {}
     parts = [
         f"{word} {salary[key]:,}".replace(",", " ")
@@ -271,12 +331,15 @@ def _card(vacancy: dict[str, Any], reason: str) -> dict[str, str]:
     if parts:
         currency = salary.get("currency", "")
         parts.append("₽" if currency == "RUR" else currency)
-    return {
+    card: dict[str, Any] = {
         "t": vacancy.get("name") or "",
         "c": (vacancy.get("employer") or {}).get("name") or "",
         "sal": " ".join(parts),
         "reason": reason,
     }
+    if fit is not None:
+        card["fit"] = fit
+    return card
 
 
 def _journal(
@@ -318,10 +381,25 @@ def _watched(
     """Операция отклика, которая рассказывает о каждой вакансии."""
 
     banned = [w.lower() for w in params.get("excl", []) if w.strip()]
+    try:
+        min_fit = max(0, min(100, int(params.get("min_fit") or 0)))
+    except (TypeError, ValueError):
+        min_fit = 0
 
     class Watched(base):  # type: ignore[misc, valid-type]
         reason = letter = why = ""
+        fit: int | None = None
         sent = False
+
+        def _get_search_params(self, page):
+            query = super()._get_search_params(page)
+            if params.get("work_schedule_by_days"):
+                query["work_schedule_by_days"] = ",".join(params["work_schedule_by_days"])
+            # CLI версии 2.6.9 пропускает нулевые координаты.
+            for key in _GEO_FIELDS:
+                if params.get(key) is not None:
+                    query[key] = params[key]
+            return query
 
         def _send_email(self, to, subject, body):
             user, password = params["smtp"]
@@ -341,6 +419,7 @@ def _watched(
                 return
             seen.add(vacancy["id"])
             self.reason = self.letter = self.why = ""
+            self.fit = None
             self.sent = False
             try:
                 super()._process_vacancy(vacancy, *args)
@@ -353,7 +432,7 @@ def _watched(
             reason = self.reason
             if not reason and not self.sent and params.get("send") is True:
                 reason = "отклик не отправлен"
-            card = _card(vacancy, reason)
+            card = _card(vacancy, reason, self.fit)
             why = self.why if reason == "ИИ-фильтр" else ""
             extra = {"letter": self.letter, "sent": self.sent, "why": why}
             snippet = (vacancy.get("snippet") or {}).values()
@@ -373,9 +452,26 @@ def _watched(
                 journal(vacancy, self.letter)
 
         def _parse_is_suitable_response(self, response):
-            answer = r"(?i)^\W*(нет|не|no|false)\b\W*"
-            self.why = re.sub(answer, "", response)
-            return base._parse_is_suitable_response(response)
+            suitable = base._parse_is_suitable_response(response)
+            # Формат отбора: «да, 87» или «нет, 23 — чего не хватает».
+            text = re.sub(
+                r"(?i)^\W*(да|нет|не|no|false|yes)\b", "", response
+            ).strip().lstrip(" —–-:;,.·")
+            self.fit = None
+            percent = re.match(r"(\d{1,3})\s*%?", text)
+            if percent and 0 <= int(percent.group(1)) <= 100:
+                self.fit = int(percent.group(1))
+                text = text[percent.end():].lstrip(" —–-:;,.·")
+            else:  # «подходит на 87%» — процент не в начале
+                found = re.search(r"(\d{1,3})\s*%", text)
+                if found and 0 <= int(found.group(1)) <= 100:
+                    self.fit = int(found.group(1))
+            self.why = text
+            # Порог из настроек: «да» на 62% при пороге 70% — всё равно отсев.
+            if suitable and min_fit and self.fit is not None and self.fit < min_fit:
+                suitable = False
+                self.why = f"ниже порога {min_fit}%"
+            return suitable
 
         def _build_cover_letter(self, vacancy, placeholders):
             base = self.cover_letter_prompt
@@ -404,10 +500,12 @@ def _watched(
             return self.letter
 
         def _send_negotiation(self, *args):
+            wait_before_apply()
             super()._send_negotiation(*args)
             self.sent = True
 
         def _apply_with_test(self, *args):
+            wait_before_apply()
             super()._apply_with_test(*args)
             self.sent = True
 
@@ -454,6 +552,8 @@ def search(
     tool_cls: type = HHApplicantTool,
 ) -> None:
     """Отбор вакансий; отклики уходят, только если params["send"] is True."""
+    # Сбои и ожидание сетей — всплывающими событиями в UI.
+    ai_config.set_notify(lambda text: emit(event={"notice": text}))
     send = params.get("send") is True
     left = int(params.get("limit") or 10) if send else 0
     passes = _passes(params, ask, emit, config_dir, tool_cls)
@@ -483,8 +583,8 @@ def search(
     flags = ["--config-dir", config_dir, "--manual-captcha"]
     if has_ai:
         flags.append("--use-ai")
-    if params.get("careful"):  # пауза между запросами к hh, сек
-        flags.append("--api-delay=3")
+    # Даже старые расписания с careful=false сохраняют минимальную паузу.
+    flags.append("--api-delay=5" if params.get("careful", True) else "--api-delay=3")
     if params.get("industry") or params.get("metro"):
         api = _open(config_dir, ask, tool_cls).api_client
         params = {**params, **_named_ids(api, params)}
@@ -506,6 +606,34 @@ def search(
         emit(done=True)
     finally:
         apply_vacancies.Operation = original
+        ai_config.set_notify(None)
+
+
+def _native_query_filters(params: dict[str, Any]) -> dict[str, Any]:
+    """Mirror native CLI search filters for the count endpoint."""
+    query = {}
+    for key in ("schedule", "currency", "date_from", "date_to"):
+        if params.get(key):
+            query[key] = params[key]
+    for key in _GEO_FIELDS:
+        if params.get(key) is not None:
+            query[key] = params[key]
+    for source, target in (
+        ("employment_values", "employment"), ("search_fields", "search_field"),
+        ("professional_role_ids", "professional_role"), ("employer_ids", "employer_id"),
+        ("excluded_employer_ids", "excluded_employer_id"),
+    ):
+        if params.get(source):
+            query[target] = list(params[source])
+    if params.get("work_schedule_by_days"):
+        query["work_schedule_by_days"] = ",".join(params["work_schedule_by_days"])
+    if params.get("no_magic"):
+        query["no_magic"] = "true"
+    if params.get("premium"):
+        query["premium"] = "true"
+    if params.get("order_by"):
+        query["order_by"] = params["order_by"]
+    return query
 
 
 def counts(
@@ -519,7 +647,11 @@ def counts(
     passes = _passes(params, ask, lambda **_: None, config_dir, tool_cls)
     area, fmt = passes[0]
     api = _open(config_dir, ask, tool_cls).api_client
-    query_params: dict[str, Any] = {"per_page": 0}
+    named = _named_ids(api, params)
+    query_params: dict[str, Any] = {"per_page": 0, **_native_query_filters(params)}
+    for source, target in (("industry_ids", "industry"), ("metro_ids", "metro")):
+        if named.get(source):
+            query_params[target] = named[source]
     formats = [_WORK_FORMATS[f] for f in fmt if f in _WORK_FORMATS]
     if formats and "any" not in fmt:
         query_params["work_format"] = formats
@@ -529,8 +661,16 @@ def counts(
         query_params["salary"] = int(params["salary"])
     if params.get("only_with_salary"):
         query_params["only_with_salary"] = "true"
-    if params.get("emp") in ("full", "part"):
+    if not params.get("employment_values") and params.get("emp") in ("full", "part"):
         query_params["employment"] = params["emp"]
+    if params.get("experience"):
+        query_params["experience"] = params["experience"]
+    if params.get("period") and not (params.get("date_from") or params.get("date_to")):
+        query_params["period"] = int(params["period"])
+    if params.get("title_only") and not params.get("search_fields"):
+        query_params["search_field"] = "name"
+    if params.get("labels"):
+        query_params["label"] = params["labels"]
     emit(
         done=True,
         result={

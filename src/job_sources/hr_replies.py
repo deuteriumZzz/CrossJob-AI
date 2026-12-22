@@ -1,7 +1,7 @@
 """Реакция на ответы HR в личных диалогах Telegram: разбор ответа
 (интерес / вопрос / отказ), черновики ответов и напоминаний на
-подтверждение, утренняя сводка. Сами сообщения никогда не уходят без
-подтверждения пользователя — см. main.check_telegram_replies."""
+подтверждение. Сами сообщения никогда не уходят без подтверждения
+пользователя — см. main.check_telegram_replies."""
 
 from __future__ import annotations
 
@@ -124,8 +124,7 @@ FOLLOW_UP_TEXT_EN = (
 class DraftStore:
     """Черновики сообщений HR, ждущие подтверждения: код из 4 символов →
     {contact, text, kind ("reply"|"follow_up"), job_link, created_at}.
-    Подтверждают в дашборде ("Входящие") или командой в Telegram-боте
-    "отправить <код>" / "пропустить <код>"."""
+    Подтверждают в дашборде («Входящие»)."""
 
     def __init__(self, path: Path):
         self.path = path
@@ -263,63 +262,6 @@ def hh_reminder_text(entry: dict) -> str:
         f"Hello! Just following up on my application for {title} — happy "
         "to chat if the role is still open."
     )
-
-
-def format_draft_notification(
-    contact: str, company_title: str, incoming: str, code: str, draft: str
-) -> str:
-    where = f" ({company_title})" if company_title else ""
-    return (
-        f"✈️ @{contact}{where}\n"
-        f"HR: {incoming}\n\n"
-        f"Черновик ответа:\n{draft}\n\n"
-        f"«отправить {code}» — отправить, «пропустить {code}» — не "
-        "отвечать. Или поправьте текст в «Общении» в окне приложения."
-    )
-
-
-def build_digest(
-    applied_log: AppliedLog,
-    conversations: list[dict],
-    drafts: dict,
-    now: datetime | None = None,
-) -> str:
-    """Утренняя сводка: что было за последние сутки и что ждёт вас."""
-    now = now or datetime.now().astimezone()
-    since = now - timedelta(days=1)
-    entries = applied_log.find_by_company("")
-    applied = sum(
-        1
-        for e in entries
-        if e["status"] == "applied" and datetime.fromisoformat(e["applied_at"]) >= since
-    )
-    new_replies = [
-        e
-        for e in entries
-        if effective_stage(e) is not None
-        and e.get("state_at")
-        and datetime.fromisoformat(e["state_at"]) >= since
-    ]
-    tg_replies = [
-        c
-        for c in conversations
-        if any(
-            m["direction"] == "in" and datetime.fromisoformat(m["at"]) >= since
-            for m in c.get("messages") or []
-        )
-    ]
-    interviews = [e for e in new_replies if effective_stage(e) == "interview"]
-    lines = [
-        "☀️ Сводка за сутки",
-        f"Откликов: {applied}",
-        f"Ответов: {len(new_replies) + len(tg_replies)}"
-        + (f" (интервью: {len(interviews)})" if interviews else ""),
-    ]
-    for e in interviews[:5]:
-        lines.append(f"🟢 {e['company']} — {e['title']}")
-    if drafts:
-        lines.append(f"Ждут вашего подтверждения: {len(drafts)} сообщ.")
-    return "\n".join(lines)
 
 
 # --- Первое сообщение HR (вкладка «Контакты») --------------------------

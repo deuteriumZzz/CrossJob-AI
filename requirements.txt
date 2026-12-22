@@ -14,9 +14,8 @@ langchain==0.3.30
 langchain-community==0.3.31
 langchain-core==0.3.86
 # Нужны только если config.LLM_MODEL_TYPE переключён с "openai" на
-# gemini/ollama/groq соответственно — см. GUIDE.md.
+# gemini/groq соответственно — см. GUIDE.md.
 langchain-google-genai==2.1.12
-langchain-ollama==0.3.10
 langchain-groq==0.3.8
 langchain-openai==0.3.35
 langchain-text-splitters==0.3.11

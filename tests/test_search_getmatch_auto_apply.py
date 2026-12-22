@@ -6,23 +6,15 @@ import pytest
 import main
 
 
-def test_auto_apply_requires_getmatch_email_in_secrets():
-    with tempfile.TemporaryDirectory() as tmp:
-        data_folder = Path(tmp)
-        (data_folder / "resume.pdf").write_bytes(b"%PDF-fake")
-        secrets_file = data_folder / "secrets.yaml"
-        secrets_file.write_text("llm_api_key: 'sk-test'\n", encoding="utf-8")
-
-        parameters = {
-            "dataFolder": data_folder,
-            "secretsFile": secrets_file,
-            "getmatch": {"auto_apply": True},
-        }
-
-        with pytest.raises(main.ConfigError):
-            main.search_getmatch(parameters, "sk-test")
-
-
-if __name__ == "__main__":
-    test_auto_apply_requires_getmatch_email_in_secrets()
-    print("All tests passed.")
+def test_auto_apply_requires_http_session_without_starting_browser(tmp_path, monkeypatch):
+    (tmp_path / "resume.pdf").write_bytes(b"%PDF-fake")
+    monkeypatch.setattr(main.GetMatchSource, "search", lambda self, config: [])
+    monkeypatch.setattr(main, "has_saved_session", lambda *args: False)
+    monkeypatch.setattr(main.GetMatchSession, "ensure_logged_in", lambda *args: pytest.fail("browser login"))
+    parameters = {
+        "dataFolder": tmp_path,
+        "outputFileDirectory": tmp_path,
+        "getmatch": {"auto_apply": True},
+    }
+    with pytest.raises(main.HttpSessionRequired, match="HTTP"):
+        main.search_getmatch(parameters, "sk-test")

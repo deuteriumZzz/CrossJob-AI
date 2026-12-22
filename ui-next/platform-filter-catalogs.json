@@ -1,0 +1,2431 @@
+{
+  "geekjob": [
+    {
+      "id": "5",
+      "title": "Backend",
+      "group": "GeekJob"
+    },
+    {
+      "id": "6",
+      "title": "Fullstack",
+      "group": "GeekJob"
+    },
+    {
+      "id": "7",
+      "title": "Frontend",
+      "group": "GeekJob"
+    },
+    {
+      "id": "8",
+      "title": "Mobile",
+      "group": "GeekJob"
+    },
+    {
+      "id": "11",
+      "title": "Ansible",
+      "group": "GeekJob"
+    },
+    {
+      "id": "12",
+      "title": "Chef",
+      "group": "GeekJob"
+    },
+    {
+      "id": "13",
+      "title": "Docker",
+      "group": "GeekJob"
+    },
+    {
+      "id": "14",
+      "title": "Kubernetes",
+      "group": "GeekJob"
+    },
+    {
+      "id": "15",
+      "title": "Nagios",
+      "group": "GeekJob"
+    },
+    {
+      "id": "16",
+      "title": "Puppet",
+      "group": "GeekJob"
+    },
+    {
+      "id": "18",
+      "title": "BSD",
+      "group": "GeekJob"
+    },
+    {
+      "id": "19",
+      "title": "Linux",
+      "group": "GeekJob"
+    },
+    {
+      "id": "20",
+      "title": "Mac",
+      "group": "GeekJob"
+    },
+    {
+      "id": "21",
+      "title": "Windows",
+      "group": "GeekJob"
+    },
+    {
+      "id": "23",
+      "title": "БД",
+      "group": "GeekJob"
+    },
+    {
+      "id": "24",
+      "title": "Приложений",
+      "group": "GeekJob"
+    },
+    {
+      "id": "25",
+      "title": "SRE",
+      "group": "GeekJob"
+    },
+    {
+      "id": "27",
+      "title": "Presale",
+      "group": "GeekJob"
+    },
+    {
+      "id": "28",
+      "title": "Билд",
+      "group": "GeekJob"
+    },
+    {
+      "id": "29",
+      "title": "Релиз",
+      "group": "GeekJob"
+    },
+    {
+      "id": "30",
+      "title": "Сетевой",
+      "group": "GeekJob"
+    },
+    {
+      "id": "31",
+      "title": "Сервис",
+      "group": "GeekJob"
+    },
+    {
+      "id": "34",
+      "title": "Appium",
+      "group": "GeekJob"
+    },
+    {
+      "id": "35",
+      "title": "Gemini",
+      "group": "GeekJob"
+    },
+    {
+      "id": "36",
+      "title": "Katalon Studio",
+      "group": "GeekJob"
+    },
+    {
+      "id": "37",
+      "title": "Phantom.js",
+      "group": "GeekJob"
+    },
+    {
+      "id": "38",
+      "title": "Puppeteer",
+      "group": "GeekJob"
+    },
+    {
+      "id": "39",
+      "title": "Postman",
+      "group": "GeekJob"
+    },
+    {
+      "id": "40",
+      "title": "Selenium",
+      "group": "GeekJob"
+    },
+    {
+      "id": "41",
+      "title": "UIAutomator",
+      "group": "GeekJob"
+    },
+    {
+      "id": "43",
+      "title": "Auto",
+      "group": "GeekJob"
+    },
+    {
+      "id": "44",
+      "title": "Gamedev testing",
+      "group": "GeekJob"
+    },
+    {
+      "id": "45",
+      "title": "Manual",
+      "group": "GeekJob"
+    },
+    {
+      "id": "46",
+      "title": "Mobile testing",
+      "group": "GeekJob"
+    },
+    {
+      "id": "47",
+      "title": "SDET",
+      "group": "GeekJob"
+    },
+    {
+      "id": "49",
+      "title": "CEH",
+      "group": "GeekJob"
+    },
+    {
+      "id": "50",
+      "title": "Pentesting",
+      "group": "GeekJob"
+    },
+    {
+      "id": "51",
+      "title": "Техническая поддержка/Helpdesk",
+      "group": "GeekJob"
+    },
+    {
+      "id": "54",
+      "title": "METABASE",
+      "group": "GeekJob"
+    },
+    {
+      "id": "55",
+      "title": "OLAP",
+      "group": "GeekJob"
+    },
+    {
+      "id": "56",
+      "title": "Oracle BI",
+      "group": "GeekJob"
+    },
+    {
+      "id": "57",
+      "title": "PowerBI",
+      "group": "GeekJob"
+    },
+    {
+      "id": "58",
+      "title": "Pentaho",
+      "group": "GeekJob"
+    },
+    {
+      "id": "59",
+      "title": "QlikView",
+      "group": "GeekJob"
+    },
+    {
+      "id": "60",
+      "title": "Shiny/Dash",
+      "group": "GeekJob"
+    },
+    {
+      "id": "61",
+      "title": "SAP BO",
+      "group": "GeekJob"
+    },
+    {
+      "id": "62",
+      "title": "Tableau",
+      "group": "GeekJob"
+    },
+    {
+      "id": "64",
+      "title": "Amplitude",
+      "group": "GeekJob"
+    },
+    {
+      "id": "65",
+      "title": "AppsFlyer",
+      "group": "GeekJob"
+    },
+    {
+      "id": "66",
+      "title": "AppMetrika",
+      "group": "GeekJob"
+    },
+    {
+      "id": "67",
+      "title": "Appstore connect",
+      "group": "GeekJob"
+    },
+    {
+      "id": "68",
+      "title": "Adjust",
+      "group": "GeekJob"
+    },
+    {
+      "id": "70",
+      "title": "AppAnnie",
+      "group": "GeekJob"
+    },
+    {
+      "id": "71",
+      "title": "DeltaDNA",
+      "group": "GeekJob"
+    },
+    {
+      "id": "72",
+      "title": "Devtodev",
+      "group": "GeekJob"
+    },
+    {
+      "id": "73",
+      "title": "Firebase",
+      "group": "GeekJob"
+    },
+    {
+      "id": "74",
+      "title": "FB/Instagram API",
+      "group": "GeekJob"
+    },
+    {
+      "id": "75",
+      "title": "Flurry",
+      "group": "GeekJob"
+    },
+    {
+      "id": "76",
+      "title": "Game Analytics",
+      "group": "GeekJob"
+    },
+    {
+      "id": "77",
+      "title": "Google Tag Manager",
+      "group": "GeekJob"
+    },
+    {
+      "id": "78",
+      "title": "Google Analytics",
+      "group": "GeekJob"
+    },
+    {
+      "id": "79",
+      "title": "Hotjar",
+      "group": "GeekJob"
+    },
+    {
+      "id": "80",
+      "title": "Kissmetrics",
+      "group": "GeekJob"
+    },
+    {
+      "id": "81",
+      "title": "Mixpanel",
+      "group": "GeekJob"
+    },
+    {
+      "id": "83",
+      "title": "Piwik",
+      "group": "GeekJob"
+    },
+    {
+      "id": "84",
+      "title": "Periscope",
+      "group": "GeekJob"
+    },
+    {
+      "id": "85",
+      "title": "Яндекс.Метрика",
+      "group": "GeekJob"
+    },
+    {
+      "id": "87",
+      "title": "Data scientist",
+      "group": "GeekJob"
+    },
+    {
+      "id": "88",
+      "title": "Аналитик",
+      "group": "GeekJob"
+    },
+    {
+      "id": "89",
+      "title": "Инженер",
+      "group": "GeekJob"
+    },
+    {
+      "id": "90",
+      "title": "Исследователь",
+      "group": "GeekJob"
+    },
+    {
+      "id": "91",
+      "title": "Менеджер",
+      "group": "GeekJob"
+    },
+    {
+      "id": "92",
+      "title": "Разработчик",
+      "group": "GeekJob"
+    },
+    {
+      "id": "94",
+      "title": "Data Science",
+      "group": "GeekJob"
+    },
+    {
+      "id": "95",
+      "title": "Machine Learning",
+      "group": "GeekJob"
+    },
+    {
+      "id": "96",
+      "title": "Marketing аналитика",
+      "group": "GeekJob"
+    },
+    {
+      "id": "97",
+      "title": "Product аналитика",
+      "group": "GeekJob"
+    },
+    {
+      "id": "98",
+      "title": "RND",
+      "group": "GeekJob"
+    },
+    {
+      "id": "99",
+      "title": "UX аналитика",
+      "group": "GeekJob"
+    },
+    {
+      "id": "100",
+      "title": "Web аналитика",
+      "group": "GeekJob"
+    },
+    {
+      "id": "101",
+      "title": "Бизнес анализ",
+      "group": "GeekJob"
+    },
+    {
+      "id": "102",
+      "title": "Инвестиционный анализ",
+      "group": "GeekJob"
+    },
+    {
+      "id": "103",
+      "title": "Клиентская/CRM аналитика",
+      "group": "GeekJob"
+    },
+    {
+      "id": "104",
+      "title": "Операционный анализ",
+      "group": "GeekJob"
+    },
+    {
+      "id": "105",
+      "title": "Системный анализ",
+      "group": "GeekJob"
+    },
+    {
+      "id": "106",
+      "title": "Финансовый анализ",
+      "group": "GeekJob"
+    },
+    {
+      "id": "108",
+      "title": "Product management",
+      "group": "GeekJob"
+    },
+    {
+      "id": "109",
+      "title": "Project management",
+      "group": "GeekJob"
+    },
+    {
+      "id": "110",
+      "title": "Product Owner",
+      "group": "GeekJob"
+    },
+    {
+      "id": "111",
+      "title": "Управление процессами",
+      "group": "GeekJob"
+    },
+    {
+      "id": "112",
+      "title": "Управление разработкой",
+      "group": "GeekJob"
+    },
+    {
+      "id": "113",
+      "title": "Управление внедрением",
+      "group": "GeekJob"
+    },
+    {
+      "id": "116",
+      "title": "ASO",
+      "group": "GeekJob"
+    },
+    {
+      "id": "117",
+      "title": "CRM",
+      "group": "GeekJob"
+    },
+    {
+      "id": "118",
+      "title": "Context",
+      "group": "GeekJob"
+    },
+    {
+      "id": "119",
+      "title": "E-mail (Direct)",
+      "group": "GeekJob"
+    },
+    {
+      "id": "120",
+      "title": "Programmatic",
+      "group": "GeekJob"
+    },
+    {
+      "id": "121",
+      "title": "PPC",
+      "group": "GeekJob"
+    },
+    {
+      "id": "122",
+      "title": "SEO",
+      "group": "GeekJob"
+    },
+    {
+      "id": "123",
+      "title": "SEM",
+      "group": "GeekJob"
+    },
+    {
+      "id": "124",
+      "title": "User Acquisition",
+      "group": "GeekJob"
+    },
+    {
+      "id": "126",
+      "title": "Devrel",
+      "group": "GeekJob"
+    },
+    {
+      "id": "127",
+      "title": "GR",
+      "group": "GeekJob"
+    },
+    {
+      "id": "128",
+      "title": "IR",
+      "group": "GeekJob"
+    },
+    {
+      "id": "129",
+      "title": "Influence",
+      "group": "GeekJob"
+    },
+    {
+      "id": "130",
+      "title": "Связи с общественностью",
+      "group": "GeekJob"
+    },
+    {
+      "id": "131",
+      "title": "ATL",
+      "group": "GeekJob"
+    },
+    {
+      "id": "132",
+      "title": "Brand",
+      "group": "GeekJob"
+    },
+    {
+      "id": "133",
+      "title": "BTL",
+      "group": "GeekJob"
+    },
+    {
+      "id": "134",
+      "title": "Event",
+      "group": "GeekJob"
+    },
+    {
+      "id": "135",
+      "title": "Growth",
+      "group": "GeekJob"
+    },
+    {
+      "id": "136",
+      "title": "Media Planner",
+      "group": "GeekJob"
+    },
+    {
+      "id": "137",
+      "title": "Media Buyer",
+      "group": "GeekJob"
+    },
+    {
+      "id": "138",
+      "title": "SMM/ Community",
+      "group": "GeekJob"
+    },
+    {
+      "id": "139",
+      "title": "SERM",
+      "group": "GeekJob"
+    },
+    {
+      "id": "140",
+      "title": "Trade маркетинг",
+      "group": "GeekJob"
+    },
+    {
+      "id": "141",
+      "title": "Вирусный маркетинг",
+      "group": "GeekJob"
+    },
+    {
+      "id": "142",
+      "title": "Контент маркетинг",
+      "group": "GeekJob"
+    },
+    {
+      "id": "143",
+      "title": "Маркетинговые исследования",
+      "group": "GeekJob"
+    },
+    {
+      "id": "144",
+      "title": "Affiliate / Партнерский маркетинг",
+      "group": "GeekJob"
+    },
+    {
+      "id": "145",
+      "title": "Программы лояльности",
+      "group": "GeekJob"
+    },
+    {
+      "id": "146",
+      "title": "Спецпроекты",
+      "group": "GeekJob"
+    },
+    {
+      "id": "149",
+      "title": "Concept",
+      "group": "GeekJob"
+    },
+    {
+      "id": "150",
+      "title": "Level",
+      "group": "GeekJob"
+    },
+    {
+      "id": "151",
+      "title": "Narrative",
+      "group": "GeekJob"
+    },
+    {
+      "id": "152",
+      "title": "Игоровой баланс",
+      "group": "GeekJob"
+    },
+    {
+      "id": "154",
+      "title": "Mobile design",
+      "group": "GeekJob"
+    },
+    {
+      "id": "155",
+      "title": "UX",
+      "group": "GeekJob"
+    },
+    {
+      "id": "156",
+      "title": "UI",
+      "group": "GeekJob"
+    },
+    {
+      "id": "157",
+      "title": "Web design",
+      "group": "GeekJob"
+    },
+    {
+      "id": "159",
+      "title": "CGI",
+      "group": "GeekJob"
+    },
+    {
+      "id": "160",
+      "title": "SFX",
+      "group": "GeekJob"
+    },
+    {
+      "id": "161",
+      "title": "VFX",
+      "group": "GeekJob"
+    },
+    {
+      "id": "162",
+      "title": "2D/3D",
+      "group": "GeekJob"
+    },
+    {
+      "id": "163",
+      "title": "Marketing design",
+      "group": "GeekJob"
+    },
+    {
+      "id": "164",
+      "title": "Motion",
+      "group": "GeekJob"
+    },
+    {
+      "id": "165",
+      "title": "Web design",
+      "group": "GeekJob"
+    },
+    {
+      "id": "166",
+      "title": "Анимация",
+      "group": "GeekJob"
+    },
+    {
+      "id": "167",
+      "title": "Арт директор",
+      "group": "GeekJob"
+    },
+    {
+      "id": "168",
+      "title": "Бренд дизайн",
+      "group": "GeekJob"
+    },
+    {
+      "id": "169",
+      "title": "Видео",
+      "group": "GeekJob"
+    },
+    {
+      "id": "170",
+      "title": "Графический дизайн",
+      "group": "GeekJob"
+    },
+    {
+      "id": "171",
+      "title": "Дизайн интерьеров",
+      "group": "GeekJob"
+    },
+    {
+      "id": "172",
+      "title": "Иллюстрация",
+      "group": "GeekJob"
+    },
+    {
+      "id": "173",
+      "title": "Инфографика",
+      "group": "GeekJob"
+    },
+    {
+      "id": "174",
+      "title": "Полиграфия",
+      "group": "GeekJob"
+    },
+    {
+      "id": "175",
+      "title": "Технический дизайн",
+      "group": "GeekJob"
+    },
+    {
+      "id": "177",
+      "title": "Digital",
+      "group": "GeekJob"
+    },
+    {
+      "id": "178",
+      "title": "Gamedev",
+      "group": "GeekJob"
+    },
+    {
+      "id": "179",
+      "title": "Контент",
+      "group": "GeekJob"
+    },
+    {
+      "id": "180",
+      "title": "Креатив",
+      "group": "GeekJob"
+    },
+    {
+      "id": "181",
+      "title": "Медиа",
+      "group": "GeekJob"
+    },
+    {
+      "id": "182",
+      "title": "Образовательные проекты",
+      "group": "GeekJob"
+    },
+    {
+      "id": "183",
+      "title": "Продакшн",
+      "group": "GeekJob"
+    },
+    {
+      "id": "186",
+      "title": "Аккаунтинг",
+      "group": "GeekJob"
+    },
+    {
+      "id": "187",
+      "title": "Биздев",
+      "group": "GeekJob"
+    },
+    {
+      "id": "188",
+      "title": "Закупки",
+      "group": "GeekJob"
+    },
+    {
+      "id": "189",
+      "title": "Клиентская поддержка",
+      "group": "GeekJob"
+    },
+    {
+      "id": "190",
+      "title": "Привлечение клиентов",
+      "group": "GeekJob"
+    },
+    {
+      "id": "191",
+      "title": "Работа с ключевыми клиентами",
+      "group": "GeekJob"
+    },
+    {
+      "id": "192",
+      "title": "Работа с партнерами",
+      "group": "GeekJob"
+    },
+    {
+      "id": "195",
+      "title": "Digital",
+      "group": "GeekJob"
+    },
+    {
+      "id": "196",
+      "title": "Indoor",
+      "group": "GeekJob"
+    },
+    {
+      "id": "197",
+      "title": "Outdoor",
+      "group": "GeekJob"
+    },
+    {
+      "id": "198",
+      "title": "Софт",
+      "group": "GeekJob"
+    },
+    {
+      "id": "199",
+      "title": "Товары",
+      "group": "GeekJob"
+    },
+    {
+      "id": "200",
+      "title": "Услуги",
+      "group": "GeekJob"
+    },
+    {
+      "id": "202",
+      "title": "B2C",
+      "group": "GeekJob"
+    },
+    {
+      "id": "203",
+      "title": "B2B",
+      "group": "GeekJob"
+    },
+    {
+      "id": "204",
+      "title": "B2G",
+      "group": "GeekJob"
+    },
+    {
+      "id": "205",
+      "title": "Активные",
+      "group": "GeekJob"
+    },
+    {
+      "id": "206",
+      "title": "Опт",
+      "group": "GeekJob"
+    },
+    {
+      "id": "207",
+      "title": "Пассивные",
+      "group": "GeekJob"
+    },
+    {
+      "id": "208",
+      "title": "Розница",
+      "group": "GeekJob"
+    },
+    {
+      "id": "209",
+      "title": "Телемаркетинг",
+      "group": "GeekJob"
+    },
+    {
+      "id": "210",
+      "title": "Франчайзи",
+      "group": "GeekJob"
+    },
+    {
+      "id": "212",
+      "title": "Автор",
+      "group": "GeekJob"
+    },
+    {
+      "id": "213",
+      "title": "Журналист",
+      "group": "GeekJob"
+    },
+    {
+      "id": "214",
+      "title": "Корреспондент",
+      "group": "GeekJob"
+    },
+    {
+      "id": "215",
+      "title": "Копирайтер",
+      "group": "GeekJob"
+    },
+    {
+      "id": "216",
+      "title": "Корректор",
+      "group": "GeekJob"
+    },
+    {
+      "id": "217",
+      "title": "Переводчик",
+      "group": "GeekJob"
+    },
+    {
+      "id": "218",
+      "title": "Редактор",
+      "group": "GeekJob"
+    },
+    {
+      "id": "219",
+      "title": "Сценарист",
+      "group": "GeekJob"
+    },
+    {
+      "id": "221",
+      "title": "C&B (компенсации и льготы)",
+      "group": "GeekJob"
+    },
+    {
+      "id": "222",
+      "title": "HR",
+      "group": "GeekJob"
+    },
+    {
+      "id": "223",
+      "title": "HR бренд",
+      "group": "GeekJob"
+    },
+    {
+      "id": "224",
+      "title": "HR проекты",
+      "group": "GeekJob"
+    },
+    {
+      "id": "225",
+      "title": "T&D (обучение и развитие)",
+      "group": "GeekJob"
+    },
+    {
+      "id": "226",
+      "title": "Внутренние коммуникации",
+      "group": "GeekJob"
+    },
+    {
+      "id": "227",
+      "title": "КДП",
+      "group": "GeekJob"
+    },
+    {
+      "id": "228",
+      "title": "Рекрутинг",
+      "group": "GeekJob"
+    },
+    {
+      "id": "230",
+      "title": "Ассистент",
+      "group": "GeekJob"
+    },
+    {
+      "id": "231",
+      "title": "Документооборот",
+      "group": "GeekJob"
+    },
+    {
+      "id": "232",
+      "title": "Колл-центр",
+      "group": "GeekJob"
+    },
+    {
+      "id": "234",
+      "title": "Biometric",
+      "group": "GeekJob"
+    },
+    {
+      "id": "235",
+      "title": "Blockchain",
+      "group": "GeekJob"
+    },
+    {
+      "id": "236",
+      "title": "CRM",
+      "group": "GeekJob"
+    },
+    {
+      "id": "237",
+      "title": "Computer Vision",
+      "group": "GeekJob"
+    },
+    {
+      "id": "238",
+      "title": "Dev tools",
+      "group": "GeekJob"
+    },
+    {
+      "id": "239",
+      "title": "Desktop",
+      "group": "GeekJob"
+    },
+    {
+      "id": "240",
+      "title": "Data Analysis",
+      "group": "GeekJob"
+    },
+    {
+      "id": "241",
+      "title": "Ecommerce",
+      "group": "GeekJob"
+    },
+    {
+      "id": "242",
+      "title": "Embeded",
+      "group": "GeekJob"
+    },
+    {
+      "id": "243",
+      "title": "ERP",
+      "group": "GeekJob"
+    },
+    {
+      "id": "244",
+      "title": "FMCG/Потребительские товары",
+      "group": "GeekJob"
+    },
+    {
+      "id": "245",
+      "title": "Gamedev",
+      "group": "GeekJob"
+    },
+    {
+      "id": "246",
+      "title": "Hardware",
+      "group": "GeekJob"
+    },
+    {
+      "id": "247",
+      "title": "IoT/IIoT",
+      "group": "GeekJob"
+    },
+    {
+      "id": "248",
+      "title": "ML/AI",
+      "group": "GeekJob"
+    },
+    {
+      "id": "249",
+      "title": "Natural Language Processing (NLP)",
+      "group": "GeekJob"
+    },
+    {
+      "id": "250",
+      "title": "Robots/Drones",
+      "group": "GeekJob"
+    },
+    {
+      "id": "251",
+      "title": "SaaS/PaaS",
+      "group": "GeekJob"
+    },
+    {
+      "id": "252",
+      "title": "SmartTV",
+      "group": "GeekJob"
+    },
+    {
+      "id": "253",
+      "title": "Voice assistants",
+      "group": "GeekJob"
+    },
+    {
+      "id": "254",
+      "title": "VR/AR",
+      "group": "GeekJob"
+    },
+    {
+      "id": "255",
+      "title": "WEB",
+      "group": "GeekJob"
+    },
+    {
+      "id": "256",
+      "title": "Банковская и страховая сфера",
+      "group": "GeekJob"
+    },
+    {
+      "id": "257",
+      "title": "Государственные проекты",
+      "group": "GeekJob"
+    },
+    {
+      "id": "258",
+      "title": "Заказная разработка",
+      "group": "GeekJob"
+    },
+    {
+      "id": "259",
+      "title": "Киберспорт",
+      "group": "GeekJob"
+    },
+    {
+      "id": "260",
+      "title": "Консалтинг, профессиональные услуги",
+      "group": "GeekJob"
+    },
+    {
+      "id": "261",
+      "title": "Культура и искусство",
+      "group": "GeekJob"
+    },
+    {
+      "id": "262",
+      "title": "Логистика и транспорт",
+      "group": "GeekJob"
+    },
+    {
+      "id": "263",
+      "title": "Медицина и фармацевтика",
+      "group": "GeekJob"
+    },
+    {
+      "id": "264",
+      "title": "Наука",
+      "group": "GeekJob"
+    },
+    {
+      "id": "265",
+      "title": "Образование",
+      "group": "GeekJob"
+    },
+    {
+      "id": "266",
+      "title": "Платежные технологии",
+      "group": "GeekJob"
+    },
+    {
+      "id": "267",
+      "title": "Промышленность",
+      "group": "GeekJob"
+    },
+    {
+      "id": "268",
+      "title": "Производство",
+      "group": "GeekJob"
+    },
+    {
+      "id": "269",
+      "title": "СМИ, Медиа и индустрия развлечений",
+      "group": "GeekJob"
+    },
+    {
+      "id": "270",
+      "title": "Системная интеграция",
+      "group": "GeekJob"
+    },
+    {
+      "id": "271",
+      "title": "Сельское хозяйство",
+      "group": "GeekJob"
+    },
+    {
+      "id": "272",
+      "title": "Строительство и недвижимость",
+      "group": "GeekJob"
+    },
+    {
+      "id": "273",
+      "title": "Торговля и общепит",
+      "group": "GeekJob"
+    },
+    {
+      "id": "274",
+      "title": "Телекоммуникации",
+      "group": "GeekJob"
+    },
+    {
+      "id": "276",
+      "title": "Стажер",
+      "group": "GeekJob"
+    },
+    {
+      "id": "277",
+      "title": "Джуниор",
+      "group": "GeekJob"
+    },
+    {
+      "id": "278",
+      "title": "Миддл",
+      "group": "GeekJob"
+    },
+    {
+      "id": "279",
+      "title": "Сеньор",
+      "group": "GeekJob"
+    },
+    {
+      "id": "280",
+      "title": "Тимлид/Руководитель группы",
+      "group": "GeekJob"
+    },
+    {
+      "id": "281",
+      "title": "Руководитель отдела/подразделения",
+      "group": "GeekJob"
+    },
+    {
+      "id": "282",
+      "title": "Директор",
+      "group": "GeekJob"
+    },
+    {
+      "id": "283",
+      "title": "VP",
+      "group": "GeekJob"
+    },
+    {
+      "id": "284",
+      "title": "Архитектор",
+      "group": "GeekJob"
+    },
+    {
+      "id": "285",
+      "title": "Консультант",
+      "group": "GeekJob"
+    },
+    {
+      "id": "287",
+      "title": "1С",
+      "group": "GeekJob"
+    },
+    {
+      "id": "288",
+      "title": "Bash",
+      "group": "GeekJob"
+    },
+    {
+      "id": "289",
+      "title": "Clojure",
+      "group": "GeekJob"
+    },
+    {
+      "id": "290",
+      "title": "C++",
+      "group": "GeekJob"
+    },
+    {
+      "id": "291",
+      "title": "CoffeeScript",
+      "group": "GeekJob"
+    },
+    {
+      "id": "292",
+      "title": "C#",
+      "group": "GeekJob"
+    },
+    {
+      "id": "293",
+      "title": "C",
+      "group": "GeekJob"
+    },
+    {
+      "id": "294",
+      "title": "DAX",
+      "group": "GeekJob"
+    },
+    {
+      "id": "295",
+      "title": "Dart",
+      "group": "GeekJob"
+    },
+    {
+      "id": "296",
+      "title": "Erlang",
+      "group": "GeekJob"
+    },
+    {
+      "id": "297",
+      "title": "Elm",
+      "group": "GeekJob"
+    },
+    {
+      "id": "298",
+      "title": "Groovy",
+      "group": "GeekJob"
+    },
+    {
+      "id": "299",
+      "title": "Go",
+      "group": "GeekJob"
+    },
+    {
+      "id": "300",
+      "title": "Haskel",
+      "group": "GeekJob"
+    },
+    {
+      "id": "301",
+      "title": "Java",
+      "group": "GeekJob"
+    },
+    {
+      "id": "302",
+      "title": "JavaScript",
+      "group": "GeekJob"
+    },
+    {
+      "id": "303",
+      "title": "Kotlin",
+      "group": "GeekJob"
+    },
+    {
+      "id": "304",
+      "title": "LiveScript",
+      "group": "GeekJob"
+    },
+    {
+      "id": "305",
+      "title": "Lua",
+      "group": "GeekJob"
+    },
+    {
+      "id": "306",
+      "title": "Node.js",
+      "group": "GeekJob"
+    },
+    {
+      "id": "307",
+      "title": "Objective-C",
+      "group": "GeekJob"
+    },
+    {
+      "id": "308",
+      "title": "Python",
+      "group": "GeekJob"
+    },
+    {
+      "id": "309",
+      "title": "PHP",
+      "group": "GeekJob"
+    },
+    {
+      "id": "310",
+      "title": "Perl",
+      "group": "GeekJob"
+    },
+    {
+      "id": "311",
+      "title": "Ruby",
+      "group": "GeekJob"
+    },
+    {
+      "id": "312",
+      "title": "Rust",
+      "group": "GeekJob"
+    },
+    {
+      "id": "313",
+      "title": "ReasonML",
+      "group": "GeekJob"
+    },
+    {
+      "id": "314",
+      "title": "R",
+      "group": "GeekJob"
+    },
+    {
+      "id": "315",
+      "title": "Scala",
+      "group": "GeekJob"
+    },
+    {
+      "id": "316",
+      "title": "Swift",
+      "group": "GeekJob"
+    },
+    {
+      "id": "317",
+      "title": "SQL",
+      "group": "GeekJob"
+    },
+    {
+      "id": "318",
+      "title": "SAS",
+      "group": "GeekJob"
+    },
+    {
+      "id": "319",
+      "title": "TypeScript",
+      "group": "GeekJob"
+    },
+    {
+      "id": "320",
+      "title": "VBA",
+      "group": "GeekJob"
+    },
+    {
+      "id": "323",
+      "title": "Bitrix",
+      "group": "GeekJob"
+    },
+    {
+      "id": "325",
+      "title": "ASP.NET MVC",
+      "group": "GeekJob"
+    },
+    {
+      "id": "326",
+      "title": "ASP.NET WEBAPI",
+      "group": "GeekJob"
+    },
+    {
+      "id": "327",
+      "title": "ASP.NET Core",
+      "group": "GeekJob"
+    },
+    {
+      "id": "328",
+      "title": "NancyFX",
+      "group": "GeekJob"
+    },
+    {
+      "id": "329",
+      "title": "SignalR",
+      "group": "GeekJob"
+    },
+    {
+      "id": "331",
+      "title": "Boost",
+      "group": "GeekJob"
+    },
+    {
+      "id": "332",
+      "title": "Qt",
+      "group": "GeekJob"
+    },
+    {
+      "id": "333",
+      "title": "STL",
+      "group": "GeekJob"
+    },
+    {
+      "id": "335",
+      "title": "Buffalo",
+      "group": "GeekJob"
+    },
+    {
+      "id": "336",
+      "title": "Beego",
+      "group": "GeekJob"
+    },
+    {
+      "id": "337",
+      "title": "Echo",
+      "group": "GeekJob"
+    },
+    {
+      "id": "338",
+      "title": "Gorilla",
+      "group": "GeekJob"
+    },
+    {
+      "id": "339",
+      "title": "Gin-gonic",
+      "group": "GeekJob"
+    },
+    {
+      "id": "340",
+      "title": "Gin",
+      "group": "GeekJob"
+    },
+    {
+      "id": "341",
+      "title": "Gocraft",
+      "group": "GeekJob"
+    },
+    {
+      "id": "342",
+      "title": "Goji",
+      "group": "GeekJob"
+    },
+    {
+      "id": "343",
+      "title": "Martini",
+      "group": "GeekJob"
+    },
+    {
+      "id": "344",
+      "title": "Mango",
+      "group": "GeekJob"
+    },
+    {
+      "id": "345",
+      "title": "Revel",
+      "group": "GeekJob"
+    },
+    {
+      "id": "346",
+      "title": "Tiger Tonic",
+      "group": "GeekJob"
+    },
+    {
+      "id": "347",
+      "title": "Web.go",
+      "group": "GeekJob"
+    },
+    {
+      "id": "349",
+      "title": "Grails",
+      "group": "GeekJob"
+    },
+    {
+      "id": "350",
+      "title": "Glide",
+      "group": "GeekJob"
+    },
+    {
+      "id": "351",
+      "title": "Gaelyk",
+      "group": "GeekJob"
+    },
+    {
+      "id": "352",
+      "title": "Griffon",
+      "group": "GeekJob"
+    },
+    {
+      "id": "353",
+      "title": "Gaelyk",
+      "group": "GeekJob"
+    },
+    {
+      "id": "354",
+      "title": "Ratpack",
+      "group": "GeekJob"
+    },
+    {
+      "id": "355",
+      "title": "Spring Boot",
+      "group": "GeekJob"
+    },
+    {
+      "id": "357",
+      "title": "Angular",
+      "group": "GeekJob"
+    },
+    {
+      "id": "358",
+      "title": "AngularJS",
+      "group": "GeekJob"
+    },
+    {
+      "id": "359",
+      "title": "Backbone",
+      "group": "GeekJob"
+    },
+    {
+      "id": "360",
+      "title": "Ember",
+      "group": "GeekJob"
+    },
+    {
+      "id": "361",
+      "title": "Knockout",
+      "group": "GeekJob"
+    },
+    {
+      "id": "362",
+      "title": "Polymer",
+      "group": "GeekJob"
+    },
+    {
+      "id": "363",
+      "title": "React",
+      "group": "GeekJob"
+    },
+    {
+      "id": "364",
+      "title": "Svelte",
+      "group": "GeekJob"
+    },
+    {
+      "id": "365",
+      "title": "Vue.js",
+      "group": "GeekJob"
+    },
+    {
+      "id": "366",
+      "title": "jQuery",
+      "group": "GeekJob"
+    },
+    {
+      "id": "368",
+      "title": "Blade",
+      "group": "GeekJob"
+    },
+    {
+      "id": "369",
+      "title": "Google Web Toolkit (GWT)",
+      "group": "GeekJob"
+    },
+    {
+      "id": "370",
+      "title": "Grails",
+      "group": "GeekJob"
+    },
+    {
+      "id": "371",
+      "title": "Hibernate",
+      "group": "GeekJob"
+    },
+    {
+      "id": "372",
+      "title": "Spring",
+      "group": "GeekJob"
+    },
+    {
+      "id": "373",
+      "title": "Spark",
+      "group": "GeekJob"
+    },
+    {
+      "id": "374",
+      "title": "Vert.X",
+      "group": "GeekJob"
+    },
+    {
+      "id": "376",
+      "title": "Lapis",
+      "group": "GeekJob"
+    },
+    {
+      "id": "377",
+      "title": "Luvit",
+      "group": "GeekJob"
+    },
+    {
+      "id": "378",
+      "title": "Sailor",
+      "group": "GeekJob"
+    },
+    {
+      "id": "379",
+      "title": "TurboLua",
+      "group": "GeekJob"
+    },
+    {
+      "id": "381",
+      "title": "Android",
+      "group": "GeekJob"
+    },
+    {
+      "id": "382",
+      "title": "Cordova",
+      "group": "GeekJob"
+    },
+    {
+      "id": "383",
+      "title": "Flutter",
+      "group": "GeekJob"
+    },
+    {
+      "id": "384",
+      "title": "Ionic",
+      "group": "GeekJob"
+    },
+    {
+      "id": "385",
+      "title": "PhoneGap",
+      "group": "GeekJob"
+    },
+    {
+      "id": "386",
+      "title": "React Native",
+      "group": "GeekJob"
+    },
+    {
+      "id": "387",
+      "title": "Sencha",
+      "group": "GeekJob"
+    },
+    {
+      "id": "388",
+      "title": "Titanium",
+      "group": "GeekJob"
+    },
+    {
+      "id": "389",
+      "title": "Xamarin",
+      "group": "GeekJob"
+    },
+    {
+      "id": "390",
+      "title": "iOS",
+      "group": "GeekJob"
+    },
+    {
+      "id": "392",
+      "title": "Express",
+      "group": "GeekJob"
+    },
+    {
+      "id": "393",
+      "title": "Hapi",
+      "group": "GeekJob"
+    },
+    {
+      "id": "394",
+      "title": "Koa",
+      "group": "GeekJob"
+    },
+    {
+      "id": "395",
+      "title": "Meteor",
+      "group": "GeekJob"
+    },
+    {
+      "id": "396",
+      "title": "Nest",
+      "group": "GeekJob"
+    },
+    {
+      "id": "397",
+      "title": "Nuxt.js",
+      "group": "GeekJob"
+    },
+    {
+      "id": "398",
+      "title": "Restify",
+      "group": "GeekJob"
+    },
+    {
+      "id": "399",
+      "title": "Sails",
+      "group": "GeekJob"
+    },
+    {
+      "id": "401",
+      "title": "CodeIgniter",
+      "group": "GeekJob"
+    },
+    {
+      "id": "402",
+      "title": "CakePHP",
+      "group": "GeekJob"
+    },
+    {
+      "id": "403",
+      "title": "FuelPHP",
+      "group": "GeekJob"
+    },
+    {
+      "id": "404",
+      "title": "Laravel",
+      "group": "GeekJob"
+    },
+    {
+      "id": "405",
+      "title": "Phalcon",
+      "group": "GeekJob"
+    },
+    {
+      "id": "406",
+      "title": "Symfony",
+      "group": "GeekJob"
+    },
+    {
+      "id": "407",
+      "title": "Yii",
+      "group": "GeekJob"
+    },
+    {
+      "id": "408",
+      "title": "Zend",
+      "group": "GeekJob"
+    },
+    {
+      "id": "410",
+      "title": "CherryPy",
+      "group": "GeekJob"
+    },
+    {
+      "id": "411",
+      "title": "Django",
+      "group": "GeekJob"
+    },
+    {
+      "id": "412",
+      "title": "Flask",
+      "group": "GeekJob"
+    },
+    {
+      "id": "413",
+      "title": "Grok",
+      "group": "GeekJob"
+    },
+    {
+      "id": "414",
+      "title": "Pyramid",
+      "group": "GeekJob"
+    },
+    {
+      "id": "415",
+      "title": "Tornado",
+      "group": "GeekJob"
+    },
+    {
+      "id": "416",
+      "title": "TurboGears",
+      "group": "GeekJob"
+    },
+    {
+      "id": "417",
+      "title": "Web2Py",
+      "group": "GeekJob"
+    },
+    {
+      "id": "419",
+      "title": "Catalyst",
+      "group": "GeekJob"
+    },
+    {
+      "id": "420",
+      "title": "Dancer",
+      "group": "GeekJob"
+    },
+    {
+      "id": "421",
+      "title": "Mojolicious",
+      "group": "GeekJob"
+    },
+    {
+      "id": "423",
+      "title": "Grape",
+      "group": "GeekJob"
+    },
+    {
+      "id": "424",
+      "title": "Hanami",
+      "group": "GeekJob"
+    },
+    {
+      "id": "425",
+      "title": "Nancy",
+      "group": "GeekJob"
+    },
+    {
+      "id": "426",
+      "title": "Padrino",
+      "group": "GeekJob"
+    },
+    {
+      "id": "427",
+      "title": "Ruby on Rails",
+      "group": "GeekJob"
+    },
+    {
+      "id": "428",
+      "title": "Sinatra",
+      "group": "GeekJob"
+    },
+    {
+      "id": "429",
+      "title": "Trailblazer",
+      "group": "GeekJob"
+    },
+    {
+      "id": "431",
+      "title": "Actix-web",
+      "group": "GeekJob"
+    },
+    {
+      "id": "432",
+      "title": "Rocket",
+      "group": "GeekJob"
+    },
+    {
+      "id": "433",
+      "title": "Tower Web",
+      "group": "GeekJob"
+    },
+    {
+      "id": "435",
+      "title": "Akka",
+      "group": "GeekJob"
+    },
+    {
+      "id": "436",
+      "title": "Lift",
+      "group": "GeekJob"
+    },
+    {
+      "id": "437",
+      "title": "Play Framework",
+      "group": "GeekJob"
+    },
+    {
+      "id": "438",
+      "title": "Slick",
+      "group": "GeekJob"
+    },
+    {
+      "id": "439",
+      "title": "Scalatra",
+      "group": "GeekJob"
+    },
+    {
+      "id": "441",
+      "title": "Blade",
+      "group": "GeekJob"
+    },
+    {
+      "id": "442",
+      "title": "CSSinJS",
+      "group": "GeekJob"
+    },
+    {
+      "id": "443",
+      "title": "CSS",
+      "group": "GeekJob"
+    },
+    {
+      "id": "444",
+      "title": "EJS",
+      "group": "GeekJob"
+    },
+    {
+      "id": "445",
+      "title": "HTML",
+      "group": "GeekJob"
+    },
+    {
+      "id": "446",
+      "title": "Handlebars",
+      "group": "GeekJob"
+    },
+    {
+      "id": "447",
+      "title": "Jade",
+      "group": "GeekJob"
+    },
+    {
+      "id": "448",
+      "title": "LESS",
+      "group": "GeekJob"
+    },
+    {
+      "id": "449",
+      "title": "Mustache",
+      "group": "GeekJob"
+    },
+    {
+      "id": "450",
+      "title": "Pug",
+      "group": "GeekJob"
+    },
+    {
+      "id": "451",
+      "title": "PostCSS",
+      "group": "GeekJob"
+    },
+    {
+      "id": "452",
+      "title": "SCSS",
+      "group": "GeekJob"
+    },
+    {
+      "id": "453",
+      "title": "Stylus",
+      "group": "GeekJob"
+    },
+    {
+      "id": "454",
+      "title": "SASS",
+      "group": "GeekJob"
+    },
+    {
+      "id": "455",
+      "title": "Twig",
+      "group": "GeekJob"
+    },
+    {
+      "id": "457",
+      "title": "Apache Spark",
+      "group": "GeekJob"
+    },
+    {
+      "id": "458",
+      "title": "Apache Zeppelin",
+      "group": "GeekJob"
+    },
+    {
+      "id": "459",
+      "title": "Hadoop",
+      "group": "GeekJob"
+    },
+    {
+      "id": "460",
+      "title": "MapReduce",
+      "group": "GeekJob"
+    },
+    {
+      "id": "461",
+      "title": "Torch AI",
+      "group": "GeekJob"
+    },
+    {
+      "id": "463",
+      "title": "Azure SQL",
+      "group": "GeekJob"
+    },
+    {
+      "id": "464",
+      "title": "Amazon Redshift",
+      "group": "GeekJob"
+    },
+    {
+      "id": "465",
+      "title": "Apache Drill",
+      "group": "GeekJob"
+    },
+    {
+      "id": "466",
+      "title": "Cassandra",
+      "group": "GeekJob"
+    },
+    {
+      "id": "467",
+      "title": "ClickHouse",
+      "group": "GeekJob"
+    },
+    {
+      "id": "468",
+      "title": "Einlineicsearch",
+      "group": "GeekJob"
+    },
+    {
+      "id": "469",
+      "title": "Google BigQuery",
+      "group": "GeekJob"
+    },
+    {
+      "id": "470",
+      "title": "Greenplum",
+      "group": "GeekJob"
+    },
+    {
+      "id": "471",
+      "title": "Hive",
+      "group": "GeekJob"
+    },
+    {
+      "id": "472",
+      "title": "Impala",
+      "group": "GeekJob"
+    },
+    {
+      "id": "473",
+      "title": "MariaDB",
+      "group": "GeekJob"
+    },
+    {
+      "id": "474",
+      "title": "MongoDB",
+      "group": "GeekJob"
+    },
+    {
+      "id": "475",
+      "title": "MySQL",
+      "group": "GeekJob"
+    },
+    {
+      "id": "476",
+      "title": "MSSQL",
+      "group": "GeekJob"
+    },
+    {
+      "id": "477",
+      "title": "Map Reduce",
+      "group": "GeekJob"
+    },
+    {
+      "id": "478",
+      "title": "Oracle",
+      "group": "GeekJob"
+    },
+    {
+      "id": "479",
+      "title": "OLAP",
+      "group": "GeekJob"
+    },
+    {
+      "id": "480",
+      "title": "PostgreSQL",
+      "group": "GeekJob"
+    },
+    {
+      "id": "481",
+      "title": "Redis",
+      "group": "GeekJob"
+    },
+    {
+      "id": "482",
+      "title": "Spark",
+      "group": "GeekJob"
+    },
+    {
+      "id": "483",
+      "title": "SAS",
+      "group": "GeekJob"
+    },
+    {
+      "id": "484",
+      "title": "Tarantool",
+      "group": "GeekJob"
+    },
+    {
+      "id": "485",
+      "title": "Vertica",
+      "group": "GeekJob"
+    },
+    {
+      "id": "486",
+      "title": "YT",
+      "group": "GeekJob"
+    },
+    {
+      "id": "488",
+      "title": "AWS",
+      "group": "GeekJob"
+    },
+    {
+      "id": "489",
+      "title": "Amazon S3",
+      "group": "GeekJob"
+    },
+    {
+      "id": "490",
+      "title": "Azure",
+      "group": "GeekJob"
+    },
+    {
+      "id": "491",
+      "title": "Google Cloud",
+      "group": "GeekJob"
+    },
+    {
+      "id": "492",
+      "title": "Google App Engine",
+      "group": "GeekJob"
+    },
+    {
+      "id": "493",
+      "title": "Google Firebase",
+      "group": "GeekJob"
+    },
+    {
+      "id": "494",
+      "title": "Heroku",
+      "group": "GeekJob"
+    },
+    {
+      "id": "495",
+      "title": "OpenShift",
+      "group": "GeekJob"
+    },
+    {
+      "id": "496",
+      "title": "OpenStack",
+      "group": "GeekJob"
+    },
+    {
+      "id": "602",
+      "title": "ABAP",
+      "group": "GeekJob"
+    }
+  ],
+  "getmatch": [
+    {
+      "id": "qa_auto",
+      "title": "QA Auto",
+      "group": "GetMatch"
+    },
+    {
+      "id": "project_management",
+      "title": "Project Manager",
+      "group": "GetMatch"
+    },
+    {
+      "id": "engineering_management",
+      "title": "CTO / CIO",
+      "group": "GetMatch"
+    },
+    {
+      "id": "qa_manual",
+      "title": "QA Manual",
+      "group": "GetMatch"
+    },
+    {
+      "id": "information_security",
+      "title": "Information Security",
+      "group": "GetMatch"
+    },
+    {
+      "id": "data_science",
+      "title": "Data Scientist & Machine Learning",
+      "group": "GetMatch"
+    },
+    {
+      "id": "architect",
+      "title": "Architect",
+      "group": "GetMatch"
+    },
+    {
+      "id": "c_language",
+      "title": "C",
+      "group": "GetMatch"
+    },
+    {
+      "id": "sales",
+      "title": "Sales ",
+      "group": "GetMatch"
+    },
+    {
+      "id": "marketing",
+      "title": "Marketing",
+      "group": "GetMatch"
+    },
+    {
+      "id": "systems_network_engineering",
+      "title": "Systems & Network Engineering",
+      "group": "GetMatch"
+    },
+    {
+      "id": "embedded",
+      "title": "Embedded",
+      "group": "GetMatch"
+    },
+    {
+      "id": "dev_ops",
+      "title": "DevOps",
+      "group": "GetMatch"
+    },
+    {
+      "id": "sre",
+      "title": "SRE",
+      "group": "GetMatch"
+    },
+    {
+      "id": "js_frontend",
+      "title": "JavaScript / TypeScript",
+      "group": "GetMatch"
+    },
+    {
+      "id": "tech_recruitment",
+      "title": "HR & Recruitment",
+      "group": "GetMatch"
+    },
+    {
+      "id": "php",
+      "title": "PHP",
+      "group": "GetMatch"
+    },
+    {
+      "id": "java_scala",
+      "title": "Java / Scala ",
+      "group": "GetMatch"
+    },
+    {
+      "id": "c_sharp",
+      "title": "C#",
+      "group": "GetMatch"
+    },
+    {
+      "id": "golang",
+      "title": "Golang",
+      "group": "GetMatch"
+    },
+    {
+      "id": "ruby",
+      "title": "Ruby",
+      "group": "GetMatch"
+    },
+    {
+      "id": "python",
+      "title": "Python",
+      "group": "GetMatch"
+    },
+    {
+      "id": "js_backend",
+      "title": "Node.js",
+      "group": "GetMatch"
+    },
+    {
+      "id": "ios",
+      "title": "iOS",
+      "group": "GetMatch"
+    },
+    {
+      "id": "c_cpp",
+      "title": "C++",
+      "group": "GetMatch"
+    },
+    {
+      "id": "android",
+      "title": "Android",
+      "group": "GetMatch"
+    },
+    {
+      "id": "blockchain_crypto",
+      "title": "Blockchain & Crypto",
+      "group": "GetMatch"
+    },
+    {
+      "id": "kotlin",
+      "title": "Kotlin",
+      "group": "GetMatch"
+    },
+    {
+      "id": "typescript",
+      "title": "TypeScript",
+      "group": "GetMatch"
+    },
+    {
+      "id": "dba",
+      "title": "DBA",
+      "group": "GetMatch"
+    },
+    {
+      "id": "dwh_data_warehouse",
+      "title": "DWH (Data warehouse)",
+      "group": "GetMatch"
+    },
+    {
+      "id": "devrel",
+      "title": "DevRel",
+      "group": "GetMatch"
+    },
+    {
+      "id": "telecom_electronics_engineering",
+      "title": "Telecom & Electronics Engineering",
+      "group": "GetMatch"
+    },
+    {
+      "id": "load_performance",
+      "title": "Load / Performance",
+      "group": "GetMatch"
+    },
+    {
+      "id": "cross_platform_flutter_react_native",
+      "title": "Cross-Platform: Flutter & React Native ",
+      "group": "GetMatch"
+    },
+    {
+      "id": "fullstack",
+      "title": "Fullstack",
+      "group": "GetMatch"
+    },
+    {
+      "id": "product_management",
+      "title": "Product Management",
+      "group": "GetMatch"
+    },
+    {
+      "id": "product_design",
+      "title": "Product Design",
+      "group": "GetMatch"
+    },
+    {
+      "id": "product_analyst",
+      "title": "Product Analytics",
+      "group": "GetMatch"
+    },
+    {
+      "id": "system_analyst",
+      "title": "System Analytics",
+      "group": "GetMatch"
+    },
+    {
+      "id": "one_c",
+      "title": "1C Development",
+      "group": "GetMatch"
+    },
+    {
+      "id": "data_engineering",
+      "title": "Data Engineering",
+      "group": "GetMatch"
+    },
+    {
+      "id": "business_analyst",
+      "title": "Business Analytics",
+      "group": "GetMatch"
+    },
+    {
+      "id": "support_engineer",
+      "title": "Support Engineering",
+      "group": "GetMatch"
+    },
+    {
+      "id": "ux_writer",
+      "title": "UX Writing",
+      "group": "GetMatch"
+    },
+    {
+      "id": "data_analyst_bi",
+      "title": "Data Analytics & BI",
+      "group": "GetMatch"
+    },
+    {
+      "id": "system_administrator",
+      "title": "System Administration",
+      "group": "GetMatch"
+    },
+    {
+      "id": "one_c_analyst",
+      "title": "1C Analytics",
+      "group": "GetMatch"
+    },
+    {
+      "id": "tech_writer",
+      "title": "Tech Writing",
+      "group": "GetMatch"
+    }
+  ]
+}

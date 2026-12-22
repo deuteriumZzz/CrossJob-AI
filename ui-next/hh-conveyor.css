@@ -1,0 +1,233 @@
+/* HH «Конвейер резюме»: компактные оверлеи поверх нового SVG в карточке #scene.
+   Размеры и радиус карточки остаются прежними (.scene: 338px / 440px, 26px),
+   меняются только плашки поверх сцены — как у остальных площадок. */
+
+#scene > svg.cv-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ── верхняя плашка: заголовок + статус ─────────────────────────────────── */
+#scene .hud {
+  align-items: flex-start;
+  padding: 12px 14px 22px;
+  background: linear-gradient(rgba(5, 8, 13, .72), rgba(5, 8, 13, 0));
+}
+#scene .hud h2 {
+  font: 600 14px/1.15 var(--fd);
+  letter-spacing: .01em;
+  color: #f6f8fa;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, .55);
+}
+#scene .hud .st {
+  display: inline-flex;
+  height: 24px;
+  padding: 0 9px;
+  font: 500 10.5px/1 var(--f);
+  color: #cfdfe5;
+  background: rgba(9, 14, 20, .68);
+  border: 1px solid rgba(160, 205, 220, .22);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+#scene .hud .st i { width: 6px; height: 6px; }
+#scene .hud .st.a { color: #ffbf45; border-color: rgba(255, 176, 32, .42); }
+#scene .hud .st.a i { background: #ffb020; }
+
+/* ── счётчик: компактная плашка внизу слева ─────────────────────────────── */
+#scene .cnt {
+  left: 12px;
+  bottom: 12px;
+  flex-direction: row;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  border-radius: 11px;
+  background: rgba(10, 14, 20, .74);
+  border: 1px solid rgba(160, 205, 220, .2);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  text-shadow: none;
+  color: #dbe9ee;
+  pointer-events: none;
+}
+#scene .cnt b {
+  font: 700 16px/1 var(--fd);
+  letter-spacing: 0;
+  color: #fff;
+  text-shadow: none;
+}
+#scene .cnt span {
+  margin-top: 0;
+  font: 500 11px/1.2 var(--f);
+  color: rgba(219, 233, 238, .72);
+}
+#scene .cnt .cut {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 0;
+  font-size: 10.5px;
+  color: rgba(219, 233, 238, .55);
+}
+#scene .cnt .cut i {
+  font-family: var(--fm);
+  font-style: normal;
+  color: #ffc0c5;
+}
+
+/* ── подпись состояния (лимит / капча) ──────────────────────────────────── */
+#scene .caph {
+  left: 12px;
+  top: 48px;
+  transform: none;
+  padding: 5px 9px;
+  border-radius: 999px;
+  font: 600 11px/1 var(--f);
+  letter-spacing: .01em;
+  color: #eef7f9;
+  background: rgba(10, 14, 20, .72);
+  border: 1px solid rgba(160, 205, 220, .22);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  text-shadow: none;
+  pointer-events: none;
+}
+#scene .caph.in { animation: caphIn .5s var(--bounce); }
+
+/* ── лента вакансий в живом режиме ──────────────────────────────────────── */
+#scene #feed {
+  left: 12px;
+  top: 48px;
+  transform: none;
+  max-width: min(62%, 320px);
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: rgba(10, 14, 20, .66);
+  border: 1px solid rgba(160, 205, 220, .18);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  text-align: left;
+  font: 500 11.5px/1.35 var(--f);
+  color: #eef6f8;
+  text-shadow: none;
+  pointer-events: none;
+}
+#scene #feed:empty { display: none; }
+#scene[data-cv-state="pause"] #feed,
+#scene[data-cv-state="night"] #feed { display: none; }
+#scene #feed .fv b {
+  font-weight: 600;
+  font-size: 11.5px;
+  -webkit-line-clamp: 2;
+}
+#scene #feed .fv small {
+  margin-top: 2px;
+  font-size: 10px;
+  color: rgba(214, 232, 236, .68);
+}
+#scene #feed .fv.ok b::before { content: "✓ "; color: #7df0b4; }
+#scene #feed .fv.no b {
+  text-decoration: line-through;
+  text-decoration-color: #ff6b76;
+  text-decoration-thickness: 1.5px;
+  color: rgba(238, 246, 248, .5);
+}
+#scene #feed .fv.no small { color: #ff9aa2; }
+
+/* ── причина отказа ──────────────────────────────────────────────────────── */
+#scene .fx { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+#scene .why {
+  left: 50%;
+  top: 40%;
+  translate: -50% -100%;
+  max-width: 190px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(26, 10, 12, .84);
+  border: 1px solid rgba(255, 70, 82, .5);
+  color: #ffb8bd;
+  font: 500 11px/1.3 var(--f);
+  text-align: center;
+  white-space: normal;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .4);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  animation: whyUp 1.7s var(--ease) forwards;
+}
+
+/* ── записка «капча» и конверт «Ответ» ──────────────────────────────────── */
+.cv-note {
+  position: absolute;
+  right: 12px;
+  top: 46px;
+  z-index: 6;
+  padding: 7px 11px;
+  border: 0;
+  border-radius: 7px;
+  background: #ffe6a3;
+  color: #5a3a12;
+  font: 700 15px/1 var(--fh), cursive;
+  cursor: pointer;
+  transform: rotate(3deg);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, .45);
+  animation: cvNote 2.2s ease-in-out infinite;
+}
+.cv-note::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -4px;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  border-radius: 50%;
+  background: var(--red);
+}
+.cv-note[hidden], .cv-env[hidden] { display: none; }
+@keyframes cvNote { 50% { transform: rotate(-2deg) translateY(-2px); } }
+.cv-env {
+  position: absolute;
+  right: 12px;
+  top: 46px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(48, 212, 108, .16);
+  border: 1px solid rgba(48, 212, 108, .55);
+  color: #d6ffe4;
+  font: 600 11px/1 var(--f);
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 0 18px rgba(48, 212, 108, .25);
+  animation: cvEnv 1.8s ease-in-out infinite;
+}
+@keyframes cvEnv { 50% { box-shadow: 0 0 26px rgba(48, 212, 108, .45); transform: translateY(-1px); } }
+
+@media (max-width: 720px) {
+  #scene .hud { padding: 9px 10px 16px; }
+  #scene .hud h2 { font-size: 12.5px; }
+  #scene .hud .st { height: 21px; padding: 0 7px; font-size: 9.5px; }
+  #scene .cnt { left: 8px; bottom: 8px; padding: 4px 8px; gap: 5px; border-radius: 9px; }
+  #scene .cnt b { font-size: 13px; }
+  #scene .cnt span { font-size: 9.5px; }
+  #scene .cnt .cut { font-size: 9px; }
+  #scene .caph { left: 8px; top: 38px; padding: 3px 7px; font-size: 9.5px; }
+  #scene #feed { left: 8px; top: 38px; padding: 4px 7px; }
+  #scene #feed .fv b { font-size: 10px; }
+  #scene #feed .fv small { font-size: 8.5px; }
+  .cv-note { right: 8px; top: 36px; padding: 5px 9px; font-size: 13px; }
+  .cv-env { right: 8px; top: 36px; padding: 5px 8px; font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-note, .cv-env { animation: none; }
+}

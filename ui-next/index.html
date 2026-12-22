@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>CrossJob — прототип интерфейса</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Onest:wght@400;500;600;700&family=Montserrat+Alternates:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Inter:wght@400;500;600;700&family=Onest:wght@400;500;600;700&family=Montserrat+Alternates:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
 /* Токены сняты с siziph.ru (тёмная и светлая темы); код и графика свои. */
 :root{
@@ -510,6 +510,10 @@ b.k-form{color:var(--queue)}b.k-reply{color:var(--red)}b.k-write{color:var(--tg)
 .ski.done{opacity:0;transform:translateX(30px)}
 .ski .t{flex:1;display:flex;flex-direction:column;font-size:13.5px}
 .ski small{font-size:12px;color:var(--t3)}
+.fit{flex:none;font:700 11.5px var(--fm);letter-spacing:.02em;padding:4px 9px;border-radius:11px;border:1px solid var(--hair);background:var(--s2);color:var(--t2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.fit.hi{background:linear-gradient(135deg,#FF2E3D,#FF6B3D);border-color:transparent;color:#fff;box-shadow:0 4px 12px rgba(255,46,61,.25)}
+.fit.mid{background:var(--red-dim);border-color:rgba(255,46,61,.4);color:var(--red)}
+.fit.low{background:var(--s2);border-color:var(--hair);color:var(--t2)}
 .res{animation:apUp .35s var(--ease)}
 .res .rh{display:flex;align-items:center;gap:8px;font:600 15px var(--fd)}
 .res.ok .rh{color:var(--money)}.res.no .rh{color:var(--red)}.res.wait .rh{color:var(--queue)}
@@ -543,10 +547,16 @@ section.sec.key .num{color:var(--red)}
 .sug button{padding:10px 12px;border-radius:10px;font-size:14px}
 .sug button:hover{background:var(--s3)}
 .qchips{display:flex;flex-wrap:wrap;gap:8px;padding:14px}
-.qc{padding:8px 12px;border-radius:999px;font-size:13px;background:var(--s2);border:1px solid var(--hair);animation:cnPop .3s var(--bounce) backwards}
+.qc{display:inline-flex;align-items:center;gap:10px;max-width:100%;padding:7px 12px;border-radius:12px;font-size:13px;background:var(--s2);border:1px solid var(--hair);animation:cnPop .3s var(--bounce) backwards}
+.qc .qct{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qc .qcn{flex:none;color:var(--t1);font-size:12.5px;line-height:1.35;text-align:right;font-variant-numeric:tabular-nums}
+.qc .qcn.counting{color:var(--t3)}
+.qc .qcn.low{color:var(--queue)}
 .qc.main{background:var(--red-dim);border-color:rgba(255,46,61,.4)}
 .qc.more{color:var(--t2)}
-.qc.add{color:var(--red);border-style:dashed;background:transparent}
+.qc.add{color:var(--red);border-style:dashed;background:transparent;min-width:0}
+.qrow .qnum{flex:none;min-width:44px;padding:0 2px;color:var(--t1);font-size:13px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.qrow .qnum.low{color:var(--queue)}
 .files{display:flex;flex-direction:column;gap:8px}
 .frow{display:flex;align-items:center;gap:10px;padding:8px;border-radius:14px;background:var(--bg-1);border:1px solid var(--hair);animation:apIn .25s var(--ease)}
 .frow .t{flex:1;min-width:0;display:flex;flex-direction:column;font-size:13.5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -935,17 +945,13 @@ details summary{cursor:pointer;padding:8px 2px;color:var(--t2)}
 .tg[aria-checked=true]:active i{transform:translateX(14px)}
 .chip.on{color:var(--t1);box-shadow:0 0 0 1px rgba(255,46,61,.35),0 4px 12px rgba(255,46,61,.15)}
 
-.dock{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dock{display:grid;grid-template-columns:1fr;gap:10px}
 .dk{position:relative;display:flex;align-items:center;gap:12px;min-height:68px;padding:10px 14px;border-radius:22px;text-align:left;border:1px solid var(--hair);background:var(--s1);overflow:hidden;transition:transform .35s var(--bounce),box-shadow .3s,border-color .3s}
 .dk:active{transform:scale(.96)}
 .dk .dkt{display:flex;flex-direction:column;min-width:0}
 .dk b{font-size:14.5px;font-weight:600}
 .dk small{font-size:11.5px;color:var(--t2);line-height:1.25}
 .dki{position:relative;width:42px;height:42px;border-radius:14px;display:grid;place-items:center;flex:none}
-.dk.dsend{background:linear-gradient(135deg,#FF2E3D,#FF5A3D);border-color:transparent;color:#fff;box-shadow:0 8px 24px rgba(255,46,61,.35)}
-.dk.dsend small{color:rgba(255,255,255,.8)}
-.dk.dsend .dki{background:rgba(255,255,255,.18)}
-.dk.dsend.pop .dki svg{animation:dkFly .42s var(--ease)}
 .dk.dfire .dki{background:radial-gradient(circle at 50% 70%,rgba(255,122,26,.35),rgba(255,46,61,.08) 70%)}
 .dk.dfire:hover{border-color:rgba(255,122,26,.45);box-shadow:0 8px 28px rgba(255,122,26,.18)}
 .flame{width:30px;height:30px;overflow:visible}
@@ -1108,7 +1114,21 @@ details[open]>:not(summary){animation:apIn .35s var(--ease)}
 }
 </style>
 <link rel="stylesheet" href="polish.css">
+<link rel="stylesheet" href="brand-icons.css?v=1">
 <link rel="stylesheet" href="settings-layout.css">
+<link rel="stylesheet" href="settings-design.css">
+<link rel="stylesheet" href="general-settings.css">
+<link rel="stylesheet" href="habr.css?v=press7">
+<link rel="stylesheet" href="habr-laser.css?v=1">
+<link rel="stylesheet" href="linkedin.css?v=1">
+<link rel="stylesheet" href="sites.css?v=1">
+<link rel="stylesheet" href="avito.css?v=1">
+<link rel="stylesheet" href="geekjob.css?v=1">
+<link rel="stylesheet" href="getmatch.css?v=1">
+<link rel="stylesheet" href="hh-conveyor.css?v=1">
+<link rel="stylesheet" href="applications-hub.css?v=2">
+<link rel="stylesheet" href="settings-hub.css?v=4">
+<link rel="stylesheet" href="settings-automation.css?v=3">
 </head>
 <body>
 <div class="phone">
@@ -1123,13 +1143,32 @@ details[open]>:not(summary){animation:apIn .35s var(--ease)}
  <input type="file" id="fileIn" hidden>
 </div>
 <script src="data.js"></script>
+<script src="brand-icons.js?v=3"></script>
 <script src="scene.js"></script>
 <script src="icons.js"></script>
-<script src="app.js"></script>
+<script src="habr-laser.js?v=1"></script>
+<script src="habr.js?v=press7"></script>
+<script src="linkedin-tower.js?v=1"></script>
+<script src="linkedin.js?v=1"></script>
+<script src="sites-hourglass.js?v=1"></script>
+<script src="sites.js?v=1"></script>
+<script src="avito-check.js?v=1"></script>
+<script src="avito.js?v=1"></script>
+<script src="geekjob-stage.js?v=1"></script>
+<script src="geekjob.js?v=1"></script>
+<script src="getmatch-stage.js?v=1"></script>
+<script src="getmatch.js?v=1"></script>
+<script src="app.js?v=2"></script>
 <script src="tools.js"></script>
-<script src="polish.js"></script>
-<script src="live.js"></script>
+<script src="polish.js?v=3"></script>
+<script src="platform-auth.js?v=5"></script>
+<script src="settings-design.js"></script>
+<script src="live.js?v=6"></script>
+<script src="applications-hub.js?v=2"></script>
+<script src="general-settings.js"></script>
 <script src="direct.js"></script>
-<script src="forms.js"></script>
+<script src="forms.js?v=2"></script>
+<script src="settings-hub.js?v=8"></script>
+<script src="settings-automation.js?v=3"></script>
 </body>
 </html>

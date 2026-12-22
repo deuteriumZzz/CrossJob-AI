@@ -3,11 +3,16 @@ import time
 from pathlib import Path
 from typing import Optional
 
+import httpx
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 
-from src.job_sources.block_detection import raise_if_page_blocked, visible_text
+from src.job import Job
+from src.job_sources.block_detection import raise_if_blocked, raise_if_page_blocked, visible_text
 from src.job_sources.html_text import html_letter_to_plain_text
+from src.job_sources.getmatch.http_apply import apply_with_profile
+from src.job_sources.http_session import SubmissionUncertain
+from src.job_sources.request_pacing import note_rate_limit, perform_reserved_request, wait_before_request
 from src.utils.chrome_utils import init_browser, is_driver_dead
 
 # ponytail: GetMatch поменял "Откликнуться" с одиночной модалки
@@ -25,6 +30,7 @@ GM_BASE = "https://getmatch.ru"
 # GetMatchSource, чтобы отбрасывать мусор из experience_level в
 # work_preferences.yaml, не долетая до сайта.
 EXPERIENCE_LEVELS = frozenset({"junior", "middle", "senior", "lead"})
+SALARY_THRESHOLDS = frozenset({"150000", "200000", "250000", "350000"})
 # ponytail: раньше здесь был фиксированный sleep вместо явного ожидания
 # элемента — не успевал за первой загрузкой
 # /vacancies на свежезапущенном Chrome (холодный старт — JS-бандл ещё не
@@ -92,25 +98,106 @@ class GetMatchClient:
     def __init__(self, profile_dir: Optional[Path] = None):
         self.profile_dir = profile_dir
         self._driver: Optional[webdriver.Chrome] = None
+        self._context_active = False
 
     def __enter__(self) -> "GetMatchClient":
-        self._driver = init_browser(self.profile_dir)
+        self._context_active = True
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
-        if self._driver is not None:
-            self._driver.quit()
+        try:
+            if self._driver is not None:
+                self._driver.quit()
+        finally:
             self._driver = None
+            self._context_active = False
 
     def _acquire_driver(self):
-        # ponytail: та же проверка живости driver'а, что у
-        # HeadHunterBrowserClient — общая chrome_utils.is_driver_dead,
-        # см. её докстринг.
+        if self._driver is not None and is_driver_dead(self._driver):
+            self._driver = None
         if self._driver is not None:
-            if is_driver_dead(self._driver):
-                self._driver = init_browser(self.profile_dir)
             return self._driver, False
-        return init_browser(self.profile_dir), True
+        driver = init_browser(self.profile_dir)
+        if self._context_active:
+            self._driver = driver
+            return driver, False
+        return driver, True
+
+    def search_vacancies_api(
+        self,
+        page: int = 1,
+        specializations: Optional[list] = None,
+        remote_only: bool = False,
+        experience_levels: Optional[list] = None,
+        locations: Optional[list] = None,
+        period: str = "",
+        salary: str = "",
+    ) -> list[Job]:
+        """Fetch public search results using the same parameters as the site."""
+        limit = 20
+        params = [
+            ("p", str(page)),
+            ("offset", str((page - 1) * limit)),
+            ("limit", str(limit)),
+        ]
+        if period:
+            params.append(("pa", period))
+        if salary in SALARY_THRESHOLDS:
+            params.append(("sa", salary))
+        places = list(locations or [])
+        if remote_only and "remote" not in places:
+            places.append("remote")
+        params.extend(("l", str(place)) for place in places)
+        params.extend(("se", str(level)) for level in experience_levels or [])
+        params.extend(("sp", str(slug)) for slug in specializations or [])
+        wait_before_request("getmatch")
+        response = perform_reserved_request("getmatch", httpx.get,
+            f"{GM_BASE}/api/offers",
+            params=params,
+            headers={"X-Client-Platform": "web"},
+            timeout=30,
+        )
+        if response.status_code == 429:
+            note_rate_limit("getmatch", response.headers.get("Retry-After"))
+        raise_if_blocked(response)
+        response.raise_for_status()
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise ValueError("GetMatch вернул ответ не в формате JSON") from exc
+        if not isinstance(payload, dict) or not isinstance(payload.get("offers"), list):
+            raise ValueError("GetMatch вернул неожиданный формат выдачи")
+        jobs = []
+        for offer in payload["offers"]:
+            if not isinstance(offer, dict):
+                continue
+            vacancy_id = str(offer.get("id") or "")
+            path = offer.get("url") or ""
+            if not vacancy_id.isdigit() or not isinstance(path, str):
+                continue
+            if not re.fullmatch(r"/vacancies/" + vacancy_id + r"(?:-[^/?#]*)?", path):
+                continue
+            company = offer.get("company") or {}
+            places = offer.get("location_items") or []
+            labels = [
+                str(place["label"])
+                for place in places
+                if isinstance(place, dict) and place.get("label") and not place.get("exclude")
+            ]
+            jobs.append(
+                Job(
+                    role=offer.get("position") or "",
+                    company=company.get("name") or "" if isinstance(company, dict) else "",
+                    location=", ".join(dict.fromkeys(labels)),
+                    link=f"{GM_BASE}{path}",
+                    description=html_letter_to_plain_text(offer.get("description_html") or ""),
+                    source="getmatch",
+                    external_id=vacancy_id,
+                    salary=offer.get("salary_description") or "",
+                    apply_method="getmatch_manual",
+                )
+            )
+        return jobs
 
     def search_vacancies_html(
         self,
@@ -191,8 +278,15 @@ class GetMatchClient:
         находились, и код молча падал в `return True`, ничего на
         самом деле не заполнив и не отправив — то самое "не жмёт
         дальше 'Откликнуться'"."""
+        result = apply_with_profile(self.profile_dir, vacancy_url, cover_letter)
+        if result is not None:
+            return result
+        from src.job_sources.http_session import HttpSessionRequired
+        if getattr(self, "allow_browser_fallback", False) is not True:
+            raise HttpSessionRequired("GetMatch: требуется HTTP-сессия или поддерживаемая форма")
         driver, owns_it = self._acquire_driver()
         try:
+            wait_before_request("getmatch")
             driver.get(vacancy_url)
             # ponytail: predicate сохраняет найденное в buttons вместо
             # того, чтобы просто вернуть bool — иначе пришлось бы
@@ -268,8 +362,18 @@ class GetMatchClient:
                 # ошибка, что на HH (6.11): клик ≠ отклик.
                 _close_modal(driver)
                 return False
-            submit_buttons[0].click()
-            time.sleep(1.5)
+            try:
+                submit_buttons[0].click()
+                confirmed = _wait_until(
+                    lambda: any(
+                        phrase in visible_text(driver).lower()
+                        for phrase in ("отклик отправлен", "вы откликнулись", "уже откликнулись")
+                    )
+                )
+            except Exception as exc:
+                raise SubmissionUncertain("GetMatch: проверьте статус отклика") from exc
+            if not confirmed:
+                raise SubmissionUncertain("GetMatch: отправка не подтверждена")
             return True
         finally:
             if owns_it:

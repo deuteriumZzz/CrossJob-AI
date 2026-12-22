@@ -14,16 +14,31 @@ from src.job_sources.llm_usage import (
     provider_in_cooldown,
 )
 
+_shared_chain: tuple[str, ...] = ()
+_shared_keys: dict[str, str] = {}
+_shared_models: dict[str, str] = {}
+
+def set_shared_chain(state: dict) -> None:
+    """Use the HH chain without copying its credentials to legacy settings."""
+    global _shared_chain, _shared_keys, _shared_models
+    from src.hh_engine.ai_config import PROVIDERS
+
+    keys = state.get("keys") or {}
+    _shared_chain = tuple(dict.fromkeys(
+        p for p in (state.get("chain") or []) if p in PROVIDERS and keys.get(p)
+    ))
+    _shared_keys = {p: keys[p] for p in _shared_chain}
+    _shared_models = {p: PROVIDERS[p][1] for p in _shared_chain}
+
+
+def shared_primary_key() -> str:
+    return _shared_keys.get(_shared_chain[0], "") if _shared_chain else ""
+
+
 _provider_override: Optional[str] = None
 _model_override: Optional[str] = None
 _base_url_override: Optional[str] = None
 _fallback_keys: dict = {}
-# Per-provider base_url для фолбэк-цепочки — нужен только провайдерам
-# без единого статического эндпоинта (Cloudflare Workers AI зашивает
-# account_id прямо в URL: .../accounts/{account_id}/ai/v1). Остальные
-# провайдеры используют свой дефолтный base_url в _build_llm() и эту
-# карту не трогают.
-_fallback_base_urls: dict = {}
 _fallback_mode: str = "auto"  # "auto" | "free" | "paid"
 _fallback_enabled: bool = True
 # Порядок запасных провайдеров (Настройки → ИИ → «Запасные»): названные
@@ -45,6 +60,7 @@ LLM_CALL_DEADLINE_SECONDS: float = 180
 # короткие структурированные ответы, не многошаговые рассуждения), с
 # поправкой на скорость/цену/бесплатный лимit.
 PROVIDER_MODELS: dict = {
+    "claude": [{"id": "claude-haiku-5-5", "free": False, "recommended": True}],
     "openai": [
         {"id": "gpt-5", "free": False, "recommended": False},
         {"id": "gpt-4o", "free": False, "recommended": False},
@@ -98,157 +114,6 @@ PROVIDER_MODELS: dict = {
             "free": True,
             "recommended": False,
         },
-        {
-            "id": "mistralai/mixtral-8x22b-instruct-v0.1",
-            "free": True,
-            "recommended": False,
-        },
-    ],
-    # OpenRouter — тоже свой отдельный бесплатный пул, модели с
-    # суффиксом ":free" в id. ponytail: список сверен живым запросом
-    # к openrouter.ai/api/v1/models 2026-08-29 — прошлый список
-    # (llama-3.3-70b/deepseek-chat/qwen-2.5-72b) на тот момент уже
-    # был снят с бесплатного тира (404 "unavailable for free" живым
-    # ключом). Бесплатные модели у OpenRouter меняются часто — при
-    # "model not found" сверить актуальный список на
-    # openrouter.ai/models?max_price=0 или тем же запросом к API.
-    "openrouter": [
-        {
-            "id": "minimax/minimax-m3:free",
-            "free": True,
-            "recommended": True,
-        },
-        {
-            "id": "google/gemma-4-31b-it:free",
-            "free": True,
-            "recommended": False,
-        },
-        {
-            "id": "nvidia/nemotron-3-super-120b-a12b:free",
-            "free": True,
-            "recommended": False,
-        },
-    ],
-    # Mistral La Plateforme — свой отдельный бесплатный пул (~1 RPS/
-    # 500K TPM на "Experiment"-тарифе). ponytail: id моделей сверены
-    # живым запросом к api.mistral.ai/v1/models 2026-08-29 (прошлые
-    # "ministral-3-8b-latest"/"ministral-3-3b-latest" были выдуманы —
-    # реальный формат без второго "3-": ministral-8b-latest/
-    # ministral-3b-latest); граница free/paid — по общим знаниям, не
-    # подтверждена API (models-эндпоинт её не отдаёт).
-    "mistral": [
-        {"id": "ministral-8b-latest", "free": True, "recommended": True},
-        {"id": "ministral-3b-latest", "free": True, "recommended": False},
-        {"id": "mistral-small-latest", "free": False, "recommended": False},
-    ],
-    # Cohere — OpenAI-совместимый эндпоинт, отдельный лимит trial-
-    # ключа (20 RPM, 1000 вызовов/месяц — маленький, но ещё один
-    # независимый пул). ponytail: model id и base_url (см. _build_llm)
-    # подтверждены живым вызовом 2026-08-29.
-    "cohere": [
-        {"id": "command-r7b-12-2024", "free": True, "recommended": True},
-        {"id": "command-r-plus", "free": False, "recommended": False},
-    ],
-    # Hugging Face Inference Router — OpenAI-совместимый, кредитный
-    # бесплатный тариф ($0.10/мес). ponytail: не подтверждено живым
-    # ключом.
-    "huggingface": [
-        {
-            "id": "meta-llama/Llama-3.1-8B-Instruct",
-            "free": True,
-            "recommended": True,
-        },
-        {"id": "Qwen/Qwen2.5-7B-Instruct", "free": True, "recommended": False},
-        {"id": "microsoft/phi-4", "free": True, "recommended": False},
-    ],
-    # Ollama Cloud (ollama.com, аккаунт + API-ключ) — отдельный от
-    # локального "ollama" ниже провайдер: те же модельные веса, но
-    # хостятся у Ollama, а не на машине пользователя. ponytail: не
-    # подтверждено живым ключом.
-    "ollama_cloud": [
-        {"id": "gpt-oss:120b", "free": True, "recommended": True},
-        {"id": "gpt-oss:20b", "free": True, "recommended": False},
-        {"id": "deepseek-v4-flash", "free": True, "recommended": False},
-    ],
-    # LLM7.io — анонимный бесплатный шлюз без обязательной
-    # регистрации (10 RPM/60 запросов в час без ключа, больше — с
-    # бесплатным токеном с token.llm7.io). ponytail: id сверены
-    # живым запросом к api.llm7.io/v1/models 2026-08-29 — прежний
-    # "gpt-oss:20b" отдавал 400 "currently unavailable", а
-    # "mistral-nemo-instruct-2407" был неверного регистра (у них
-    # camelCase: mistral-Nemo-Instruct-2407, id регистрозависимые).
-    # deepseek-v4-flash в их каталоге тоже есть, но отдал 402
-    # "insufficient balance" на бесплатном токене — не free вопреки
-    # листингу, поэтому не включён.
-    "llm7": [
-        {"id": "gpt-oss", "free": True, "recommended": True},
-        {
-            "id": "mistral-Nemo-Instruct-2407",
-            "free": True,
-            "recommended": False,
-        },
-    ],
-    # Cloudflare Workers AI — свой отдельный бесплатный пул (~10 000
-    # "neurons"/день, возобновляется каждый день), но в отличие от
-    # остальных провайдеров у него нет одного статического эндпоинта:
-    # base_url обязательно содержит account_id пользователя
-    # (.../accounts/{account_id}/ai/v1) — задаётся отдельно через
-    # llm_provider_base_urls.cloudflare в secrets.yaml (см.
-    # set_fallback_base_urls), не через PROVIDER_MODELS. ponytail: все
-    # 3 id подтверждены живым вызовом 2026-08-29 (реальный аккаунт) —
-    # "@cf/meta/llama-3.1-8b-instruct" (без -fp8) на тот момент уже
-    # был снят (410 "deprecated on 2026-05-30"), заменён на рабочий
-    # -fp8 вариант; список моделей у Cloudflare меняется, при "model
-    # not found"/410 сверить /ai/models/search или
-    # developers.cloudflare.com/workers-ai/models/.
-    "cloudflare": [
-        {
-            "id": "@cf/openai/gpt-oss-120b",
-            "free": True,
-            "recommended": True,
-        },
-        {
-            "id": "@cf/meta/llama-3.1-8b-instruct-fp8",
-            "free": True,
-            "recommended": False,
-        },
-        {
-            "id": "@cf/google/gemma-4-26b-a4b-it",
-            "free": True,
-            "recommended": False,
-        },
-    ],
-    # Vercel AI Gateway — не классический "бесплатный тир", а $5
-    # кредитов, которые реально обновляются каждые 30 дней бессрочно
-    # (подтверждено документацией/статьями 2026-08-29), пока не
-    # привязана платная карта — в отличие от разовых trial-кредитов у
-    # других шлюзов, это честно продлевающийся пул. OpenAI-
-    # совместимый, base_url подтверждён по офф. документации
-    # vercel.com/docs/ai-gateway. ponytail: id моделей ниже — по
-    # общим знаниям (дешёвые/открытые, чтобы дольше хватало $5), не
-    # подтверждено живым ключом.
-    "vercel": [
-        {
-            "id": "meta/llama-3.3-70b-instruct",
-            "free": True,
-            "recommended": True,
-        },
-        {
-            "id": "google/gemini-3.6-flash",
-            "free": True,
-            "recommended": False,
-        },
-        {
-            "id": "deepseek/deepseek-chat",
-            "free": True,
-            "recommended": False,
-        },
-    ],
-    "ollama": [
-        {"id": "llama3.1", "free": True, "recommended": True},
-        {"id": "qwen2.5", "free": True, "recommended": False},
-        {"id": "mistral", "free": True, "recommended": False},
-        {"id": "phi3", "free": True, "recommended": False},
     ],
 }
 
@@ -281,17 +146,6 @@ def set_fallback_keys(keys: Optional[dict]) -> None:
     и платная цепочки не смешиваются, а выбираются отдельно."""
     global _fallback_keys
     _fallback_keys = dict(keys or {})
-
-
-def set_fallback_base_urls(base_urls: Optional[dict]) -> None:
-    """secrets.yaml: llm_provider_base_urls.<provider> — только для
-    провайдеров без единого статического эндпоинта (сейчас — только
-    Cloudflare Workers AI, чей URL несёт account_id пользователя).
-    Вызывается тем же приёмом и в тех же местах, что
-    set_fallback_keys(). Провайдеры не из этой карты используют свой
-    дефолтный base_url из _build_llm()."""
-    global _fallback_base_urls
-    _fallback_base_urls = dict(base_urls or {})
 
 
 def set_fallback_mode(mode: Optional[str]) -> None:
@@ -334,9 +188,9 @@ def _recommended_model(provider: str) -> Optional[dict]:
 def _default_model_id(provider: str) -> str:
     """Всегда возвращает id модели — тонкая обёртка над
     _recommended_model() для мест, которым нужна именно строка, а не
-    Optional[dict] (пустая строка недостижима на практике: 5
-    провайдеров ниже все со своим непустым списком в PROVIDER_MODELS,
-    но mypy этого не знает статически)."""
+    Optional[dict] (пустая строка недостижима на практике: у каждого
+    провайдера в PROVIDER_MODELS есть непустой список моделей, но mypy
+    этого не знает статически)."""
     model = _recommended_model(provider)
     return model["id"] if model else ""
 
@@ -359,6 +213,21 @@ def _build_llm(
     сами ретраят 429 с backoff по 10-30с ПЕРЕД тем, как исключение
     дойдёт до .with_fallbacks(), из-за чего переключение на другого
     провайдера ждало минуты вместо секунд."""
+    if provider == "claude":
+        from langchain_openai import ChatOpenAI
+
+        resolved_model = model or _default_model_id(provider)
+        return (
+            ChatOpenAI(
+                model=resolved_model,
+                api_key=SecretStr(api_key),
+                base_url=base_url or "https://api.anthropic.com/v1",
+                temperature=temperature,
+                max_retries=0,
+                timeout=_LLM_REQUEST_TIMEOUT,
+            ),
+            resolved_model,
+        )
     if provider == "groq":
         from langchain_groq import ChatGroq
 
@@ -422,147 +291,6 @@ def _build_llm(
             ),
             resolved_model,
         )
-    if provider == "openrouter":
-        from langchain_openai import ChatOpenAI
-
-        resolved_model = model or _default_model_id(provider)
-        return (
-            ChatOpenAI(
-                model=resolved_model,
-                api_key=SecretStr(api_key),
-                base_url=base_url or "https://openrouter.ai/api/v1",
-                temperature=temperature,
-                max_retries=0,
-                timeout=_LLM_REQUEST_TIMEOUT,
-            ),
-            resolved_model,
-        )
-    if provider == "mistral":
-        from langchain_openai import ChatOpenAI
-
-        resolved_model = model or _default_model_id(provider)
-        return (
-            ChatOpenAI(
-                model=resolved_model,
-                api_key=SecretStr(api_key),
-                base_url=base_url or "https://api.mistral.ai/v1",
-                temperature=temperature,
-                max_retries=0,
-                timeout=_LLM_REQUEST_TIMEOUT,
-            ),
-            resolved_model,
-        )
-    if provider == "cohere":
-        from langchain_openai import ChatOpenAI
-
-        resolved_model = model or _default_model_id(provider)
-        return (
-            ChatOpenAI(
-                model=resolved_model,
-                api_key=SecretStr(api_key),
-                base_url=base_url or "https://api.cohere.ai/compatibility/v1",
-                temperature=temperature,
-                max_retries=0,
-                timeout=_LLM_REQUEST_TIMEOUT,
-            ),
-            resolved_model,
-        )
-    if provider == "huggingface":
-        from langchain_openai import ChatOpenAI
-
-        resolved_model = model or _default_model_id(provider)
-        return (
-            ChatOpenAI(
-                model=resolved_model,
-                api_key=SecretStr(api_key),
-                base_url=base_url or "https://router.huggingface.co/v1",
-                temperature=temperature,
-                max_retries=0,
-                timeout=_LLM_REQUEST_TIMEOUT,
-            ),
-            resolved_model,
-        )
-    if provider == "ollama_cloud":
-        from langchain_openai import ChatOpenAI
-
-        resolved_model = model or _default_model_id(provider)
-        return (
-            ChatOpenAI(
-                model=resolved_model,
-                api_key=SecretStr(api_key),
-                base_url=base_url or "https://ollama.com/v1",
-                temperature=temperature,
-                max_retries=0,
-                timeout=_LLM_REQUEST_TIMEOUT,
-            ),
-            resolved_model,
-        )
-    if provider == "llm7":
-        from langchain_openai import ChatOpenAI
-
-        resolved_model = model or _default_model_id(provider)
-        return (
-            ChatOpenAI(
-                model=resolved_model,
-                api_key=SecretStr(api_key),
-                base_url=base_url or "https://api.llm7.io/v1",
-                temperature=temperature,
-                max_retries=0,
-                timeout=_LLM_REQUEST_TIMEOUT,
-            ),
-            resolved_model,
-        )
-    if provider == "cloudflare":
-        from langchain_openai import ChatOpenAI
-
-        if not base_url:
-            # Нет статического дефолта — account_id обязателен в
-            # URL, угадать/захардкодить нечего. Явная ошибка вместо
-            # тихого похода на api.openai.com с чужим ключом.
-            raise ValueError(
-                "cloudflare requires base_url "
-                "(llm_provider_base_urls.cloudflare in secrets.yaml)"
-            )
-        resolved_model = model or _default_model_id(provider)
-        return (
-            ChatOpenAI(
-                model=resolved_model,
-                api_key=SecretStr(api_key),
-                base_url=base_url,
-                temperature=temperature,
-                max_retries=0,
-                timeout=_LLM_REQUEST_TIMEOUT,
-            ),
-            resolved_model,
-        )
-    if provider == "vercel":
-        from langchain_openai import ChatOpenAI
-
-        resolved_model = model or _default_model_id(provider)
-        return (
-            ChatOpenAI(
-                model=resolved_model,
-                api_key=SecretStr(api_key),
-                base_url=base_url or "https://ai-gateway.vercel.sh/v1",
-                temperature=temperature,
-                max_retries=0,
-                timeout=_LLM_REQUEST_TIMEOUT,
-            ),
-            resolved_model,
-        )
-    if provider == "ollama":
-        from langchain_ollama import ChatOllama
-
-        resolved_model = model or _default_model_id(provider)
-        return (
-            ChatOllama(
-                model=resolved_model,
-                base_url=base_url,
-                temperature=temperature,
-                client_kwargs={"timeout": _LLM_REQUEST_TIMEOUT},
-            ),
-            resolved_model,
-        )
     from langchain_openai import ChatOpenAI
 
     resolved_model = model or _default_model_id("openai")
@@ -597,6 +325,22 @@ def _fallback_models(provider: str) -> list[dict]:
 def _build_fallback_llms(
     exclude_provider: str, temperature: float
 ) -> list[BaseChatModel]:
+    if _shared_chain:
+        fallbacks = []
+        for provider in _shared_chain:
+            if provider == exclude_provider:
+                continue
+            try:
+                llm, resolved_model = _build_llm(
+                    provider, _shared_keys[provider], _shared_models[provider], None, temperature
+                )
+            except Exception:
+                continue
+            output_folder = get_output_folder()
+            if output_folder is not None:
+                llm.callbacks = [UsageCallback(output_folder, provider, resolved_model)]
+            fallbacks.append(llm)
+        return fallbacks
     if not _fallback_enabled:
         return []
     others = [p for p in _fallback_keys if p != exclude_provider]
@@ -614,11 +358,10 @@ def _build_fallback_llms(
         api_key = _fallback_keys.get(provider)
         if not api_key:
             continue
-        base_url = _fallback_base_urls.get(provider)
         for model_entry in _fallback_models(provider):
             try:
                 llm, resolved_model = _build_llm(
-                    provider, api_key, model_entry["id"], base_url, temperature
+                    provider, api_key, model_entry["id"], None, temperature
                 )
             except Exception:
                 continue
@@ -643,7 +386,7 @@ class _ChatModelWithFallbacks(RunnableWithFallbacks):
     def invoke(self, input, config=None, **kwargs):
         """Общий срок на весь вызов со всеми фолбэками. timeout=60 у
         клиентов — на одно сетевое чтение, а не на запрос: 1.11 ход
-        Wellfound 25+ минут висел в одном вызове, пока Groq/OpenAI/Gemini
+        Один вызов висел 25+ минут, пока Groq/OpenAI/Gemini
         отказывали, и остальные площадки ждали.
         ponytail: зависший поток не убить — он доживает в фоне (daemon),
         вызывающий код получает TimeoutError и идёт дальше."""
@@ -686,7 +429,7 @@ def get_active_provider() -> str:
     аргументу, без явного per-call override. Используется для
     выбора, каким сохранённым ключом (llm_api_keys.<provider> в
     secrets.yaml) резолвить llm_api_key при старте/reload."""
-    return _provider_override or LLM_MODEL_TYPE
+    return (_shared_chain[0] if _shared_chain else None) or _provider_override or LLM_MODEL_TYPE
 
 
 def _provider_of(llm: Any) -> str:
@@ -733,11 +476,11 @@ def get_chat_llm(
     Импорты провайдер-специфичных пакетов — внутри веток, чтобы
     пользователь ставил только то, чем реально пользуется (см.
     requirements.txt/GUIDE.md)."""
-    resolved_provider = provider or _provider_override or LLM_MODEL_TYPE
+    resolved_provider = provider or (_shared_chain[0] if _shared_chain else None) or _provider_override or LLM_MODEL_TYPE
     is_config_default = resolved_provider == LLM_MODEL_TYPE
     if model is None:
-        model = _model_override or (LLM_MODEL if is_config_default else None)
-    if base_url is None:
+        model = _shared_models.get(resolved_provider) or (None if _shared_chain else _model_override) or (LLM_MODEL if is_config_default and not _shared_chain else None)
+    if base_url is None and not _shared_chain:
         base_url = _base_url_override or (
             LLM_API_URL or None if is_config_default else None
         )

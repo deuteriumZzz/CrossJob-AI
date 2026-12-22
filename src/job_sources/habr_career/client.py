@@ -68,11 +68,11 @@ class HabrCareerClient:
         )
 
     def __enter__(self) -> "HabrCareerClient":
-        if self.profile_dir is not None:
-            self._driver = init_browser(self.profile_dir)
+        self._in_context = True
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
+        self._in_context = False
         if self._driver is not None:
             self._driver.quit()
             self._driver = None
@@ -89,7 +89,24 @@ class HabrCareerClient:
                 "HabrCareerClient.apply() needs profile_dir (constructor "
                 "arg or __enter__)."
             )
+        if getattr(self, "_in_context", False):
+            self._driver = init_browser(self.profile_dir)
+            return self._driver, False
         return init_browser(self.profile_dir), True
+
+
+    def _get(self, path: str, **kwargs):
+        from src.job_sources.request_pacing import note_rate_limit, perform_reserved_request, wait_before_request
+
+        wait_before_request("habr_career")
+        response = perform_reserved_request("habr_career", self._client.get, path, **kwargs)
+        if response.status_code == 429:
+            note_rate_limit("habr_career", response.headers.get("Retry-After"))
+        if response.status_code == 403:
+            from src.job_sources.block_detection import PlatformBlockedError
+
+            raise PlatformBlockedError("Habr Career returned HTTP 403")
+        return response
 
     def search_html(
         self,
@@ -99,6 +116,12 @@ class HabrCareerClient:
         qualification: Optional[str] = None,
         employment_type: Optional[str] = None,
         only_with_salary: bool = False,
+        specialization_ids: list[str] | None = None,
+        skill_ids: list[str] | None = None,
+        company_ids: list[str] | None = None,
+        city_id: str | None = None,
+        salary_min: int | None = None,
+        salary_currency: str = "RUR",
     ) -> str:
         """Фильтры сайдбара /vacancies — подтверждено вживую
         2026-09-29 (см. QUALIFICATION_IDS/EMPLOYMENT_TYPES выше):
@@ -113,6 +136,23 @@ class HabrCareerClient:
         # аналитики и .NET), а лимит открытий уходит на них. Релевантность
         # ставит нужные вакансии первыми.
         params = {"q": position}
+        for key, values in (
+            ("s[]", specialization_ids),
+            ("skills[]", skill_ids),
+            ("company_ids[]", company_ids),
+        ):
+            if isinstance(values, list):
+                ids = list(dict.fromkeys(
+                    str(value) for value in values
+                    if str(value).isascii() and str(value).isdigit() and int(value) > 0
+                ))
+                if ids:
+                    params[key] = ids
+        if isinstance(salary_min, int) and not isinstance(salary_min, bool) and salary_min > 0:
+            params["salary"] = str(salary_min)
+            params["currency"] = salary_currency if salary_currency in {"RUR", "EUR", "USD", "UAH", "KZT"} else "RUR"
+        if city_id is not None and str(city_id).isascii() and str(city_id).isdigit() and int(city_id) > 0:
+            params["city_id"] = str(city_id)
         if page > 1:
             params["page"] = str(page)
         if remote_only:
@@ -124,15 +164,15 @@ class HabrCareerClient:
         if only_with_salary:
             # Проверено вживую 2026-10-07: 4 страницы выдачи против 5.
             params["with_salary"] = "true"
-        response = self._client.get("/vacancies", params=params)
-        response.raise_for_status()
+        response = self._get("/vacancies", params=params)
         raise_if_blocked(response)
+        response.raise_for_status()
         return response.text
 
     def get_vacancy_html(self, vacancy_id: str) -> str:
-        response = self._client.get(f"/vacancies/{vacancy_id}")
-        response.raise_for_status()
+        response = self._get(f"/vacancies/{vacancy_id}")
         raise_if_blocked(response)
+        response.raise_for_status()
         return response.text
 
     def apply(self, vacancy_url: str, cover_letter: str = "") -> bool:
@@ -153,6 +193,19 @@ class HabrCareerClient:
         ветка с капчей или что-то ещё), и возвращаем False, ничего
         больше не нажимая."""
         self.letter_attached = False
+        if self.profile_dir is not None:
+            from src.job_sources.http_session import load_session
+            from src.job_sources.habr_career.http_apply import apply_http
+
+            session = load_session(self.profile_dir, ("career.habr.com", "habr.com"))
+            if session is not None:
+                with session:
+                    applied, attached = apply_http(session, vacancy_url, cover_letter)
+                self.letter_attached = attached
+                return applied
+        from src.job_sources.http_session import HttpSessionRequired
+        if getattr(self, "allow_browser_fallback", False) is not True:
+            raise HttpSessionRequired("Habr: требуется HTTP-сессия")
         driver, owns_it = self._acquire_driver()
         try:
             driver.get(vacancy_url)
@@ -167,17 +220,24 @@ class HabrCareerClient:
             ]
             if not apply_buttons:
                 return False
-            driver.execute_script("arguments[0].click();", apply_buttons[0])
-            time.sleep(2)
+            from src.job_sources.http_session import SubmissionUncertain
 
-            texts = [
-                (el.text or "").strip().lower()
-                for el in driver.find_elements(By.CSS_SELECTOR, "button, a")
-                if el.is_displayed()
-            ]
+            # После клика запрос мог уйти даже при сбое драйвера.
+            try:
+                driver.execute_script("arguments[0].click();", apply_buttons[0])
+                time.sleep(2)
+                texts = [
+                    (el.text or "").strip().lower()
+                    for el in driver.find_elements(By.CSS_SELECTOR, "button, a")
+                    if el.is_displayed()
+                ]
+            except Exception as exc:
+                raise SubmissionUncertain("Habr: результат клика неизвестен") from exc
             applied = any(
                 marker in text for text in texts for marker in _ALREADY_APPLIED_MARKERS
             )
+            if not applied:
+                raise SubmissionUncertain("Habr: подтверждение отклика не найдено")
             if applied and cover_letter:
                 # Отклик уже ушёл: сбой при дописывании письма не должен
                 # терять отметку «откликнулся» (иначе вакансию возьмут

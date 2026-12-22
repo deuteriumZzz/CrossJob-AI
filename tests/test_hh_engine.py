@@ -126,7 +126,7 @@ def _offline_search(tmp_path, **extra):
     class Chat:
         def complete(self, prompt):
             if "Подходит ли" in prompt:
-                return "Нет, не тот язык" if "Java" in prompt else "да"
+                return "Нет, 22 — не тот язык" if "Java" in prompt else "да, 88"
             return "Письмо от ИИ"
 
     writes = []
@@ -203,8 +203,10 @@ def test_search_is_dry_run(tmp_path):
     assert cards["Вакансия 5"]["reason"] == "не аккредитованная IT-компания"
     assert cards["Java-разработчик"]["reason"] == "ИИ-фильтр"
     assert cards["Java-разработчик"]["why"] == "не тот язык"
+    assert cards["Java-разработчик"]["fit"] == 22
     assert sent[-1] == {"done": True}
     assert cards["Вакансия 1"]["reason"] == ""
+    assert cards["Вакансия 1"]["fit"] == 88
     assert cards["Вакансия 1"]["sal"] == "от 150 000 ₽"
     assert cards["Вакансия 2"]["reason"] == "уже откликались"
     assert cards["Стажёр 1С"]["reason"] == "стоп-слово"
@@ -213,15 +215,68 @@ def test_search_is_dry_run(tmp_path):
     assert writes == []
 
 
-def test_send_applies_with_ai_letter_up_to_limit(tmp_path):
+def test_send_applies_with_ai_letter_up_to_limit(tmp_path, monkeypatch):
+    delays = []
+    monkeypatch.setattr(worker, "wait_before_apply", lambda: delays.append(True))
     sent, writes, _ = _offline_search(
         tmp_path, send=True, limit=1, accr=False, excl=[], city=[]
     )
     applied = [w for w in writes if "negotiations" in w[0]]
     assert len(applied) == 1
+    assert delays == [True]
     assert "Письмо от ИИ" in str(applied[0])
     cards = [m["event"] for m in sent if m.get("event", {}).get("sent")]
     assert len(cards) == 1
+
+
+def test_hh_ai_response_score_parsing():
+    class Base:
+        @staticmethod
+        def _parse_is_suitable_response(response):
+            return not response.strip().lower().startswith(("нет", "не", "no", "false"))
+
+    watched = worker._watched(Base, lambda **_: None, set(), {})()
+    cases = {
+        "да, 87": (True, 87, ""),
+        "Да — 87%": (True, 87, ""),
+        "нет, 23 — не хватает опыта": (False, 23, "не хватает опыта"),
+        "Нет, не тот язык": (False, None, "не тот язык"),
+        "подходит на 64%": (True, 64, "подходит на 64%"),
+    }
+    for response, expected in cases.items():
+        suitable = watched._parse_is_suitable_response(response)
+        assert (suitable, watched.fit, watched.why) == expected
+
+
+def test_hh_fit_threshold_cuts_yes_below_limit():
+    class Base:
+        @staticmethod
+        def _parse_is_suitable_response(response):
+            return not response.strip().lower().startswith(("нет", "не", "no", "false"))
+
+    watched = worker._watched(Base, lambda **_: None, set(), {"min_fit": 70})()
+    assert watched._parse_is_suitable_response("да, 69") is False
+    assert (watched.fit, watched.why) == (69, "ниже порога 70%")
+    assert watched._parse_is_suitable_response("да, 70") is True
+    assert watched._parse_is_suitable_response("да, 92") is True
+    # «нет» от ИИ порог не перебивает
+    assert watched._parse_is_suitable_response("нет, 95 — другая профессия") is False
+
+    zero = worker._watched(Base, lambda **_: None, set(), {"min_fit": 0})()
+    assert zero._parse_is_suitable_response("да, 12") is True
+    bad = worker._watched(Base, lambda **_: None, set(), {"min_fit": "abc"})()
+    assert bad._parse_is_suitable_response("да, 12") is True
+
+
+def test_hh_fit_threshold_skips_even_when_ai_said_yes(tmp_path):
+    sent, _, _ = _offline_search(tmp_path, min_fit=90)
+    cards = {m["event"]["t"]: m["event"] for m in sent if "t" in m.get("event", {})}
+    # «да, 88» ниже порога 90 — отсев с понятной причиной
+    assert cards["Вакансия 1"]["reason"] == "ИИ-фильтр"
+    assert cards["Вакансия 1"]["why"] == "ниже порога 90%"
+    assert cards["Вакансия 1"]["fit"] == 88
+    # «нет» от ИИ порог не отменяет — причина остаётся от ИИ
+    assert cards["Java-разработчик"]["why"] == "не тот язык"
 
 
 def test_search_argv_cannot_send():

@@ -53,7 +53,7 @@ def test_low_disk_space_sends_one_alert_per_day():
         with patch(
             "src.scheduler.shutil.disk_usage",
             return_value=usage(10, 9, MIN_FREE_DISK_BYTES - 1),
-        ), patch("src.scheduler.notify_from_secrets") as notify:
+        ), patch("src.scheduler.logger.warning") as notify:
             scheduler._check_disk_space()
             scheduler._disk_checked = 0.0  # прошёл час
             scheduler._check_disk_space()
@@ -93,38 +93,6 @@ def test_geekjob_params_follow_common_filters():
     assert geekjob_search_params({"only_with_salary": True})["s"] == "1"
 
 
-def test_djinni_and_talanto_salary_and_experience():
-    import json
-
-    from src.job_sources.djinni.search import parse_jobs, search_params
-    from src.job_sources.filters import talanto_salary_params
-
-    params = search_params("Python", 1, {"levels": ["middle"]})
-    assert params["exp_level"] == ["3y", "4y", "5y"]
-    assert "exp_level" not in search_params("Python", 1, {})
-    assert talanto_salary_params({}) == ""
-    assert "salary_min=1" in talanto_salary_params({"only_with_salary": True})
-
-    def page(base):
-        item = {
-            "@type": "JobPosting",
-            "url": "https://djinni.co/jobs/1-x/",
-            "title": "Dev",
-            "identifier": 1,
-        }
-        if base:
-            item["baseSalary"] = base
-        return f'<script type="application/ld+json">{json.dumps(item)}</script>'
-
-    salary = {
-        "currency": "USD",
-        "value": {"minValue": 550, "maxValue": 700},
-    }
-    assert parse_jobs(page(salary))[0].salary == "550–700 USD"
-    assert parse_jobs(page(None), only_with_salary=True) == []
-    assert len(parse_jobs(page(salary), only_with_salary=True)) == 1
-
-
 def test_same_error_on_three_platforms_alerts_once():
     import json
 
@@ -137,7 +105,7 @@ def test_same_error_on_three_platforms_alerts_once():
                 "last_run": run,
                 "last_error": "LLM key rejected (401)",
             }
-            for name in ("djinni", "habr_career", "getmatch")
+            for name in ("geekjob", "habr_career", "getmatch")
         }
         state["linkedin"] = {
             "status": "error",
@@ -147,11 +115,11 @@ def test_same_error_on_three_platforms_alerts_once():
         (Path(tmp) / ".scheduler_state.json").write_text(
             json.dumps(state), encoding="utf-8"
         )
-        with patch("src.scheduler.notify_from_secrets") as notify:
+        with patch("src.scheduler.logger.warning") as notify:
             scheduler._check_shared_errors()
             scheduler._check_shared_errors()
         notify.assert_called_once()
-        assert "3 площадок" in notify.call_args[0][1]
+        assert "3 площадок" in notify.call_args[0][0]
 
 
 def test_time_limit_guard_applies_to_collectors_outside_the_cycle():
@@ -164,12 +132,12 @@ def test_time_limit_guard_applies_to_collectors_outside_the_cycle():
         received["plain"] = True
 
     scheduler = Scheduler(
-        source_map={"hirify": collector, "direct_like": plain},
+        source_map={"collector": collector, "direct_like": plain},
         parameters={},
         llm_api_key="k",
         output_folder=Path("."),
     )
-    scheduler._call_source("hirify", platform_turn=False)
+    scheduler._call_source("collector", platform_turn=False)
     scheduler._call_source("direct_like", platform_turn=False)
     assert received["stop"] is not None and not received["stop"].is_set()
     assert received["plain"] is True

@@ -38,6 +38,24 @@ def test_apply_once_per_slot_and_silent_at_night(tmp_path):
     assert session.calls == [("search", {"send": True, "limit": 10})]
 
 
+def test_saved_letter_style_wins_over_config_default(tmp_path):
+    """Стиль письма один на всё приложение: плановый отклик пoдхватывает
+    его из общего конфига, пока в расписании своего выбора нет, и не
+    перебивает выбор пользователя, когда он уже сохранён."""
+    (tmp_path / "resumes.json").write_text("[]")
+    schedule.save(tmp_path, {"apply": True, "per_day": 7, "params": {}})
+    session = Session()
+    assert schedule.tick(tmp_path, session, at(9), {"letter_style": "memorable"})
+    assert session.calls[-1][1]["letter_style"] == "memorable"
+    # сохранённый в интерфейсе выбор главнее значения из конфига
+    schedule.save(
+        tmp_path,
+        {"apply": True, "per_day": 7, "params": {"letter_style": "classic"}},
+    )
+    assert schedule.tick(tmp_path, session, at(11), {"letter_style": "memorable"})
+    assert session.calls[-1][1]["letter_style"] == "classic"
+
+
 def test_off_by_default_and_busy_session_is_left_alone(tmp_path):
     (tmp_path / "resumes.json").write_text("[]")
     assert schedule.tick(tmp_path, Session(), at(12)) is None

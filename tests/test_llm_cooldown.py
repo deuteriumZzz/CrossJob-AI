@@ -24,20 +24,20 @@ def setup_function(_):
 
 def test_available_primary_is_kept():
     primary, fallbacks = _prefer_available(
-        _llm("gemini"), [_llm("groq"), _llm("mistral")]
+        _llm("gemini"), [_llm("groq"), _llm("deepseek")]
     )
     assert primary.name == "gemini"
-    assert [f.name for f in fallbacks] == ["groq", "mistral"]
+    assert [f.name for f in fallbacks] == ["groq", "deepseek"]
 
 
 def test_rate_limited_primary_goes_to_the_end():
     mark_provider_rate_limited("gemini")
     assert provider_in_cooldown("gemini")
     primary, fallbacks = _prefer_available(
-        _llm("gemini"), [_llm("groq"), _llm("mistral")]
+        _llm("gemini"), [_llm("groq"), _llm("deepseek")]
     )
     assert primary.name == "groq"
-    assert [f.name for f in fallbacks] == ["mistral", "gemini"]
+    assert [f.name for f in fallbacks] == ["deepseek", "gemini"]
 
 
 def test_all_cooling_down_keeps_original_order():

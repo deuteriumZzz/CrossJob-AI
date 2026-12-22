@@ -6,8 +6,7 @@ from pathlib import Path
 import main
 from src.job import Job
 from src.job_sources.applied_log import AppliedLog, effective_stage
-from src.job_sources.hr_replies import DraftStore, build_digest, due_follow_ups
-from src.job_sources.telegram_control import poll_control_commands
+from src.job_sources.hr_replies import DraftStore, due_follow_ups
 from src.job_sources.telegram_conversations import TelegramConversations
 from tests.test_webui_api import client  # noqa: F401  (fixture)
 
@@ -42,8 +41,6 @@ def _setup(tmp: str):
 def test_question_gets_draft_and_stage(monkeypatch):
     with tempfile.TemporaryDirectory() as tmp:
         params, log, conversations = _setup(tmp)
-        sent: list[str] = []
-        monkeypatch.setattr(main, "notify", lambda p, text, *a, **k: sent.append(text))
         monkeypatch.setattr(main, "classify_reply", lambda t, k: "question")
         monkeypatch.setattr(main, "generate_reply", lambda *a, **k: "От 250 000 ₽.")
 
@@ -55,8 +52,6 @@ def test_question_gets_draft_and_stage(monkeypatch):
         [(code, draft)] = drafts.all().items()
         assert draft["contact"] == "hr_anna"
         assert draft["text"] == "От 250 000 ₽."
-        assert f"отправить {code}" in sent[0]
-        assert "Acme — Python Dev" in sent[0]
         entry = log.find_by_source_and_external_id("telegram", "1")
         assert effective_stage(entry) == "replied"
         reloaded = TelegramConversations(conversations.path)
@@ -66,8 +61,6 @@ def test_question_gets_draft_and_stage(monkeypatch):
 def test_interest_marks_interview_without_draft(monkeypatch):
     with tempfile.TemporaryDirectory() as tmp:
         params, log, conversations = _setup(tmp)
-        sent: list[str] = []
-        monkeypatch.setattr(main, "notify", lambda p, text, *a, **k: sent.append(text))
         monkeypatch.setattr(main, "classify_reply", lambda t, k: "interest")
 
         main._react_to_hr_reply(
@@ -76,7 +69,6 @@ def test_interest_marks_interview_without_draft(monkeypatch):
 
         entry = log.find_by_source_and_external_id("telegram", "1")
         assert effective_stage(entry) == "interview"
-        assert sent and sent[0].startswith("🟢")
         assert not DraftStore(params["outputFileDirectory"] / main.HR_DRAFTS_FILE).all()
 
 
@@ -144,78 +136,6 @@ def test_due_follow_ups():
     assert due_follow_ups(convs, 0, now) == []
 
 
-def test_digest_counts_last_day():
-    with tempfile.TemporaryDirectory() as tmp:
-        log = AppliedLog(Path(tmp) / "applied_log.json")
-        job = Job(role="Dev", company="Co", source="headhunter", external_id="1")
-        log.record(job, "", "", "applied", 8, [])
-        log.update_reply_state("headhunter", "1", "Приглашение на интервью")
-        text = build_digest(log, [], {"ab12": {}})
-        assert "Откликов: 1" in text
-        assert "интервью: 1" in text
-        assert "🟢 Co — Dev" in text
-        assert "Ждут вашего подтверждения: 1" in text
-
-
-def test_daily_digest_sent_once_per_day(monkeypatch):
-    with tempfile.TemporaryDirectory() as tmp:
-        out = Path(tmp)
-        sent: list[str] = []
-        monkeypatch.setattr(
-            main,
-            "send_notification",
-            lambda t, c, text, *a, **k: sent.append(text),
-        )
-        params = {"outputFileDirectory": out, "digest": {"hour": 0}}
-        main._maybe_send_daily_digest(params, "t", "c")
-        main._maybe_send_daily_digest(params, "t", "c")
-        assert len(sent) == 1
-        state = json.loads((out / ".digest_state.json").read_text())
-        assert state["last_sent"] == datetime.now().astimezone().date().isoformat()
-        main._maybe_send_daily_digest(
-            {
-                "outputFileDirectory": Path(tmp) / "x",
-                "digest": {"enabled": False},
-            },
-            "t",
-            "c",
-        )
-        assert len(sent) == 1
-
-
-def test_control_commands_parse_draft_actions(monkeypatch):
-    class _Resp:
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return {
-                "result": [
-                    {
-                        "update_id": 1,
-                        "message": {
-                            "chat": {"id": 5},
-                            "text": "отправить AB12",
-                        },
-                    },
-                    {
-                        "update_id": 2,
-                        "message": {"chat": {"id": 5}, "text": "skip cd34"},
-                    },
-                ]
-            }
-
-    import src.job_sources.telegram_control as tc
-
-    monkeypatch.setattr(tc.httpx, "get", lambda *a, **k: _Resp())
-    with tempfile.TemporaryDirectory() as tmp:
-        commands = poll_control_commands("t", "5", Path(tmp))
-    assert commands == [
-        {"action": "send_draft", "code": "ab12"},
-        {"action": "skip_draft", "code": "cd34"},
-    ]
-
-
 def test_outreach_settings_roundtrip(client):  # noqa: F811
     from src.webui import api as webapi
 
@@ -231,7 +151,6 @@ def test_outreach_settings_roundtrip(client):  # noqa: F811
             "email_app_password": "abcd efgh ijkl mnop",
             "hunter_api_key": "hunter-key-123456",
             "follow_up_days": 5,
-            "digest_hour": 8,
             "send_hours_enabled": False,
             "skip_us_only": False,
             "skip_europe_only": True,
@@ -239,7 +158,6 @@ def test_outreach_settings_roundtrip(client):  # noqa: F811
     ).json()
     assert s["email_connected"] is True
     assert s["follow_up_days"] == 5
-    assert s["digest_hour"] == 8
     assert s["send_hours_enabled"] is False
     assert (s["skip_us_only"], s["skip_europe_only"]) == (False, True)
     assert s["hunter_preview"] == "hunt…3456"
@@ -280,7 +198,7 @@ def test_hr_drafts_queue_endpoint(client):  # noqa: F811
         ("email", "Acme"),
     }
     names = [c["name"] for c in client.get("/api/status").json()["chat_checks"]]
-    assert "check_email_replies" in names and "check_telegram_commands" in names
+    assert "check_email_replies" in names and "check_telegram_replies" in names
 
 
 def test_company_email_language_by_domain_and_text():

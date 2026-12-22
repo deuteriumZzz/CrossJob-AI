@@ -27,6 +27,10 @@ const I = {
   bag: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8.5 7V5.5A1.5 1.5 0 0 1 10 4h4a1.5 1.5 0 0 1 1.5 1.5V7M3 12.5h18"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3"/>',
   send: '<path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="m10 13 4.5-4.5"/>',
+  linkedin: '<path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4V8h4v2a6 6 0 0 1 2-2z"/><rect x="2" y="9" width="4" height="12"/><circle cx="4" cy="4" r="2"/>',
+  avito: '<circle cx="8.5" cy="8.5" r="3" fill="#00AAFF" stroke="none"/><circle cx="15.5" cy="8.5" r="3" fill="#965EEB" stroke="none"/><circle cx="8.5" cy="15.5" r="3" fill="#97CF26" stroke="none"/><circle cx="15.5" cy="15.5" r="3" fill="#FF6163" stroke="none"/>',
+  geekjob: '<rect x="3" y="3" width="8" height="8" rx="2.2" fill="#65b762" stroke="none"/><rect x="13" y="3" width="8" height="8" rx="2.2" fill="#fc811e" stroke="none"/><rect x="3" y="13" width="8" height="8" rx="2.2" fill="#1987dd" stroke="none"/><rect x="13" y="13" width="8" height="8" rx="2.2" fill="#8b93a8" stroke="none"/>',
+  getmatch: '<path d="M4.5 19.5c3.4-6.6 5.8-1.4 9.2-7.2 2-3.4 3.2-6.4 5.8-8" fill="none" stroke="#9B7AE8" stroke-width="3" stroke-linecap="round"/><circle cx="4.5" cy="19.5" r="2.6" fill="#ffc857" stroke="none"/><circle cx="19.5" cy="4.3" r="2.6" fill="#ffc857" stroke="none"/>',
   chat: '<path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/>',
   task: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
   bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
@@ -72,15 +76,17 @@ const responseGlyph = (name, size = 20) => `<svg class="i response-glyph" width=
 // Настройки. У Sizif каждое изменение сразу уходит в POST /api/app/settings, кнопки «Сохранить» нет.
 const ST = {
   acct: 'hh', fpane: 'vac', min_salary: '', show_no_salary: true, city: [], city_any: false, reloc: [], fmt: ['remote'], emp: 'full',
-  stop: [], title_only: false, skip_tests: false, labels: [], order_by: '', clr_block: false, clr_chat: false, clr_old: '', smart: false, rating: '0', unrated: true, accr: false, excl: [], mode: 'balance', rules: [], rule_text: '',
-  model: 'base', lmode: 'ai', tone: 'biz', contacts: 'Телеграм: @example\nGitHub: github.com/example', instr: '', sysprompt: '', own_letter: '',
+  stop: [], title_only: false, skip_tests: false, labels: [], order_by: '', clr_block: false, clr_chat: false, clr_old: '', smart: false, rating: '0', unrated: true, accr: false, excl: [], mode: 'balance', rules: [], rule_text: '', min_fit: '0',
+  model: 'base', letter_mode: 'ai', letter_style: 'neutral', letter_tone: 'natural', letter_contacts: 'Телеграм: @example\nGitHub: github.com/example', letter_notes: '', letter_prompt: '', letter_links: '', letter_own: '',
   reply: 'bots', theme: localStorage.getItem('cj-theme') || 'dark', profile: D.profile.map(p => p[2]), resume_mode: 'match',
   contacts_src: 'resume', files: D.files.map(f => ({ ...f })), res_r1: true, res_r2: false, form_send: 'me',
 };
 const APP = { src: 'hh', filter: 'all', loads: 0, deckAt: 0, saved: 0, evN: 0, autoReply: false, needF: 'all', skPer: 'week', si: 0, extra: [] };
-const SYS = 'Ты пишешь сопроводительное письмо от лица соискателя. Опирайся только на факты из резюме. Не выдумывай опыт. Пиши коротко: 3–5 предложений, без шаблонных фраз.';
-const FMT = { any: 'Любой', remote: 'Удалёнка', office: 'Офис', hybrid: 'Гибрид' }, EMP = { full: 'Полная', part: 'Подработка', all: 'Всё вместе' };
-const TONE = { biz: 'деловой', friendly: 'дружелюбный', short: 'краткий', live: 'живой' };
+const FMT = { any: 'Любой', remote: 'Удалёнка', office: 'Офис', hybrid: 'Гибрид', travel: 'Разъездной' }, EMP = { full: 'Полная', part: 'Подработка', all: 'Всё вместе' };
+const TONE = { business: 'деловой', natural: 'естественный', lively: 'живой' };
+// Структура письма; подписи дублируют бэкенд (hh_ai.LETTER_STYLE_LABELS),
+// потому что сводка рисуется до ответа /api/hh/ai.
+const LSTYLE = { memorable: 'запоминающийся', neutral: 'нейтральный', classic: 'классический' };
 const MODES = [['normal', 'Как обычно', 'ИИ убирает только явные несовпадения'], ['balance', 'Баланс', 'строже: отсеивает всё, что не подходит по резюме', 'СОВЕТУЕМ']];
 const REPLY = [['off', 'Не переписываться', 'ИИ только отправляет отклики, переписку ведёте вы'], ['drafts', 'Черновики', 'ИИ готовит ответ, вы отправляете одной кнопкой'], ['bots', 'Только с ботами', 'ИИ отвечает роботам и автоворонкам, людям — вы']];
 const WHEN = ['всегда', 'если просят код', 'если просят портфолио', 'для вакансий с тестом'];
@@ -120,14 +126,14 @@ const SUM = {
   rating: () => ST.rating === '0' ? 'любой' : 'от ' + ST.rating.replace('.', ','),
   excl: () => ST.excl.length ? plural(ST.excl.length, 'компания', 'компании', 'компаний') : 'выключено',
   mode: () => MODES.find(m => m[0] === ST.mode)[1],
-  filter: () => { const n = ST.rules.length + (ST.rule_text.trim() ? 1 : 0); return n ? plural(n, 'правило', 'правила', 'правил') : 'Не задан'; },
+  filter: () => { const n = ST.rules.length + (ST.rule_text.trim() ? 1 : 0), fit = +ST.min_fit > 0 ? `от ${ST.min_fit}%` : ''; return [n ? plural(n, 'правило', 'правила', 'правил') : '', fit].filter(Boolean).join(' · ') || 'Не задан'; },
   model: () => D.models.find(m => m[0] === ST.model)[1],
-  letter: () => ST.lmode === 'ai' ? `ИИ · ${TONE[ST.tone]} тон` : 'свой текст для всех',
+  letter: () => ST.letter_mode === 'ai' ? `ИИ · ${LSTYLE[ST.letter_style] || LSTYLE.neutral}, ${TONE[ST.letter_tone] || TONE.natural} тон` : 'свой текст для всех',
   files: () => `${ST.files.length} из 10`,
   reply: () => REPLY.find(r => r[0] === ST.reply)[1],
   profile: () => `${ST.profile.filter(v => String(v).trim()).length} из 12`,
 };
-const SUMK = { rules: 'filter', rule_text: 'filter', lmode: 'letter', tone: 'letter' };
+const SUMK = { rules: 'filter', rule_text: 'filter', min_fit: 'filter', letter_mode: 'letter', letter_style: 'letter', letter_tone: 'letter' };
 const UIKEYS = new Set(['acct', 'fpane', 'filter', 'skper', 'needf', 'fseg', 'ob_resume']);
 function updSum(k) { const f = SUM[k]; if (f) $$(`[data-v="${k}"]`).forEach(e => { e.textContent = f(); restart(e, 'flash'); }); }
 
@@ -239,19 +245,21 @@ const PROMOS = [
   { act: 'digest', big: '+58', c: 'var(--money)', s: 'откликов за неделю', art: 'news' },
   { act: 'filter', big: 'ИИ-<br>фильтр', c: 'var(--red)', s: '', art: 'funnel', glow: 1 },
   { act: 'whynot', big: 'Почему', c: 'var(--queue)', s: 'не откликнулся?', art: 'q' },
-  { act: 'archive', big: 'Архив', c: '#7FB6FF', s: 'газет за неделю', art: 'stack' },
+  { act: 'archive', big: 'Архив', c: '#7FB6FF', s: 'откликов за неделю', art: 'stack' },
   { act: 'stories', big: 'Как это', c: '#F4F4F5', s: 'работает', art: 'play' },
 ];
-const SRC = [['hh', 'hh.ru', 'search', 0, '#FF2E3D', 'rgba(255,46,61,.32)'], ['habr', 'Хабр', 'bag', 1, '#4A86B8', 'rgba(74,134,184,.32)'],
-  ['sites', 'Сайты', 'globe', 1, '#16A34A', 'rgba(22,163,74,.3)'], ['tg', 'Каналы', 'send', 0, '#2AABEE', 'rgba(42,171,238,.32)']];
-const LOCK = { habr: ['Хабр Карьера', 'Только вакансии в IT. Подключим следующей площадкой после hh.', '#4A86B8', 'bag'],
-  sites: ['Сайты компаний', 'Агент сам заполнит формы откликов на сайтах работодателей. Появится позже.', '#16A34A', 'globe'] };
-const SLABEL = { run: ['работает', 'g', ''], pause: ['на паузе', '', 'на паузе'], limit: ['лимит на сегодня', 'a', 'до завтра'], night: ['давно на паузе', '', 'сплю…'], wait: ['ждёт капчу', 'a', 'нужна капча!'] };
+const SRC = [['hh', 'hh.ru', 'search', 0, '#FF2E3D', 'rgba(255,46,61,.32)'], ['habr', 'Хабр', 'bag', 0, '#42DCC8', 'rgba(66,220,200,.32)'],
+  ['linkedin', 'LinkedIn', 'linkedin', 0, '#2F8FFF', 'rgba(47,143,255,.32)'],
+  ['sites', 'Сайты', 'globe', 0, '#E0A24C', 'rgba(224,162,76,.32)'], ['avito', 'Avito', 'avito', 0, '#00AAFF', 'rgba(0,170,255,.32)'],
+  ['geekjob', 'GeekJob', 'geekjob', 0, '#2E8F5A', 'rgba(79,192,122,.32)'], ['getmatch', 'GetMatch', 'getmatch', 0, '#7A57C9', 'rgba(142,106,214,.32)'],
+  ['tg', 'Каналы', 'send', 0, '#2AABEE', 'rgba(42,171,238,.32)']];
+const SRC_BRAND = { hh: 'hh', habr: 'habr', linkedin: 'linkedin', avito: 'avito', geekjob: 'geekjob', getmatch: 'getmatch', tg: 'telegram' };
+const LOCK = {};
+const SLABEL = { run: ['работает', 'g', ''], pause: ['на паузе', '', ''], limit: ['лимит на сегодня', 'a', 'до завтра'], night: ['давно на паузе', '', 'сплю…'], wait: ['ждёт капчу', 'a', 'нужна капча!'] };
 
 function renderHome() {
   const promo = p => `<button type="button" class="promo ${p.glow ? 'glow' : ''}" data-act="${p.act}" style="--c:${p.c}"><b>${p.big}</b>${p.s ? `<small>${p.s}</small>` : ''}<svg class="art" viewBox="0 0 80 80" aria-hidden="true">${ART[p.art]}</svg></button>`;
-  const swb = ([k, l, i, lock, c, g]) => `<button type="button" class="swb ${k === APP.src ? 'on' : ''} ${lock ? 'lock' : ''}" style="--c:${c};--g:${g}" data-src="${k}" role="tab" aria-selected="${k === APP.src}" aria-label="${l}"><span class="swi">${ic(i, 19)}${lock ? `<span class="swk">${ic('lock', 9)}</span>` : ''}</span><span class="swl"><span>${l}</span></span></button>`;
-  const locked = k => { const [t, d, c, i] = LOCK[k]; return `<div class="lockp" style="--c:${c}"><div class="lk-ic">${ic(i, 34)}<span>${ic('lock', 13)}</span></div><h3>${t}</h3><p>${d}</p><button type="button" class="btn" data-act="toast" data-msg="Сообщим, когда ${t} появится">Сообщить, когда появится</button></div>`; };
+  const swb = ([k, l, i, lock, c, g]) => `<button type="button" class="swb ${k === APP.src ? 'on' : ''} ${lock ? 'lock' : ''}" style="--c:${c};--g:${g}" data-src="${k}" role="tab" aria-selected="${k === APP.src}" aria-label="${l}"><span class="swi">${SRC_BRAND[k] && window.CJBrandIcon ? CJBrandIcon(SRC_BRAND[k], 20) : ic(i, 19)}${lock ? `<span class="swk">${ic('lock', 9)}</span>` : ''}</span><span class="swl"><span>${l}</span></span></button>`;
   const max = D.funnel[0][1];
   $('#home').innerHTML = `<div class="wrap home"><div class="colA">
     <div class="promos">${PROMOS.map(promo).join('')}</div>
@@ -265,8 +273,12 @@ function renderHome() {
             <span class="qbadge" id="qbadge" hidden></span>
           </div>
         </div>
-        <div class="pane" data-pane-src="habr" hidden>${locked('habr')}</div>
-        <div class="pane" data-pane-src="sites" hidden>${locked('sites')}</div>
+        <div class="pane" data-pane-src="habr" hidden>${habrCard()}</div>
+        <div class="pane" data-pane-src="linkedin" hidden>${linkedinCard()}</div>
+        <div class="pane" data-pane-src="sites" hidden>${sitesCard()}</div>
+        <div class="pane" data-pane-src="avito" hidden>${avitoCard()}</div>
+        <div class="pane" data-pane-src="geekjob" hidden>${geekjobCard()}</div>
+        <div class="pane" data-pane-src="getmatch" hidden>${getmatchCard()}</div>
         <div class="pane" data-pane-src="tg" hidden><div class="tgp"><div class="fan"><i class="f1"></i><i class="f2"></i><i class="f3"><b>Senior Python</b><span>280–350 тыс ₽ · удалённо</span></i></div><h3>Вакансии из Telegram</h3><p>4 новых поста под ваш профиль. Влево — пропустить, вправо — сохранить.</p><button type="button" class="btn red" data-act="deck">Смотреть вакансии</button></div></div>
       </div>
       <div class="sw" role="tablist" aria-label="Площадки">${SRC.map(swb).join('')}</div>
@@ -280,7 +292,7 @@ function renderHome() {
     <div class="card plan"><div class="ph"><span class="cap">СЕГОДНЯ · HH.RU</span><button type="button" class="pill" data-act="archive">${ic('paper', 14)} архив</button></div>
       <div class="hero-row"><b class="hero" id="left">${D.limit}</b><span class="t2 sm">откликов осталось<br>до суточного лимита</span></div>
       <div class="meter" aria-hidden="true"><i id="meter"></i></div>
-      <p class="sm t3">Лимит hh — ${D.limit} откликов в сутки, обнуляется в 00:00 по Москве.</p></div>
+      <p class="sm t3" id="leftNote">Лимит hh — ${D.limit} откликов в сутки, обнуляется в 00:00 по Москве.</p></div>
     <div class="card plan"><span class="cap">ВОРОНКА HH · 7 ДНЕЙ</span>
       <div class="fun" role="table" aria-label="Воронка вакансий за 7 дней">${D.funnel.map(([l, v], i) => `<div class="fr" role="row" tabindex="0" data-tip="${Math.round(v / max * 100)}% от найденного"><span class="fl" role="cell">${l}</span><span class="ft" role="cell"><i style="--w:${v / max};--d:${i * 90}ms"></i></span><b class="mono" role="cell">${v}</b></div>`).join('')}</div>
       <span class="cap">ЧТО СУЗИЛО ПОИСК</span>
@@ -289,17 +301,38 @@ function renderHome() {
     <button type="button" class="btn w dashed" data-act="demo">${ic('play', 16)} Сценарии прототипа</button>
   </div></div>`;
   Scene.mount($('#scene'));
+  const homeBrand = (sel, key) => {
+    const node = $(sel);
+    if (node && window.CJBrandIcon && !$('.pane-brand', node)) {
+      node.insertAdjacentHTML('afterbegin', `<span class="pane-brand">${CJBrandIcon(key, 19)}</span>`);
+    }
+  };
+  homeBrand('#scene .hud h2', 'hh');
+  homeBrand('.habr-card .hb-title h2', 'habr');
+  homeBrand('.linkedin-card .li-title h2', 'linkedin');
+  homeBrand('.avito-card .av-title h2', 'avito');
+  homeBrand('.geekjob-card .gj-title h2', 'geekjob');
+  homeBrand('.getmatch-card .gm-title h2', 'getmatch');
+  homeBrand('.pane[data-pane-src="tg"] .tgp h3', 'telegram');
+  if (typeof initHabrCard === 'function') initHabrCard();
+  if (typeof initLinkedInCard === 'function') initLinkedInCard();
+  if (typeof initSitesCard === 'function') initSitesCard();
+  if (typeof initAvitoCard === 'function') initAvitoCard();
+  if (typeof initGeekJobCard === 'function') initGeekJobCard();
+  if (typeof initGetMatchCard === 'function') initGetMatchCard();
 }
 function switchSrc(k) {
   if (k === APP.src) return;
   const order = SRC.map(s => s[0]), dir = order.indexOf(k) > order.indexOf(APP.src) ? 'inR' : 'inL';
   APP.src = k;
+  document.documentElement.dataset.src = k; // тема площадки меняется плавно (habr.css)
   $$('.swb').forEach(b => { const on = b.dataset.src === k; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
   $$('.pane').forEach(p => { const on = p.dataset.paneSrc === k; p.hidden = !on; if (on) restart(p, dir); });
   if (LOCK[k]) restart($(`.pane[data-pane-src="${k}"] .lk-ic`), 'nudge');
 }
 
 /* сцена: счётчики, подписи, поток событий */
+let onLiveCount = null; // настоящий режим: карточки «Сегодня»/«Воронка» живут по событиям поиска
 function setCount(sent, cut) {
   const s = $('#sent'); if (s.textContent !== String(sent)) { s.textContent = sent; restart(s, 'bump'); }
   const c = $('#cut'); if (c.textContent !== String(cut)) { c.textContent = cut; restart(c.parentElement, 'bump'); }
@@ -314,7 +347,7 @@ function onState(st) {
   clearTimeout(nightT);
   if (st === 'pause') nightT = setTimeout(() => Scene.state === 'pause' && Scene.set('night'), 30000); // долгий простой — ночь
 }
-function nextEv() { const [t, c, sal, reason] = D.stream[APP.si++ % D.stream.length]; return { t, c, sal, reason }; }
+function nextEv() { const [t, c, sal, reason, fit] = D.stream[APP.si++ % D.stream.length]; return { t, c, sal, reason, fit }; }
 function sceneTap() {
   const st = Scene.state;
   if (st === 'run') Scene.set('pause');
@@ -474,7 +507,7 @@ function renderSkipList() {
   l.innerHTML = `<div class="card pad sksum in"><div class="hero-row"><b class="hero">${cut}</b><span class="t2 sm">отсеяно из ${k.found}<br>найденных вакансий</span></div>
     <div class="split" role="img" aria-label="ИИ-фильтр ${k.ai}, правила ${k.rules}"><i class="s-ai" style="flex:${k.ai}"></i><i class="s-ru" style="flex:${k.rules}"></i></div>
     <div class="legend"><span><i class="s-ai"></i>ИИ-фильтр <b class="mono">${k.ai}</b></span><span><i class="s-ru"></i>Правила <b class="mono">${k.rules}</b></span></div></div>` +
-    groups.map((g, gi) => `<div class="card skg" style="--d:${gi * 50}ms"><div class="skh"><b class="grow">${g.why}</b><span class="tag ${g.src === 'ai' ? 'r' : ''}">${g.src === 'ai' ? 'ИИ' : 'правило'}</span><span class="mono t2">${g.items.length}</span></div>${g.items.map(([t, c]) => `<div class="ski"><span class="t">${t}<small>${c}</small></span><button type="button" class="pill sm" data-act="skip-undo">Это ошибка</button></div>`).join('')}</div>`).join('') +
+    groups.map((g, gi) => `<div class="card skg" style="--d:${gi * 50}ms"><div class="skh"><b class="grow">${g.why}</b><span class="tag ${g.src === 'ai' ? 'r' : ''}">${g.src === 'ai' ? 'ИИ' : 'правило'}</span><span class="mono t2">${g.items.length}</span></div>${g.items.map(([t, c, fit]) => `<div class="ski"><span class="t">${t}<small>${c}</small></span>${fit != null ? fitBadge({ fit }) : ''}<button type="button" class="pill sm" data-act="skip-undo">Это ошибка</button></div>`).join('')}</div>`).join('') +
     `<button type="button" class="btn w ghost" data-act="toast" data-msg="Остальное подгрузим из API">Показать ещё</button>`;
 }
 function openWhy() {
@@ -504,8 +537,9 @@ function openQueries() {
     ${hint('Каждый запрос — отдельный поиск на hh. Справа — сколько вакансий он находит сейчас.')}<div class="card" id="ql"></div>${cap('ПОДСКАЗКИ ИИ ПО РЕЗЮМЕ')}<div class="chips" id="qs"></div>`, { sub: 'фильтр отсеивает 87% — запросы слишком общие' });
   renderQ();
 }
+const qClass = n => n == null ? ' counting' : n < 100 ? ' low' : '';
 function renderQ() {
-  const l = $('#ql'); if (l) l.innerHTML = D.queries.map((q, i) => `<div class="row qrow"><span class="t">${esc(q.q)}${q.n > 2000 ? '<small class="a">слишком общий — много лишнего</small>' : q.n != null && q.n < 100 ? '<small>мало вакансий</small>' : ''}</span><span class="mono t2 ${q.n == null ? 'counting' : ''}">${q.n == null ? 'считаем…' : num(q.n)}</span><button type="button" class="sq sm" data-act="q-del" data-i="${i}" aria-label="Удалить запрос ${esc(q.q)}">${ic('x', 14)}</button></div>`).join('');
+  const l = $('#ql'); if (l) l.innerHTML = D.queries.map((q, i) => `<div class="row qrow"><span class="t">${esc(q.q)}${q.n > 2000 ? '<small class="a">слишком общий — много лишнего</small>' : q.n != null && q.n < 100 ? '<small>мало вакансий</small>' : ''}</span><span class="qnum mono${qClass(q.n)}">${q.n == null ? '…' : num(q.n)}</span><button type="button" class="sq sm" data-act="q-del" data-i="${i}" aria-label="Удалить запрос ${esc(q.q)}">${ic('x', 14)}</button></div>`).join('');
   const s = $('#qs'); if (s) s.innerHTML = D.suggest.map((x, i) => `<button type="button" class="chip" data-act="q-sug" data-i="${i}">${ic('plus', 12)} ${x[0]} <span class="mono t3">${x[1]}</span></button>`).join('');
   renderQChips();
 }
@@ -539,7 +573,7 @@ function renderCity() {
   const any = $('#cityAny'); if (any) any.hidden = !ST.city.length;
 }
 const renderQChips = () => { const b = $('#qchips'); if (b) b.innerHTML = qChips(); };
-const qChips = () => D.queries.map(q => `<span class="qc">${esc(q.q)}</span>`).join('')
+const qChips = () => D.queries.map(q => `<span class="qc"><span class="qct">${esc(q.q)}</span><b class="qcn mono${qClass(q.n)}" title="Вакансий на hh сейчас">${q.n == null ? '…' : num(q.n)}</b></span>`).join('')
   || '<p class="query-empty">Запросов пока нет</p>';
 const filesHtml = () => ST.files.map((f, i) => `<div class="frow"><span class="ric">${ic(f.kind === 'file' ? 'file' : 'link', 18)}</span><span class="t">${esc(f.name)}<small>когда: ${esc(f.when)}</small></span><button type="button" class="pill sm" data-act="file-when" data-i="${i}">условие</button><button type="button" class="sq sm" data-act="file-del" data-i="${i}" aria-label="Удалить ${esc(f.name)}">${ic('trash', 14)}</button></div>`).join('') || '<p class="hint">Файлов пока нет.</p>';
 const profileBody = () => hint('Ответы уходят ИИ, когда работодатель задаёт вопросы в тесте или в чате.') + `<div class="meter"><i id="pmeter" style="--v:${ST.profile.filter(v => String(v).trim()).length / 12}"></i></div>` +
@@ -572,19 +606,23 @@ function renderSet() {
       ${tgRow('unrated', 'Компании без рейтинга', 'откликаться, если оценок ещё нет')}
       ${tgRow('accr', 'Только аккредитованные IT', 'по реестру Минцифры')}
       ${fold('excl', 'Компании-исключения', SUM.excl(), hint('Не откликаться в эти компании. Часть названия закроет все похожие.') + tagInput('excl', 'Введите компанию и нажмите Enter'))}</div>`;
-  const filt = hint('Готовые правила — включите нужные.') + chips('rules', D.rules.map(r => [r, r]), true) + cap('СВОИМИ СЛОВАМИ') +
+  const filt = hint('Готовые правила — включите нужные.') + chips('rules', D.rules.map(r => [r, r]), true) +
+    cap('ПОРОГ СОВПАДЕНИЯ') +
+    chips('min_fit', [['0', 'Не режет'], ['50', 'от 50%'], ['60', 'от 60%'], ['70', 'от 70%'], ['80', 'от 80%'], ['90', 'от 90%']]) +
+    hint('ИИ оценивает каждую вакансию в процентах — насколько она подходит резюме. Ниже порога бот не откликается, даже если ИИ ответил «да».') +
+    cap('СВОИМИ СЛОВАМИ') +
     `<textarea class="field" rows="3" data-k="rule_text" placeholder="Например: не откликаться, если нужен переезд в другой город">${esc(ST.rule_text)}</textarea><button type="button" class="btn w" data-act="filter-test">${ic('spark', 16)} Проверить на трёх вакансиях</button><div id="ftest"></div>`;
-  const letter = seg('lmode', [['ai', 'ИИ под вакансию'], ['own', 'Свой текст']]) +
-    `<div data-pane="lmode:ai" ${ST.lmode !== 'ai' ? 'hidden' : ''} class="stack">${cap('ТОН')}${chips('tone', Object.entries(TONE))}${cap('КОНТАКТЫ')}
-      <textarea class="field" rows="2" data-k="contacts" placeholder="Например: Телеграм @nickname">${esc(ST.contacts)}</textarea>${hint('Допишутся к каждому письму дословно, нейросеть их не переписывает.')}
-      <div class="inset">${fold('instr', 'Инструкции для ИИ', ST.instr ? 'заданы' : 'не заданы', `<textarea class="field" rows="3" data-k="instr" placeholder="Например: упоминай опыт с платежами, если вакансия про финтех">${esc(ST.instr)}</textarea>`, { sub: 'нейтральный деловой тон' })}
-      ${fold('sys', 'Системный промпт', 'заводской', `<textarea class="field mono sm" rows="5" data-k="sysprompt" id="sysTa">${esc(ST.sysprompt || SYS)}</textarea><button type="button" class="btn ghost" data-act="sys-reset">Вернуть заводской</button>`)}</div></div>
-    <div data-pane="lmode:own" ${ST.lmode !== 'own' ? 'hidden' : ''} class="stack"><textarea class="field" rows="5" data-k="own_letter" placeholder="Здравствуйте! Заинтересовала ваша вакансия…">${esc(ST.own_letter)}</textarea>${hint('Уйдёт во все отклики без изменений — ИИ его не трогает.')}</div>`;
+  const letter = seg('letter_mode', [['ai', 'ИИ под вакансию'], ['own', 'Свой текст']]) +
+    `<div data-pane="letter_mode:ai" ${ST.letter_mode !== 'ai' ? 'hidden' : ''} class="stack">${cap('СТИЛЬ ПИСЬМА')}${chips('letter_style', Object.entries(LSTYLE))}${cap('ТОН')}${chips('letter_tone', Object.entries(TONE))}${cap('КОНТАКТЫ')}
+      <textarea class="field" rows="2" data-k="letter_contacts" placeholder="Например: Телеграм @nickname">${esc(ST.letter_contacts)}</textarea>${hint('Допишутся к каждому письму дословно, нейросеть их не переписывает.')}
+      <div class="inset">${fold('instr', 'Инструкции для ИИ', ST.letter_notes ? 'заданы' : 'не заданы', `<textarea class="field" rows="3" data-k="letter_notes" placeholder="Например: упоминай опыт с платежами, если вакансия про финтех">${esc(ST.letter_notes)}</textarea>`, { sub: 'что важно сказать' })}
+      ${fold('style', 'Ваш стиль', ST.letter_prompt ? 'задан' : 'заводской', `<textarea class="field" rows="3" data-k="letter_prompt" maxlength="4000" placeholder="Например: пиши сдержанно, без восклицаний, с лёгкой иронией">${esc(ST.letter_prompt)}</textarea><button type="button" class="btn ghost" data-act="style-reset">Очистить стиль</button>`, { sub: 'манера поверх заводских правил' })}</div></div>
+    <div data-pane="letter_mode:own" ${ST.letter_mode !== 'own' ? 'hidden' : ''} class="stack"><textarea class="field" rows="5" data-k="letter_own" placeholder="Здравствуйте! Заинтересовала ваша вакансия…">${esc(ST.letter_own)}</textarea>${hint('Уйдёт во все отклики без изменений — ИИ его не трогает.')}</div>`;
   const files = `<div class="files" id="files">${filesHtml()}</div><div class="two"><button type="button" class="btn" data-act="file-add">${ic('clip', 16)} Добавить файл</button><button type="button" class="btn" data-act="link-add">${ic('link', 16)} Ссылка</button></div><div id="linkRow"></div>${hint('До 10 файлов или ссылок. ИИ прикладывает их, когда вакансия подходит под условие.')}`;
 
   $('#set').innerHTML = `<div class="wrap set"><h1 class="settings-title">Настройки</h1>
     ${sec('Аккаунт', acct)}
-    ${sec('Поисковые запросы', `<div class="qchips" id="qchips">${qChips()}</div>`, {
+    ${sec('Ключевые слова', `<div class="qchips" id="qchips">${qChips()}</div>`, {
       queries: true,
       action: `<button type="button" class="query-add" data-act="queries">${ic('plus', 15)} Добавить запрос</button>`,
     })}
@@ -659,22 +697,11 @@ async function resEdit(b) {
   $('.rs-t', card).hidden = true;
 }
 function openArchive() {
-  const days = ['9 дек', '10 дек', '11 дек', '12 дек', '13 дек', '14 дек', 'Сегодня'];
-  const np = (d, di) => {
-    const ads = Array.from({ length: 6 }, (_, k) => {
-      const yes = (di + k) % 3 !== 1, a = D.apps[(di * 3 + k) % D.apps.length], s = D.stream[(di + k * 2) % D.stream.length];
-      return yes ? `<button type="button" class="npa yes" data-act="app" data-id="${a.id}"><span>${esc(a.t)}</span><em>ОТКЛИК</em></button>` : `<div class="npa no"><span>${esc(s[0])}</span><em>${esc(s[3] || 'не подошла')}</em></div>`;
-    }).join('');
-    return `<article class="np" aria-label="Газета за ${d}"><header><b>ВАКАНСИИ</b><span class="mono">${d}</span></header><div class="np-st mono">отклики ${8 + di * 3} · отсеяно ${20 + di * 6}</div>${ads}</article>`;
-  };
-  const s = page('Архив газет', `<p class="t2 sm">Тяните влево — в прошлое. Нажмите на обведённое объявление, чтобы открыть отклик.</p><div class="arch" id="arch">${days.map(np).join('')}</div>`, { sub: 'вся история агента' });
-  const a = $('#arch', s); requestAnimationFrame(() => { a.scrollLeft = a.scrollWidth; });
-  let x0 = null, sl = 0, moved = false;
-  a.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') return; x0 = e.clientX; sl = a.scrollLeft; moved = false; });
-  a.addEventListener('pointermove', e => { if (x0 === null) return; const dx = e.clientX - x0; if (Math.abs(dx) > 5) { moved = true; a.classList.add('dragging'); } a.scrollLeft = sl - dx; });
-  a.addEventListener('pointerup', () => { x0 = null; a.classList.remove('dragging'); });
-  a.addEventListener('pointerleave', () => { x0 = null; a.classList.remove('dragging'); });
-  a.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+  if (window.CJAppsHub && typeof window.CJAppsHub.openArchive === 'function') {
+    window.CJAppsHub.openArchive();
+  } else if (typeof window.show === 'function') {
+    window.show('stats');
+  }
 }
 function openDigest() {
   const max = Math.max(...D.week.map(w => w[1]));
@@ -784,7 +811,7 @@ const OBV = {
   w1: () => `<span class="cap red">ШАГ 1 ИЗ 5</span><h2>Что ищем</h2><p class="t2">Запросы для поиска на hh. Первые три ИИ предложил по вашему резюме.</p><div class="chips" id="obq">${D.queries.slice(0, 3).map(q => `<button type="button" class="chip on" data-act="ob-q">${esc(q.q)}</button>`).join('')}${D.suggest.map(s => `<button type="button" class="chip" data-act="ob-q">${s[0]}</button>`).join('')}</div><form class="inl" data-form="ob-qadd"><input class="field" name="q" placeholder="Свой запрос" autocomplete="off" aria-label="Свой запрос"><button class="btn" aria-label="Добавить">${ic('plus', 18)}</button></form>${next()}`,
   w2: () => `<span class="cap red">ШАГ 2 ИЗ 5</span><h2>Условия</h2><label class="pf"><span>Зарплата от, ₽</span><input class="field mono" data-k="min_salary" inputmode="numeric" placeholder="любая" value="${ST.min_salary ? num(ST.min_salary) : ''}"></label>${cap('ФОРМАТ')}${chips('fmt', Object.entries(FMT), true)}${cap('ЗАНЯТОСТЬ')}${chips('emp', Object.entries(EMP))}${next()}`,
   w3: () => `<span class="cap red">ШАГ 3 ИЗ 5</span><h2>Отбор</h2>${radio('mode', MODES)}${cap('НЕ ОТКЛИКАТЬСЯ')}${chips('rules', D.rules.slice(0, 6).map(r => [r, r]), true)}${next()}`,
-  w4: () => `<span class="cap red">ШАГ 4 ИЗ 5</span><h2>Сопроводительное письмо</h2>${seg('lmode', [['ai', 'ИИ под вакансию'], ['own', 'Свой текст']])}${cap('ТОН')}${chips('tone', Object.entries(TONE))}${cap('КОНТАКТЫ')}<textarea class="field" rows="2" data-k="contacts" aria-label="Контакты">${esc(ST.contacts)}</textarea>${next()}`,
+  w4: () => `<span class="cap red">ШАГ 4 ИЗ 5</span><h2>Сопроводительное письмо</h2>${seg('letter_mode', [['ai', 'ИИ под вакансию'], ['own', 'Свой текст']])}${cap('СТИЛЬ ПИСЬМА')}${chips('letter_style', Object.entries(LSTYLE))}${cap('ТОН')}${chips('letter_tone', Object.entries(TONE))}${cap('КОНТАКТЫ')}<textarea class="field" rows="2" data-k="letter_contacts" aria-label="Контакты">${esc(ST.letter_contacts)}</textarea>${next()}`,
   w5: () => `<span class="cap red">ШАГ 5 ИЗ 5</span><h2>Переписка</h2><p class="t2">Что делать, когда работодатель пишет в чат.</p>${radio('reply', REPLY)}${next('Готово')}`,
   done: () => `<div class="okbig"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34" pathLength="1"/><path d="M26 41l10 10 18-20" pathLength="1"/></svg></div><h2 class="c">Агент готов</h2><p class="t2 c">Запустим его сейчас. Остановить можно нажатием на сцену на главной.</p><button type="button" class="btn red w" data-act="ob-finish">Запустить агента</button>`,
 };
@@ -823,8 +850,8 @@ function obRender(dir) {
 }
 
 /* ---------- обучение: подсветка по шагам ---------- */
-const TOUR = [['#scene', 'Здесь видно, что делает агент: листает газету, отмечает отклики и отказы. Нажмите на сцену — пауза или запуск.'],
-  ['.sw', 'Площадки: hh.ru и Telegram-каналы. Хабр и сайты компаний появятся позже.'],
+const TOUR = [['#scene', 'Здесь видно, как агент обрабатывает вакансии: конвейер и штамп сортируют отклики в «Отправлено» и «Отсев». Нажмите на сцену — пауза или запуск.'],
+  ['.sw', 'Площадки: hh.ru, Хабр Карьера, LinkedIn, Сайты компаний и Telegram-каналы. LinkedIn и Сайты пока заглушки.'],
   ['#tabs', 'Разделы приложения: главная, отклики с перепиской и настройки.']];
 async function tour(i = 0) {
   if (i === 0) { closeAll(); show('home'); await wait(300); }
@@ -884,7 +911,7 @@ const ACT = {
     f.innerHTML = [['Python-разработчик · Тестовая Лаборатория', 1, 'подходит по резюме'], ['Тимлид бэкенда · Пробный Проект', 0, 'руководящая позиция'], ['Программист 1С · Черновик Учёт', 0, 'стоп-слово 1С']]
       .map(([t, ok, w], i) => `<div class="ftr ${ok ? 'ok' : 'no'}" style="--d:${i * 120}ms">${ic(ok ? 'check' : 'x', 16)}<span class="t">${t}<small>${w}</small></span></div>`).join('');
   },
-  'sys-reset': () => { ST.sysprompt = ''; $('#sysTa').value = SYS; saved(); },
+  'style-reset': () => { ST.letter_prompt = ''; const ta = $('[data-k="letter_prompt"]'); if (ta) ta.value = ''; saved(); },
   'file-add': () => $('#fileIn').click(),
   'link-add': () => { $('#linkRow').innerHTML = `<form class="inl in" data-form="link"><input class="field" name="l" placeholder="https://…" aria-label="Ссылка"><button class="btn red">Добавить</button></form>`; $('#linkRow input').focus(); },
   'file-when': b => { const f = ST.files[+b.dataset.i]; f.when = WHEN[(WHEN.indexOf(f.when) + 1) % WHEN.length]; $('#files').innerHTML = filesHtml(); saved(); },
@@ -995,12 +1022,13 @@ function citySuggest(inp) {
 
 /* ---------- запуск ---------- */
 applyTheme();
+document.documentElement.dataset.src = APP.src;
 renderTabs(); renderHome(); renderStats(); renderSet();
 $('#fileIn').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; if (ST.files.length >= 10) { toast('Можно до 10 файлов и ссылок'); return; } ST.files.push({ name: f.name, kind: 'file', when: 'всегда' }); $('#files').innerHTML = filesHtml(); e.target.value = ''; changed('files'); });
 $('#scene').addEventListener('click', e => { if (!e.target.closest('button')) sceneTap(); });
 Scene.on('state', onState);
 Scene.on('count', (sent, cut, ev) => {
-  if (LIVE) { $('#sent').textContent = sent; $('#cut').textContent = cut; return; } // пробный режим: лимит не тратится
+  if (LIVE) { $('#sent').textContent = sent; $('#cut').textContent = cut; onLiveCount?.(sent, cut, ev); return; } // живой режим: счёт ведёт поток событий поиска
   setCount(sent, cut);
   if (sent >= D.limit && Scene.state === 'run') Scene.set('limit');
   if (ev && ++APP.evN === 7 && !APP.autoReply) { APP.autoReply = true; setTimeout(replyArrive, 900); }

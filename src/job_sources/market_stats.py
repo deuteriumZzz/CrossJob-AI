@@ -50,17 +50,11 @@ _COUNTRY_ONLY_RE = re.compile(
     rf"\b({_COUNTRIES})[- ]?(only|based|residents?|nationals?)\b",
     re.IGNORECASE,
 )
-_WORLDWIDE_RE = re.compile(r"worldwide|anywhere|global", re.IGNORECASE)
 
 
 def country_restriction(job_location: str, text: str, source: str = ""):
-    """Страна/регион, к которым привязана вакансия, или None. Живьём
-    2026-11-04: «India only» на Himalayas — отклик заведомо мимо, принять
-    человека из другой страны не могут. Himalayas отдаёт список стран
-    структурно (location), для остальных — фраза «X only/based» в тексте."""
+    """Страна или регион из фраз «X only/based» в тексте вакансии."""
     loc = (job_location or "").strip()
-    if source == "himalayas" and loc and not _WORLDWIDE_RE.search(loc):
-        return loc
     match = _COUNTRY_ONLY_RE.search(f"{loc}\n{text}")
     return match.group(0) if match else None
 

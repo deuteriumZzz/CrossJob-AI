@@ -30,7 +30,7 @@ def _score_with(chain_invoke):
 
 
 def test_ai_down_skips_next_vacancies_without_calling_ai():
-    """Himalayas, 2026-11-01: 244 вакансии × 3 попытки по 180 с занимали
+    """Большой список: 244 вакансии × 3 попытки по 180 с занимали
     демон 3+ часа. После полного отказа следующие оценки — сразу."""
     chain = MagicMock()
     chain.invoke.side_effect = RuntimeError("ИИ не ответил за 180 с")

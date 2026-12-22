@@ -59,6 +59,34 @@ def test_cover_letter_style_setter_validates_and_defaults():
     assert cl._cover_letter_style == "memorable"
 
 
+def test_shared_prompt_is_literal_and_reset(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from src.job_sources import cover_letter as cl
+
+    captured = []
+    class FakeAnswerer:
+        def __init__(self, key, strings):
+            captured.append(strings.cover_letter_template)
+        def set_resume(self, text):
+            pass
+        def set_job_description_from_text(self, text):
+            pass
+        def generate_cover_letter(self):
+            return "Письмо"
+
+    monkeypatch.setattr(cl, "extract_text", lambda _: "Резюме")
+    monkeypatch.setattr(cl, "humanize", lambda text, key: text)
+    monkeypatch.setattr(cl._llm_clj, "LLMCoverLetterJobDescription", FakeAnswerer)
+    monkeypatch.setattr(cl, "_cover_letter_prompt", "")
+    cl.set_cover_letter_prompt("Упомяни {Python}")
+    job = SimpleNamespace(role="Python", company="Компания", description="Описание")
+    cl.generate_cover_letter_for_job(tmp_path / "resume.pdf", job, "test")
+    rendered = captured[0].format(job_description="Вакансия", resume="Резюме")
+    assert "Упомяни {Python}" in rendered
+    cl.set_cover_letter_prompt("")
+    assert cl._cover_letter_prompt == ""
+
+
 if __name__ == "__main__":
     test_cover_letter_prompt_instructs_matching_job_language()
     test_cover_letter_prompt_renders_without_error()

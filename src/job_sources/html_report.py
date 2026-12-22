@@ -57,6 +57,7 @@ def render_applications_html(
   a {{ color: #7ab8ff; }}
   .status-applied {{ color: #6fdc8c; }}
   .status-dry_run {{ color: #e0c05a; }}
+  .status-submission_uncertain {{ color: #e0c05a; }}
   [class^="status-skipped_"] {{ color: #d97a7a; }}
   details summary {{ cursor: pointer; color: #99a3ad; margin: 1rem 0; }}
   pre {{ white-space: pre-wrap; font-family: inherit; margin: 0.5rem 0 0; }}
@@ -93,6 +94,11 @@ def render_applications_html(
 
 def _row(e: dict) -> str:
     status_class = f"status-{html.escape(e['status'])}"
+    status_label = (
+        "Проверьте отправку"
+        if e["status"] == "submission_uncertain"
+        else e["status"]
+    )
     cover_letter = html.escape(e["cover_letter"])
     link = html.escape(e["link"])
     title = html.escape(e["title"])
@@ -113,7 +119,7 @@ def _row(e: dict) -> str:
 <td>{company_cell}</td>
 <td><a href="{link}" target="_blank" rel="noopener">{title}</a></td>
 <td>{salary}</td>
-<td class="{status_class}">{html.escape(e['status'])}</td>
+<td class="{status_class}">{html.escape(status_label)}</td>
 <td>{score if score is not None else ''}</td>
 <td>{gaps}</td>
 <td><details><summary>показать</summary><pre>{cover_letter}</pre></details></td>

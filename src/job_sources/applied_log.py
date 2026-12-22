@@ -18,6 +18,7 @@ from src.utils.file_lock import atomic_write_text, state_file_lock
 Status = Literal[
     "applied",
     "dry_run",
+    "submission_uncertain",
     "skipped_low_fit",
     "skipped_easy_apply_failed",
     "skipped_closed_posting",
@@ -30,7 +31,7 @@ CONTACT_COLLECTION_STATUSES = {"applied", "dry_run"}
 # These sources already have an explicit contact workflow with its own
 # eligibility/verification rules. Keep the generic website-board extraction
 # out of those paths.
-SPECIAL_CONTACT_WORKFLOWS = {"direct", "hirify", "talanto", "telegram"}
+SPECIAL_CONTACT_WORKFLOWS = {"direct", "telegram"}
 
 # Организационно-правовые формы, из-за которых одна компания на разных
 # площадках пишется по-разному ("ООО Яндекс" / "Яндекс", "Acme Inc." /
@@ -128,6 +129,8 @@ class AppliedLog:
             entry.get("gaps") or []
         ):
             return True  # оценку не получили (сбой ИИ) — оценим заново
+        if entry.get("status") == "submission_uncertain":
+            return False
         if entry.get("apply_anyway") and entry.get("status") not in (
             "applied",
             "dry_run",
@@ -530,7 +533,7 @@ class AppliedLog:
         cover_letter: str,
         resume_id: str,
         status: Status,
-        score: int | None,  # None — не оценивали (например, Djinni не пустил)
+        score: int | None,  # None — не оценивали
         gaps: list[str],
         contacts: list[str] | None = None,
     ) -> None:
@@ -770,7 +773,7 @@ def seen_ids_for(preferences: dict, source: str) -> set[str]:
 # Без лимита, как до 7.10: проходим всё, что нашёл поиск (просмотренные
 # пропускаются, так что первый заход долгий, дальше — только новое).
 # Лимит можно задать на площадку: <площадка>.max_new_per_run.
-DEFAULT_MAX_NEW_PER_RUN = 1_000_000
+DEFAULT_MAX_NEW_PER_RUN = 50
 
 
 def max_new_per_run(preferences: dict, source: str) -> int:

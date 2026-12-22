@@ -386,13 +386,11 @@ def test_import_api_and_full_campaign(client, monkeypatch):  # noqa: F811
     # Ответ и возврат.
     monkeypatch.setattr(main, "bounced_addresses", lambda creds, emails: set())
     monkeypatch.setattr(main, "senders_replied", lambda creds, emails: {"hr@acme.io"})
-    notified = []
-    monkeypatch.setattr(main, "notify", lambda p, t, *a, **k: notified.append(t))
     main._check_campaign_mail(
         ctx.config, {"address": "me@gmail.com", "app_password": "p"}
     )
     view = client.get("/api/campaigns").json()["campaigns"][0]
-    assert view["stats"]["replied"] == 1 and "Acme" in notified[0]
+    assert view["stats"]["replied"] == 1
     assert client.delete(f"/api/campaigns/{cid}").json() == {"ok": True}
 
 
@@ -555,7 +553,6 @@ def test_campaign_follow_up_in_same_thread(client, monkeypatch):  # noqa: F811
         status="sent",
         sent_at=datetime.now().astimezone().isoformat(),
     )
-    monkeypatch.setattr(main, "notify", lambda p, t, *a, **k: None)
     main._draft_campaign_follow_ups(ctx.config, store, replied=set())
     main._draft_campaign_follow_ups(
         ctx.config, store, replied=set()
@@ -766,65 +763,6 @@ def test_company_blacklist_applies_to_base(client):  # noqa: F811
     assert client.get("/api/campaigns").json()["available"] == 0
 
 
-def test_campaign_bot_buttons(client, monkeypatch):  # noqa: F811
-    ctx = api.get_ctx()
-    store = camp.CampaignStore(ctx.output_folder)
-    cid = store.create(
-        "Осень",
-        [
-            {"key": "a", "email": "a@x.io", "company": "A"},
-            {"key": "b", "email": "b@x.io", "company": "B"},
-        ],
-    )
-    drafts = DraftStore(ctx.output_folder / main.HR_DRAFTS_FILE)
-    for email in ("a@x.io", "b@x.io"):
-        code = drafts.add(
-            email,
-            "Hello",
-            "email",
-            "",
-            channel="email",
-            subject="S",
-            campaign=cid,
-        )
-        store.update_item(cid, email, status="draft", code=code)
-    calls = []
-    monkeypatch.setattr(
-        main,
-        "bot_request",
-        lambda token, method, payload: calls.append((method, payload)) or {},
-    )
-    cb = lambda data: {  # noqa: E731
-        "id": "1",
-        "data": data,
-        "message": {"chat": {"id": 1}, "message_id": 5},
-    }  # noqa: E731
-
-    main._handle_vacancy_button(ctx.config, "", "tok", cb(f"cv:{cid}:d"))
-    shown = [p for m, p in calls if m == "sendMessage"]
-    assert (
-        len(shown) == 2
-        and shown[0]["reply_markup"]["inline_keyboard"][0][0]["text"] == "✅ Отправить"
-    )
-
-    main._handle_vacancy_button(
-        ctx.config,
-        "",
-        "tok",
-        cb(f"x:{store.get(cid)['items']['a@x.io']['code']}"),
-    )
-    assert store.get(cid)["items"]["a@x.io"]["status"] == "skipped"
-
-    started = []
-    monkeypatch.setattr(
-        main,
-        "start_campaign_job",
-        lambda p, k, c, kind, *a: started.append((c, kind)),
-    )
-    main._handle_vacancy_button(ctx.config, "", "tok", cb(f"cs:{cid}"))
-    assert started == [(cid, "send")]
-
-
 def test_activity_shows_running_work(client):  # noqa: F811
     ctx = api.get_ctx()
     cid = camp.CampaignStore(ctx.output_folder).create(
@@ -845,42 +783,6 @@ def test_activity_shows_running_work(client):  # noqa: F811
     finally:
         camp.CampaignJob.RUNNING.pop(cid, None)
         api.IMPORT_JOBS.pop("t1", None)
-
-
-def test_quiet_mode_moves_routine_to_digest(tmp_path, monkeypatch):
-    sent = []
-    monkeypatch.setattr(
-        main, "notify_from_secrets", lambda p, t, *a, **k: sent.append(t)
-    )
-    params = {
-        "outputFileDirectory": tmp_path,
-        "digest": {"quiet": True, "enabled": False, "hour": 0},
-    }
-    main.notify_routine(params, "Прогон завершён: отправлено 5 откликов")
-    main.notify(params, "✉️ Ответ HR")  # важное — сразу
-    assert sent == ["✉️ Ответ HR"]
-
-    digests = []
-    monkeypatch.setattr(
-        main,
-        "send_notification",
-        lambda token, chat, text, *a, **k: digests.append(text),
-    )
-    monkeypatch.setattr(main, "build_digest", lambda *a: "☀️ Сводка")
-    main._maybe_send_daily_digest(params, "tok", "1")
-    assert "Прогон завершён" in digests[0] and "Несрочное" in digests[0]
-    assert not (tmp_path / main.QUIET_QUEUE_FILE).exists()
-    main.notify_routine({**params, "digest": {}}, "без тихого режима")
-    assert sent[-1] == "без тихого режима"
-
-
-def test_bot_accepts_short_platform_names():
-    from src.job_sources.telegram_control import parse_control_commands
-
-    updates = [{"update_id": 1, "message": {"chat": {"id": 7}, "text": "/resume hh"}}]
-    assert parse_control_commands(updates, "7") == [
-        {"action": "resume", "source": "headhunter"}
-    ]
 
 
 def test_resumes_overview(client):  # noqa: F811
@@ -983,7 +885,6 @@ def test_campaign_prepares_in_daily_batches(monkeypatch):
             "generate_company_email",
             lambda *a: {"subject": "s", "text": "t"},
         )
-        monkeypatch.setattr(main, "_notify_with_buttons", lambda *a, **k: None)
         store = camp.CampaignStore(out)
         cid = store.create(
             "t",
@@ -1034,7 +935,6 @@ def test_campaign_skips_contact_already_written_from_bot(monkeypatch):
             "generate_company_email",
             lambda *a: {"subject": "s", "text": "t"},
         )
-        monkeypatch.setattr(main, "_notify_with_buttons", lambda *a, **k: None)
         book = ContactBook(out)
         for company, email in (("A", "hr@a.io"), ("B", "hr@b.io")):
             book.add(company, [{"kind": "email", "value": email, "source": "t"}])
@@ -1116,7 +1016,6 @@ def test_campaign_uses_language_specific_resume_for_each_company(monkeypatch):
         used = {}
         monkeypatch.setattr(camp.CampaignJob, "start", lambda self: self.run())
         monkeypatch.setattr(main, "candidate_name", lambda *a: "Ann")
-        monkeypatch.setattr(main, "_notify_with_buttons", lambda *a, **k: None)
 
         def fake_generate(resume, name, position, card, contact, key, parameters):
             used[card["company"]] = Path(resume).name
@@ -1454,7 +1353,6 @@ def test_new_companies_join_queue_first_and_auto_send(
         "generate_company_email",
         lambda *a: {"subject": "s", "text": "t"},
     )
-    monkeypatch.setattr(main, "_notify_with_buttons", lambda *a, **k: None)
     (ctx.config["dataFolder"] / "resume.pdf").write_bytes(b"%PDF")
     params = {
         **ctx.config,

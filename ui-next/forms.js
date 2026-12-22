@@ -1,6 +1,6 @@
 'use strict';
 /* Анкеты: доска из пяти колонок и шторка «Когда отправлять анкеты». Данные и режим — /api/forms. */
-Object.assign(ST, { form_mode: 'me', form_conf: '80', form_unknown: true, form_notify: true }); // настоящие — с сервера
+Object.assign(ST, { form_mode: 'me', form_conf: '80', form_unknown: true }); // настоящие — с сервера
 
 const FORM_COLS = [
   ['fill', 'Агент заполняет'], ['check', 'Проверьте'], ['need', 'Нужны вы'], ['gone', 'Ушли'], ['fail', 'Не смог'],
@@ -98,15 +98,15 @@ ACT['form-mode'] = () => {
   sheet('Когда отправлять анкеты', `<p class="hint">Агент заполняет анкеты работодателей по вашему резюме. Решите, когда он жмёт «Отправить» сам.</p>
     ${radio('form_mode', FORM_MODES)}
     <div class="fm-conf" ${ST.form_mode === 'sure' ? '' : 'hidden'}><span class="cap">УВЕРЕННОСТЬ ИИ ОТ</span>${seg('form_conf', [['80', '80%'], ['90', '90%'], ['95', '95%']])}<p class="hint">Порог действует и на анкеты, что уже ждут: подходящие можно отправить одной кнопкой во вкладке «Проверить».</p></div>
-    ${cap('ДОПОЛНИТЕЛЬНО')}<div class="card">${tgRow('form_unknown', 'Незнакомые сайты — тоже сам', 'Новый сайт агент разбирает сам. Выключено — первую анкету на нём он показывает вам.')}${tgRow('form_notify', 'Сообщать', 'когда анкета ушла или ждёт вас')}</div>`, { sub: 'Сам / по уверенности / всегда' });
+    ${cap('ДОПОЛНИТЕЛЬНО')}<div class="card">${tgRow('form_unknown', 'Незнакомые сайты — тоже сам', 'Новый сайт агент разбирает сам. Выключено — первую анкету на нём он показывает вам.')}</div>`, { sub: 'Сам / по уверенности / всегда' });
 };
 // Режим хранится в конфиге (direct.form_*): после щелчка ST уже обновлён — отправляем.
 document.addEventListener('click', e => {
-  if (!e.target.closest('[data-k="form_mode"],[data-k="form_conf"],[data-k="form_unknown"],[data-k="form_notify"]')) return;
+  if (!e.target.closest('[data-k="form_mode"],[data-k="form_conf"],[data-k="form_unknown"]')) return;
   setTimeout(async () => {
     const m = $('.fb-mode span'); if (m) m.textContent = formModeLabel();
     const c = $('.fm-conf'); if (c) c.hidden = ST.form_mode !== 'sure';
     if (!FORM_LIVE) return; // демо — без сервера
-    try { await formsApi('/settings', { form_mode: ST.form_mode, form_conf: +ST.form_conf, form_unknown: !!ST.form_unknown, form_notify: !!ST.form_notify }); saved(); } catch (err) { toast(err.message); }
+    try { await formsApi('/settings', { form_mode: ST.form_mode, form_conf: +ST.form_conf, form_unknown: !!ST.form_unknown }); saved(); } catch (err) { toast(err.message); }
   }, 0);
 });

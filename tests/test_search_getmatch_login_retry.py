@@ -22,26 +22,13 @@ def _parameters(data_folder: Path) -> dict:
     }
 
 
-def test_search_getmatch_propagates_when_login_keeps_failing():
-    """ensure_logged_in() already retries once internally
-    (get_with_retry) — if it still fails, search_getmatch() must let
-    that exception through rather than swallow it, so the scheduler's
-    own try/except (src/scheduler.py) can record an "error" run status
-    and send the Telegram alert instead of silently reporting "ok"."""
-    with tempfile.TemporaryDirectory() as tmp:
-        data_folder = Path(tmp)
-        parameters = _parameters(data_folder)
-        with patch("main.is_still_blocked", return_value=False), patch(
-            "main.GetMatchSession"
-        ) as session_cls, patch("main.GetMatchClient") as client_cls:
-            session_cls.return_value.ensure_logged_in.side_effect = Exception(
-                "Timed out receiving message from renderer"
-            )
-            with pytest.raises(Exception, match="renderer"):
-                main.search_getmatch(parameters, "sk-test")
-            client_cls.assert_not_called()
-
-
-if __name__ == "__main__":
-    test_search_getmatch_propagates_when_login_keeps_failing()
-    print("All tests passed.")
+def test_search_getmatch_does_not_open_browser_for_missing_session(tmp_path):
+    parameters = _parameters(tmp_path)
+    with patch("main.is_still_blocked", return_value=False), patch(
+        "main.has_saved_session", return_value=False
+    ), patch("main.GetMatchSource.search", return_value=[]), patch(
+        "main.GetMatchSession"
+    ) as session_cls:
+        with pytest.raises(main.HttpSessionRequired):
+            main.search_getmatch(parameters, "sk-test")
+        session_cls.assert_not_called()

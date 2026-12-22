@@ -63,6 +63,7 @@ def _apply(driver, letter=LETTER):
         "src.job_sources.habr_career.client.time.sleep"
     ):
         client = HabrCareerClient("profile")
+        client.allow_browser_fallback = True
         return client, client.apply("https://career.habr.com/vacancies/1", letter)
 
 

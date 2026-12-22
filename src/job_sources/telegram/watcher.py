@@ -37,12 +37,6 @@ from src.job_sources.telegram.contact import (
     post_recipient_options,
 )
 from src.job_sources.telegram_conversations import TelegramConversations
-from src.job_sources.telegram_notify import (
-    bot_credentials,
-    bot_request,
-    get_or_create_topic,
-    notify_from_secrets,
-)
 from src.logging import logger
 from src.utils.file_lock import state_file_lock
 from src.utils.pause_all import is_paused
@@ -226,7 +220,7 @@ def _llm_check_post(
     запрос. Адрес выбирается правилом _apply_email из email поста.
 
     None — ИИ недоступен (нет ключа, ошибка, исчерпан rate limit): если
-    формат работы не ограничен, пост идёт в бот без автоотправки и Базы;
+    формат работы не ограничен, пост пересылается без автоотправки и Базы;
     при выбранном формате вызывающий код отбрасывает его.
     Rate limit — не сразу None: 50+ каналов легко дают всплеск запросов
     разом, а лимит провайдера обычно сбрасывается за минуты — ждём и
@@ -326,7 +320,6 @@ class TelegramWatcher(threading.Thread):
     ):
         super().__init__(name="telegram-watcher", daemon=True)
         self.llm_api_key = llm_api_key
-        self.bot = bot_credentials(parameters)
         self.api_id, self.api_hash = api_id, api_hash
         self.session_path = session_path
         self.channels = [normalize_channel(c) for c in channels if c.strip()]
@@ -356,7 +349,7 @@ class TelegramWatcher(threading.Thread):
 
     def _seed_seen(self) -> None:
         """Виденное хранится не только в памяти: после каждого перезапуска
-        досмотр истории заново присылал в бот одну вакансию из p_rabota,
+        досмотр истории заново присылал одну вакансию из p_rabota,
         job_python и rabotapython (13 повторов с идентичным текстом на 310
         сохранённых постов). Дедуп по одной почте не годится — у Альфа-Банка
         и Альвенты одна почта у разных вакансий."""
@@ -377,12 +370,11 @@ class TelegramWatcher(threading.Thread):
             str(self.session_path), self.api_id, self.api_hash, loop=self.loop
         )
         _ACTIVE = self
-        if self.bot is not None:
-            threading.Thread(
-                target=self._poll_bot_forever,
-                name="telegram-bot-inbox",
-                daemon=True,
-            ).start()
+        threading.Thread(
+            target=self._periodic_forever,
+            name="telegram-parser-ticker",
+            daemon=True,
+        ).start()
         try:
             while not self._stopping.is_set():
                 try:
@@ -439,26 +431,19 @@ class TelegramWatcher(threading.Thread):
             )
         self.parameters = updated_parameters
 
-    def _poll_bot_forever(self) -> None:
-        """Постоянное чтение бота уведомлений (long polling): нажатия
-        кнопок под вакансиями и команды обрабатываются за секунды, а не
-        раз в 3 минуты. Разбор общий с демоном — main.handle_bot_updates."""
-        from src.job_sources.telegram_control import poll_bot_updates
-
-        assert self.bot is not None  # поток запускается только с ботом
-        token = self.bot[0]
+    def _periodic_forever(self) -> None:
+        """Фоновая очередь парсера: отложенная автоотправка HR и утренняя
+        доставка ночных вакансий без Telegram-бота."""
         while not self._stopping.is_set():
             try:
-                updates = poll_bot_updates(token, self.output_folder, timeout=25)
-                if updates:
-                    from main import handle_bot_updates
-
-                    handle_bot_updates(self.parameters, self.llm_api_key, updates)
                 self._flush_pending_sends()
+            except Exception as e:
+                logger.warning(f"Telegram-парсер: очередь отправки: {e}")
+            try:
                 self._deliver_night_posts()
             except Exception as e:
-                logger.warning(f"Telegram-бот: не удалось прочитать обновления: {e}")
-                self._stopping.wait(5)
+                logger.warning(f"Telegram-парсер: ночные вакансии: {e}")
+            self._stopping.wait(15)
 
     def _flush_pending_sends(self) -> None:
         if is_paused(self.output_folder):
@@ -492,7 +477,7 @@ class TelegramWatcher(threading.Thread):
         импортирует telegram/client.py) делает методы клиента синхронными
         вне запущенного loop — вызванный здесь же, в потоке вызывающего,
         c.get_entity() сразу шёл в чужой loop и падал «The asyncio event
-        loop must not change after connection» (8.10, Talanto)."""
+        loop must not change after connection» (8.10)."""
         assert self.loop is not None, "шлюз ещё не запущен"
 
         async def run() -> Any:
@@ -836,9 +821,9 @@ class TelegramWatcher(threading.Thread):
         }
         tg_prefs = self.parameters.get("telegram") or {}
         # ИИ-проверка (тумблер): «не вакансия» — пост отброшен. ИИ
-        # недоступен — пост всё равно в бот с пометкой, но без автоотправки
-        # и без Базы: бот вы читаете сами, потерянная вакансия дороже
-        # лишнего поста, а автоматическое действие — только по проверенному.
+        # недоступен — пост всё равно пересылается с пометкой, но без
+        # автоотправки и без Базы: потерянная вакансия дороже лишнего
+        # поста, а автоматическое действие — только по проверенному.
         unverified = False
         selected_formats = work_formats(self.parameters)
         if tg_prefs.get("llm_vacancy_filter", True) or selected_formats:
@@ -879,7 +864,7 @@ class TelegramWatcher(threading.Thread):
                 if apply_email:
                     # Email для отклика из проверенной вакансии — сразу в
                     # Базу, как адреса с сайтов компаний. Остальные
-                    # контакты поста — только после отправки из бота.
+                    # контакты поста — только после отправки из приложения.
                     remember_telegram_post_contact(
                         self.output_folder,
                         [{"kind": "email", "value": apply_email}],
@@ -893,8 +878,8 @@ class TelegramWatcher(threading.Thread):
             tg_prefs.get("auto_message")
             and not unverified
             and len(telegram_contacts) == 1
-            # На паузе вакансия приходит в бот с кнопками, как без
-            # автоотправки, — не копится очередью, которая уйдёт разом.
+            # На паузе вакансия пересылается как без автоотправки, —
+            # не копится очередью, которая уйдёт разом.
             and not is_paused(self.output_folder)
         ):
             from src.job_sources.apply_pacing import (
@@ -919,7 +904,7 @@ class TelegramWatcher(threading.Thread):
                 )
                 if tg_prefs.get("preview_before_send"):
                     # «Показывать текст перед отправкой»: тот же текст —
-                    # черновиком в «Общение» и в бот с «Отправить».
+                    # черновиком в «Общение» на подтверждение.
                     await asyncio.get_event_loop().run_in_executor(
                         None,
                         self._draft_for_preview,
@@ -973,21 +958,15 @@ class TelegramWatcher(threading.Thread):
             "contacts": [{"kind": c["kind"], "value": c["value"]} for c in contacts],
             "unverified": unverified,
         }
-        # Всегда — для «Общения» в приложении, даже без бота: там пост ждёт
-        # ответа с черновиком, бот — только копия.
+        # Всегда — для «Общения» в приложении: там пост ждёт ответа
+        # с черновиком.
         post_id = await asyncio.get_event_loop().run_in_executor(
             None, save_watch_post, self.output_folder, delivered
         )
-        if self.bot is not None and night_hold(tg_prefs):
-            # «Ночные вакансии — утром»: в бот придёт в начале рабочих
-            # часов — ночью не будим. В «Общении» пост виден сразу.
+        if night_hold(tg_prefs):
+            # «Ночные вакансии — утром»: перешлём в начале рабочих часов.
+            # В «Общении» пост виден сразу.
             queue_night_post(self.output_folder, post_id, matched)
-            return
-        if self.bot is not None:
-            # Через бота — чтобы под вакансией были кнопки быстрого ответа.
-            await asyncio.get_event_loop().run_in_executor(
-                None, self._deliver_via_bot, delivered, matched
-            )
             return
         try:
             forwarded = await self.client.forward_messages(self.forward_to, message)
@@ -1012,54 +991,17 @@ class TelegramWatcher(threading.Thread):
         except Exception as e:
             logger.warning(f"Telegram-шлюз: не удалось переслать {link}: {e}")
 
-    def _deliver_via_bot(self, post: dict, matched: list[str]) -> None:
-        assert self.bot is not None  # зовётся только при подключённом боте
-        token, chat_id = self.bot
-        post_id = save_watch_post(self.output_folder, post)
-        contacts_line = (
-            ", ".join(
-                f"@{c['value']}" if c["kind"] == "telegram" else c["value"]
-                for c in post["contacts"]
-            )
-            or "не найдены — откройте пост"
-        )
-        body = post["text"] if len(post["text"]) <= 3000 else post["text"][:3000] + "…"
-        russian = _looks_russian(post.get("text") or post.get("title", ""))
-        routed_resume = resolve_resume(self.parameters, "telegram", russian)
-        thread_id = get_or_create_topic(self.parameters, "Telegram-каналы")
-        payload = {
-            "chat_id": chat_id,
-            "text": f"🎯 {', '.join(matched)} · @{post['channel']}"
-            f"{_UNVERIFIED_MARK if post.get('unverified') else ''}\n"
-            f"Контакты: {contacts_line}\n{post['link']}\n\n{body}",
-            "disable_web_page_preview": True,
-            "reply_markup": vacancy_keyboard(
-                post_id,
-                post["contacts"],
-                [routed_resume] if routed_resume is not None else [],
-                contact_notes(self.output_folder, post["contacts"]),
-            ),
-        }
-        if thread_id is not None:
-            payload["message_thread_id"] = thread_id
-        try:
-            bot_request(token, "sendMessage", payload)
-        except Exception as e:
-            logger.warning(
-                f"Telegram-шлюз: бот не отправил вакансию {post['link']}: {e}"
-            )
-
     def _draft_for_preview(
         self, post: dict, contact: str, text: str, resume_path: str
     ) -> None:
-        """Черновик автоотправки на подтверждение: в «Общение» (очередь
-        черновиков) и, если бот подключён, в бот с кнопками отправки."""
+        """Черновик автоотправки на подтверждение — в «Общение» (очередь
+        черновиков приложения)."""
         from main import HR_DRAFTS_FILE
         from src.job_sources.hr_replies import DraftStore
         from src.job_sources.resume_routing import resume_relative_name
 
         post_id = save_watch_post(self.output_folder, post)
-        code = DraftStore(self.output_folder / HR_DRAFTS_FILE).add(
+        DraftStore(self.output_folder / HR_DRAFTS_FILE).add(
             contact,
             text,
             "first",
@@ -1070,55 +1012,41 @@ class TelegramWatcher(threading.Thread):
             ),
             post_id=post_id,
         )
-        if self.bot is None:
-            return
-        token, chat_id = self.bot
-        send_row = [{"text": "Отправить", "callback_data": f"d:{code}:-1"}]
-        if resume_path:
-            send_row.append(
-                {
-                    "text": f"Отправить + {Path(resume_path).stem}",
-                    "callback_data": f"d:{code}:0",
-                }
-            )
-        payload = {
-            "chat_id": chat_id,
-            "text": (
-                f"Черновик для @{contact} · @{post['channel']}\n"
-                f"{post['link']}\n\n{text}"
-            )[:4000],
-            "disable_web_page_preview": True,
-            "reply_markup": {
-                "inline_keyboard": [
-                    send_row,
-                    [
-                        {"text": "Пропустить", "callback_data": f"x:{code}"},
-                        {
-                            "text": "Не писать компании",
-                            "callback_data": f"nd:{code}",
-                        },
-                    ],
-                ]
-            },
-        }
-        thread_id = get_or_create_topic(self.parameters, "Telegram-каналы")
-        if thread_id is not None:
-            payload["message_thread_id"] = thread_id
-        try:
-            bot_request(token, "sendMessage", payload)
-        except Exception as e:
-            logger.warning(f"Telegram-шлюз: черновик не ушёл в бот: {e}")
 
     def _deliver_night_posts(self) -> None:
-        """Утром — вакансии, пришедшие ночью, одной пачкой в бот."""
+        """Утром — вакансии, пришедшие ночью, в «Избранное»/выбранный чат."""
         tg_prefs = self.parameters.get("telegram") or {}
-        if self.bot is None or night_hold(tg_prefs):
+        if night_hold(tg_prefs) or self.loop is None or self.client is None:
             return
         for item in take_night_posts(self.output_folder):
             post = get_watch_post(self.output_folder, item["post_id"])
             if post is None:
                 continue
-            self._deliver_via_bot(post, item.get("matched") or [])
+            contacts_line = (
+                ", ".join(
+                    f"@{c['value']}" if c["kind"] == "telegram" else c["value"]
+                    for c in post.get("contacts") or []
+                )
+                or "не найдены — откройте пост"
+            )
+            body = post.get("text") or ""
+            if len(body) > 3000:
+                body = body[:3000] + "…"
+            header = (
+                f"🎯 {', '.join(item.get('matched') or [])} · @{post.get('channel', '')}"
+                + (_UNVERIFIED_MARK if post.get("unverified") else "")
+            )
+            text = f"{header}\nКонтакты: {contacts_line}\n{post['link']}\n\n{body}"
+            try:
+                self.call(
+                    lambda c, text=text: c.send_message(
+                        self.forward_to, text, link_preview=False
+                    )
+                )
+            except Exception as e:
+                logger.warning(
+                    f"Telegram-шлюз: не удалось доставить ночную вакансию {post.get('link')}: {e}"
+                )
 
     def _auto_message_text(
         self, title: str, post_text: str, link: str
@@ -1177,11 +1105,6 @@ class TelegramWatcher(threading.Thread):
         conversations.record_inbound(
             username, text, event.message.id, event.message.date
         )
-        notify_from_secrets(
-            self.parameters,
-            f"✈️ Ответ HR @{username}: " f"{text}",
-            category="Ответы HR",
-        )
 
 
 def start_telegram_watcher(
@@ -1224,12 +1147,10 @@ def start_telegram_watcher(
 
 
 # --- Автоотправка (telegram.auto_message): очередь вместо time.sleep() --
-# Пауза перед холодным сообщением — минуты (см. apply_pacing.py), а клик
-# по кнопке "Отправить" и разбор команд бота идут в потоке
-# _poll_bot_forever — блокирующий sleep там надолго заморозил бы приём
-# следующих кнопок/команд. Вместо этого пишем "отправить не раньше X" и
-# разгребаем очередь на каждом тике того же цикла (уже крутится каждые
-# ~25 секунд длинным поллингом, ничего нового заводить не нужно).
+# Пауза перед холодным сообщением — минуты (см. apply_pacing.py), а шлюз
+# и тикер окна не должны блокироваться. Поэтому пишем "отправить не
+# раньше X" и разгребаем очередь в фоновом потоке парсера
+# (_periodic_forever) или при проверке ответов/тикере окна.
 PENDING_SENDS_FILE = ".pending_telegram_sends.json"
 BACKFILLED_CHANNELS_FILE = ".telegram_backfilled_channels.json"
 
@@ -1381,7 +1302,7 @@ def flush_pending_telegram_sends(
     """Отправляет то, чему пришло время, и мы в рабочих часах; остальное
     остаётся в очереди до следующего тика. send_fn(contact, text) уже
     должен быть синхронным и привязанным к живому подключению — сюда
-    приходят из потока _poll_bot_forever, а сессия Telethon живёт на
+    приходят из потока _periodic_forever, а сессия Telethon живёт на
     asyncio-луп шлюза (see TelegramWatcher.call — мост поток → луп).
     send_file_fn(contact, path) — резюме отдельным файлом сразу после
     текста, если оно было привязано при постановке в очередь (см.
@@ -1396,8 +1317,8 @@ def flush_pending_telegram_sends(
     if active_hours is not None and not (active_hours[0] <= now.hour < active_hours[1]):
         return  # вне рабочих часов — вся очередь ждёт следующего тика
     # Забираем подошедшие под замком и сразу убираем из файла, отправляем
-    # уже без него: две очереди (шлюз и проверка ответов, окно и бот в
-    # фоне) не отправят одно сообщение дважды.
+    # уже без него: две очереди (шлюз и проверка ответов/окно) не
+    # отправят одно сообщение дважды.
     with state_file_lock(path):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -1529,9 +1450,9 @@ def remember_telegram_post_contact(
 
 
 def contact_notes(output_folder: Path, contacts: list[dict]) -> dict[str, str]:
-    """Пометки для кнопок под вакансией: кому уже писали (и когда) или
-    кто ждёт в очереди рассылки — чтобы кнопка и рассылка не написали
-    одному HR дважды незаметно для вас. Ключ — value в нижнем регистре."""
+    """Пометки для постов в «Общении»: кому уже писали (и когда) или кто
+    ждёт в очереди рассылки — чтобы не написать одному HR дважды незаметно
+    для вас. Ключ — value в нижнем регистре."""
     from src.direct.campaign import CampaignStore
 
     conversations = TelegramConversations(output_folder / "telegram_conversations.json")
@@ -1576,8 +1497,7 @@ TELEGRAM_FOLDER = "telegram"  # data_folder/telegram — резюме и пис�
 
 
 def save_watch_post(output_folder: Path, post: dict) -> str:
-    """Запоминает пост, под которым стоят кнопки, — id короткий, чтобы
-    влезть в callback_data (≤64 байт)."""
+    """Запоминает пост парсера для «Общения» — id короткий и стабильный."""
     import json
     from datetime import datetime
 
@@ -1585,13 +1505,13 @@ def save_watch_post(output_folder: Path, post: dict) -> str:
     path = output_folder / WATCH_POSTS_FILE
     # Под замком: посты доставляются параллельно (run_in_executor, досмотр
     # истории каналов) — два write_text разом склеивали файл, следующее
-    # чтение падало в {} и все старые кнопки отвечали «пост устарел».
+    # чтение падало в {} и старые посты терялись.
     with state_file_lock(path):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             data = {}
-        # Поверх прежней записи: бот пересохраняет пост, уже записанный в
+        # Поверх прежней записи: шлюз пересохраняет пост, уже записанный в
         # _handle_post, — статус из чата приложения и found_at не теряются.
         previous = data.get(post_id, {})
         fresh_contacts = (
@@ -1710,98 +1630,6 @@ def block_post_contacts(output_folder: Path, contacts: list[dict], post: dict) -
     keys = sorted({k for c in contacts for k in book.keys_with(c["value"])})
     book.update(keys, do_not_contact=True)
     return bool(keys)
-
-
-def telegram_resumes(data_folder: Path) -> list[Path]:
-    """Резюме для Telegram — PDF из data_folder/telegram (отдельно от
-    основных resume.pdf/resume_linkedin.pdf), по кнопке на файл. Пусто —
-    основное resume.pdf."""
-    folder = data_folder / TELEGRAM_FOLDER
-    resumes = sorted(folder.glob("*.pdf")) if folder.exists() else []
-    if not resumes and (data_folder / "resume.pdf").exists():
-        resumes = [data_folder / "resume.pdf"]
-    return resumes
-
-
-def save_telegram_letter(data_folder: Path, post: dict, text: str) -> Path:
-    """Письмо, написанное под вакансию из Telegram, — файлом в
-    data_folder/telegram/letters (архив по вашему запросу, вне 7-дневной
-    очистки журнала откликов)."""
-    from datetime import datetime
-
-    folder = data_folder / TELEGRAM_FOLDER / "letters"
-    folder.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
-    name = re.sub(
-        r"[^\w\-]+",
-        "_",
-        f"{stamp}_{post.get('channel', '')}_{post.get('title', '')}",
-    )[:120]
-    path = folder / f"{name.strip('_')}.txt"
-    path.write_text(
-        f"{post.get('title', '')}\n{post.get('link', '')}\n\n{text}\n",
-        encoding="utf-8",
-    )
-    return path
-
-
-def vacancy_keyboard(
-    post_id: str,
-    contacts: list[dict],
-    resumes: list[Path],
-    notes: Optional[dict[str, str]] = None,
-) -> dict:
-    """Кнопки под вакансией: для Telegram-контакта — «Здравствуйте»,
-    «Здравствуйте + резюме» (по кнопке на файл резюме) и письмо LLM; для
-    email — черновик письма LLM; «Не писать компании» — в Базе статус
-    «не писать», в рассылки она не попадёт. notes — см. contact_notes."""
-    rows: list[list[dict]] = []
-    for index, contact in enumerate(contacts[:2]):
-        note = (notes or {}).get(contact["value"].lower())
-        suffix = f" · {note}" if note else ""
-        if contact["kind"] == "telegram":
-            who = f"@{contact['value']}"
-            row = [
-                {
-                    "text": f"👋 {who}{suffix}",
-                    "callback_data": f"q:{post_id}:{index}:-1",
-                }
-            ]
-            row += [
-                {
-                    "text": f"👋 + 📎 {resume.stem}",
-                    "callback_data": f"q:{post_id}:{index}:{r}",
-                }
-                for r, resume in enumerate(resumes[:3])
-            ]
-            rows.append(row)
-            rows.append(
-                [
-                    {
-                        "text": f"✍️ Сопроводительное для {who} (LLM)",
-                        "callback_data": f"l:{post_id}:{index}",
-                    }
-                ]
-            )
-        elif contact["kind"] == "email":
-            rows.append(
-                [
-                    {
-                        "text": f"✍️ Письмо на {contact['value']} (LLM)" f"{suffix}",
-                        "callback_data": f"l:{post_id}:{index}",
-                    }
-                ]
-            )
-    if rows:
-        rows.append(
-            [
-                {
-                    "text": "🚫 Не писать компании",
-                    "callback_data": f"n:{post_id}",
-                }
-            ]
-        )
-    return {"inline_keyboard": rows}
 
 
 # --- Посты в «Общении», ночные вакансии -------------------------------------

@@ -219,47 +219,6 @@ def test_blacklist_candidates_empty_with_no_history(client):
     assert response.json() == []
 
 
-def test_notifications_test_requires_config(client):
-    response = client.post("/api/notifications/test")
-    assert response.status_code == 400
-
-
-def test_notifications_test_sends_and_reports_success(client):
-    secrets_file = api.get_ctx().secrets_file
-    secrets_file.write_text(
-        secrets_file.read_text(encoding="utf-8")
-        + "\nnotifications:\n"
-        + "  telegram_bot_token: 'BOT'\n"
-        + "  telegram_chat_id: '123'\n",
-        encoding="utf-8",
-    )
-
-    with patch("src.webui.api.send_notification") as mock_send:
-        response = client.post("/api/notifications/test")
-
-    assert response.status_code == 200
-    assert response.json() == {"sent": True}
-    mock_send.assert_called_once()
-    assert mock_send.call_args.args[0] == "BOT"
-    assert mock_send.call_args.args[1] == "123"
-
-
-def test_notifications_test_reports_send_failure(client):
-    secrets_file = api.get_ctx().secrets_file
-    secrets_file.write_text(
-        secrets_file.read_text(encoding="utf-8")
-        + "\nnotifications:\n"
-        + "  telegram_bot_token: 'BOT'\n"
-        + "  telegram_chat_id: '123'\n",
-        encoding="utf-8",
-    )
-
-    with patch("src.webui.api.send_notification", side_effect=RuntimeError("boom")):
-        response = client.post("/api/notifications/test")
-
-    assert response.status_code == 502
-
-
 def test_logs_endpoint_reports_disabled_file_logging(client):
     # LOG_TO_FILE — True по умолчанию (иначе /api/logs в интерфейсе
     # всегда пуст, файл log/app.log никто не создаёт) — здесь явно
@@ -671,6 +630,106 @@ def test_post_limits_settings_rejects_zero_llm_cost_alert(client):
     assert response.status_code == 400
 
 
+def test_hh_schedule_letter_style_is_shared_with_other_platforms(client):
+    """Стиль письма выбирается один раз: письма hh не должны расходиться
+    с откликами на остальных площадках (limits.cover_letter_style)."""
+    response = client.post(
+        "/api/hh/schedule", json={"params": {"letter_style": "classic"}}
+    )
+    assert response.status_code == 200
+    assert client.get("/api/settings/limits").json()["cover_letter_style"] == "classic"
+
+
+def test_invalid_limits_do_not_save_shared_prompt(client):
+    assert client.post("/api/settings/limits", json={"cover_letter_prompt": "Исходный"}).status_code == 200
+    for invalid in (
+        {"cover_letter_style": "invalid"},
+        {"job_min_score": 11},
+        {"job_min_score": 9, "job_suitability_score": 1},
+        {"application_retention_days": -1},
+    ):
+        response = client.post("/api/settings/limits", json={"cover_letter_prompt": "Новый", **invalid})
+        assert response.status_code == 400
+        assert client.get("/api/settings/limits").json()["cover_letter_prompt"] == "Исходный"
+        assert client.get("/api/hh/schedule").json()["params"]["letter_prompt"] == "Исходный"
+
+
+def test_shared_cover_letter_prompt_round_trip(client):
+    prompt = "Пиши кратко\nУпомяни {Python}"
+    response = client.post("/api/settings/limits", json={"cover_letter_prompt": prompt})
+    assert response.status_code == 200
+    assert client.get("/api/settings/limits").json()["cover_letter_prompt"] == prompt
+    schedule = client.get("/api/hh/schedule").json()
+    assert schedule["params"]["letter_prompt"] == prompt
+    response = client.post("/api/hh/schedule", json={"params": {"letter_prompt": "Другой стиль"}})
+    assert response.status_code == 200
+    assert client.get("/api/settings/limits").json()["cover_letter_prompt"] == "Другой стиль"
+
+
+def test_hh_ai_chain_detects_providers_and_orders_them(client, monkeypatch):
+    from src.hh_engine import ai_config
+
+    monkeypatch.setattr(ai_config, "_check_key", lambda *a, **k: None)
+    response = client.post("/api/hh/ai", json={"api_key": "AQ.test-gemini"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["detected"] == "gemini"
+    assert body["configured"] is True
+    assert body["provider"] == "gemini"
+    assert body["chain"] == ["gemini"]
+    assert [p["key"] for p in body["providers"]] == [
+        "claude",
+        "openai",
+        "gemini",
+        "deepseek",
+        "groq",
+    ]
+    gemini = next(p for p in body["providers"] if p["key"] == "gemini")
+    assert gemini["has_key"] and gemini["enabled"] and gemini["primary"]
+
+    # ключ gsk_ — это Groq; вторая сеть встаёт в цепочку запасной
+    body = client.post("/api/hh/ai", json={"api_key": "gsk_test-groq"}).json()
+    assert body["detected"] == "groq"
+    assert body["chain"] == ["gemini", "groq"]
+    groq = next(p for p in body["providers"] if p["key"] == "groq")
+    assert groq["has_key"] and groq["enabled"] and not groq["primary"]
+
+    body = client.post("/api/hh/ai/primary", json={"provider": "groq"}).json()
+    assert body["chain"] == ["groq", "gemini"]
+    assert body["provider"] == "groq"
+
+    body = client.post(
+        "/api/hh/ai/chain", json={"provider": "gemini", "enabled": False}
+    ).json()
+    assert body["chain"] == ["groq"]
+    # последнюю сеть выключить нельзя, а включить сеть без ключа — тоже
+    assert (
+        client.post(
+            "/api/hh/ai/chain", json={"provider": "groq", "enabled": False}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/hh/ai/chain", json={"provider": "claude", "enabled": True}
+        ).status_code
+        == 400
+    )
+
+
+def test_hh_schedule_shows_config_style_when_schedule_has_no_choice(client):
+    """В schedule.json прошлых версий ключа нет — интерфейс обязан
+    показать действующий стиль, а не модель по умолчанию."""
+    client.post("/api/settings/limits", json={"cover_letter_style": "memorable"})
+    folder = api._data_folder / "hh"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "schedule.json").write_text(
+        '{"apply": true, "params": {"per_day": 30}}', encoding="utf-8"
+    )
+    body = client.get("/api/hh/schedule").json()
+    assert body["params"]["letter_style"] == "memorable"
+
+
 def test_export_applied_log_returns_404_when_no_history(client):
     response = client.get("/api/export/applied-log")
     assert response.status_code == 404
@@ -780,49 +839,6 @@ def test_post_llm_key_rejects_unknown_provider(client):
     assert response.status_code == 400
 
 
-def test_post_llm_provider_base_url_updates_secrets(client):
-    response = client.post(
-        "/api/settings/llm-provider-base-url",
-        json={
-            "provider": "cloudflare",
-            "base_url": (
-                "https://api.cloudflare.com/client/v4/accounts/" "acct123/ai/v1"
-            ),
-        },
-    )
-    assert response.status_code == 200
-    body = response.json()
-    assert body["provider"] == "cloudflare"
-    assert body["base_url"] == (
-        "https://api.cloudflare.com/client/v4/accounts/acct123/ai/v1"
-    )
-
-    secrets_text = api.get_ctx().secrets_file.read_text(encoding="utf-8")
-    assert "acct123" in secrets_text
-    assert "llm_provider_base_urls" in secrets_text
-
-    follow_up = client.get("/api/settings/llm")
-    assert follow_up.json()["provider_base_urls"]["cloudflare"] == (
-        "https://api.cloudflare.com/client/v4/accounts/acct123/ai/v1"
-    )
-
-
-def test_post_llm_provider_base_url_rejects_empty(client):
-    response = client.post(
-        "/api/settings/llm-provider-base-url",
-        json={"provider": "cloudflare", "base_url": "   "},
-    )
-    assert response.status_code == 400
-
-
-def test_post_llm_provider_base_url_rejects_unknown_provider(client):
-    response = client.post(
-        "/api/settings/llm-provider-base-url",
-        json={"provider": "not-a-real-provider", "base_url": "https://x"},
-    )
-    assert response.status_code == 400
-
-
 def _with_telegram_creds(ctx) -> None:
     ctx.secrets_file.write_text(
         ctx.secrets_file.read_text(encoding="utf-8")
@@ -899,28 +915,6 @@ def test_telegram_send_resume_404s_with_clear_message_when_no_resume(
     assert _FakeTelegramClient.sent == []
 
 
-def test_direct_settings_toggles_talanto_schedule(client):
-    """Talanto включается галочкой в «Сайтах компаний»: пишет
-    talanto.schedule_enabled, остальные источники не трогает."""
-    assert client.get("/api/direct/summary").json()["talanto"] is False
-    response = client.post("/api/direct/settings", json={"talanto": True})
-    assert response.status_code == 200
-    assert response.json()["talanto"] is True
-    assert client.get("/api/direct/summary").json()["talanto"] is True
-    off = client.post("/api/direct/settings", json={"talanto": False})
-    assert off.json()["talanto"] is False
-
-
-def test_direct_settings_toggles_hirify_schedule(client):
-    assert client.get("/api/direct/summary").json()["hirify"] is False
-    on = client.post("/api/direct/settings", json={"hirify": True})
-    assert on.json()["hirify"] is True
-    assert (
-        client.post("/api/direct/settings", json={"hirify": False}).json()["hirify"]
-        is False
-    )
-
-
 def test_inbox_lists_manual_stage_without_platform_state(client):
     """Этап «интервью», поставленный руками для отклика без статуса
     переговоров с площадки (LinkedIn), раньше ронял /api/inbox."""
@@ -954,3 +948,40 @@ def test_inbox_lists_manual_stage_without_platform_state(client):
     item = response.json()[0]
     assert item["stage"] == "interview"
     assert item["text"] == ""
+
+
+def test_hh_today_reads_schedule_limit_and_todays_sent(client):
+    """Карточка «Сегодня»: остаток = лимит из расписания минус отклики
+    на hh со статусом applied за сегодня (остальные площадки и статусы
+    не считаются)."""
+    import json
+    from datetime import datetime, timedelta
+
+    ctx = api.get_ctx()
+    hh_dir = api._data_folder / "hh"
+    hh_dir.mkdir(parents=True)
+    (hh_dir / "schedule.json").write_text(
+        json.dumps({"per_day": 30}), encoding="utf-8"
+    )
+    now = datetime.now().astimezone()
+    ctx.applied_log.path.write_text(
+        json.dumps(
+            {
+                "applications": [
+                    {"source": "headhunter", "status": "applied", "applied_at": now.isoformat()},
+                    {"source": "headhunter", "status": "applied", "applied_at": now.isoformat()},
+                    {
+                        "source": "headhunter",
+                        "status": "applied",
+                        "applied_at": (now - timedelta(days=1)).isoformat(),
+                    },
+                    {"source": "linkedin", "status": "applied", "applied_at": now.isoformat()},
+                    {"source": "headhunter", "status": "skipped_low_fit", "applied_at": now.isoformat()},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    response = client.get("/api/hh/today")
+    assert response.status_code == 200
+    assert response.json() == {"limit": 30, "sent": 2, "left": 28}

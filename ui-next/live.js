@@ -1,9 +1,12 @@
 'use strict';
-/* Настоящий агент: включается, когда страницу отдаёт наш сервер (/next).
-   Без подтверждения в окне отправки поиск всегда пробный.
+/* Настоящий агент: включается, когда страницу отдаёт наш сервер (/next):
+   клик по сцене запускает настоящие отклики (не пробный поиск).
    Без сервера прототип живёт на заглушках из data.js. */
 const AG = { run: 0, on: false, image: '', events: [] };
-const AG_KEEP = ['experience', 'period', 'tempo', 'letter_always', 'letter_mode', 'letter_tone', 'letter_contacts', 'letter_prompt', 'letter_own', 'letter_notes', 'letter_links', 'industry', 'metro', 'email_employer', 'min_salary', 'show_no_salary', 'fmt', 'emp', 'stop', 'city', 'city_any', 'reloc', 'excl', 'accr', 'mode', 'rules', 'rule_text', 'title_only', 'skip_tests', 'labels', 'order_by', 'clr_block', 'clr_chat', 'clr_old'];
+let hhCarefulStored = true;
+const AG_KEEP = ['experience', 'period', 'tempo', 'letter_always', 'letter_mode', 'letter_style', 'letter_tone', 'letter_contacts', 'letter_prompt', 'letter_own', 'letter_notes', 'letter_links', 'industry', 'metro', 'email_employer', 'min_salary', 'show_no_salary', 'fmt', 'emp', 'stop', 'city', 'city_any', 'reloc', 'excl', 'accr', 'mode', 'rules', 'rule_text', 'min_fit', 'title_only', 'skip_tests', 'labels', 'order_by', 'clr_block', 'clr_chat', 'clr_old', 'schedule', 'work_schedule_by_days', 'employment_values', 'search_fields', 'currency', 'professional_role_ids', 'employer_ids', 'excluded_employer_ids', 'date_from', 'date_to', 'no_magic', 'premium', 'top_lat', 'bottom_lat', 'left_lng', 'right_lng', 'sort_point_lat', 'sort_point_lng'];
+// Настройки письма, которые правятся в листе «Сопроводительные письма».
+const LETTER_KEYS = ['letter_always', 'letter_mode', 'letter_style', 'letter_tone', 'letter_contacts', 'letter_prompt', 'letter_own', 'letter_notes', 'letter_links'];
 
 function agentStore() {
   localStorage.setItem('cj-hh', JSON.stringify({
@@ -16,9 +19,15 @@ const agentParams = () => ({
   resume_id: ST.ob_resume || '', queries: D.queries.map(q => q.q), salary: +ST.min_salary || null,
   only_with_salary: !ST.show_no_salary, fmt: ST.fmt, emp: ST.emp, stop: ST.stop,
   city: ST.city, city_any: ST.city_any, reloc: ST.reloc, excl: ST.excl, accr: ST.accr,
-  mode: ST.mode, rules: ST.rules, rule_text: ST.rule_text,
+  mode: ST.mode, rules: ST.rules, rule_text: ST.rule_text, min_fit: +ST.min_fit || 0,
   careful: ST.tempo === 'careful', experience: ST.experience || '', period: +ST.period || 0,
-  letter_always: ST.letter_always !== false, letter_mode: ST.letter_mode || 'ai', letter_tone: ST.letter_tone || 'natural',
+  schedule: ST.schedule || '', work_schedule_by_days: ST.work_schedule_by_days || [], employment_values: ST.employment_values || [], search_fields: ST.search_fields || [],
+  currency: ST.currency || '', professional_role_ids: ST.professional_role_ids || [], employer_ids: ST.employer_ids || [],
+  excluded_employer_ids: ST.excluded_employer_ids || [], date_from: ST.date_from || '', date_to: ST.date_to || '',
+  no_magic: !!ST.no_magic, premium: ST.premium ?? null,
+  top_lat: ST.top_lat ?? null, bottom_lat: ST.bottom_lat ?? null, left_lng: ST.left_lng ?? null, right_lng: ST.right_lng ?? null,
+  sort_point_lat: ST.sort_point_lat ?? null, sort_point_lng: ST.sort_point_lng ?? null,
+  letter_always: ST.letter_always !== false, letter_mode: ST.letter_mode || 'ai', letter_style: ST.letter_style || 'neutral', letter_tone: ST.letter_tone || 'natural',
   letter_contacts: ST.letter_contacts || '', letter_prompt: ST.letter_prompt || '', letter_own: ST.letter_own || '', letter_notes: ST.letter_notes || '', letter_links: ST.letter_links || '',
   industry: ST.industry || '', metro: ST.metro || '', email_employer: !!ST.email_employer,
   title_only: !!ST.title_only, skip_tests: !!ST.skip_tests, labels: ST.labels || [], order_by: ST.order_by || '',
@@ -32,14 +41,40 @@ function agentCount() {
     if (!OB.resumes.length || !D.queries.length || AG.on) return;
     D.queries.forEach(q => { q.n = null; }); renderQ();
     const n = await hhApi('counts', agentParams()).catch(e => { toast(e.message); return {}; });
-    D.queries.forEach(q => { q.n = n[q.q]; }); renderQ();
+    D.queries.forEach(q => { q.n = n[q.q]; }); renderQ(); renderQChips();
   }, 900);
 }
+
+/* Сколько откликов уже ушло сегодня и что осталось до дневного лимита.
+   Лимит — из расписания («Откликов в день»), счёт — из журнала откликов. */
+const TODAY = { limit: 30, base: 0 };
+function renderToday(extra = 0) {
+  const used = TODAY.base + extra;
+  const left = $('#left'); if (left) left.textContent = Math.max(0, TODAY.limit - used);
+  $('#meter')?.style.setProperty('--v', TODAY.limit ? Math.min(1, used / TODAY.limit) : 0);
+  const note = $('#leftNote');
+  if (note) note.textContent = `Дневной лимит — ${plural(TODAY.limit, 'отклик', 'отклика', 'откликов')} в сутки, обнуляется в 00:00 по Москве.`;
+  // До и после поиска сцена показывает день целиком; во время запуска — счёт этого запуска.
+  if (!AG.on) {
+    const b = $('#sent'); if (b) b.textContent = TODAY.base;
+    const unit = b?.nextElementSibling;
+    if (unit) unit.textContent = `из ${TODAY.limit} сегодня`;
+  }
+}
+async function loadToday() {
+  const t = await hhApi('today').catch(() => null);
+  if (t) { TODAY.limit = t.limit; TODAY.base = t.sent; }
+  renderToday();
+}
+
+/* Оценка ИИ: процент того, насколько вакансия подходит резюме. */
+const FIT_CLS = n => n >= 80 ? 'hi' : n >= 50 ? 'mid' : 'low';
+const fitBadge = ev => ev.fit == null ? '' : `<b class="fit ${FIT_CLS(ev.fit)}" title="Насколько вакансия подходит резюме">${ev.fit}%</b>`;
 
 /* Что отобрано и что пропущено в последнем поиске. */
 function agentPassed() {
   const ok = AG.events.filter(e => !e.reason);
-  return ok.length ? `<div class="card skg"><div class="skh"><b class="grow">Прошли отбор</b><span class="mono t2">${ok.length}</span></div>${ok.map(e => `<div class="ski"><span class="t">${esc(e.t)}<small>${esc(e.c)}${e.sent ? ' · отклик отправлен' : ''}</small>${e.letter ? `<details><summary class="t2 sm">Письмо</summary><p class="t2 sm">${esc(e.letter)}</p></details>` : ''}</span></div>`).join('')}</div>` : '';
+  return ok.length ? `<div class="card skg"><div class="skh"><b class="grow">Прошли отбор</b><span class="mono t2">${ok.length}</span></div>${ok.map(e => `<div class="ski"><span class="t">${esc(e.t)}<small>${esc(e.c)}${e.sent ? ' · отклик отправлен' : ''}</small>${e.letter ? `<details><summary class="t2 sm">Письмо</summary><p class="t2 sm">${esc(e.letter)}</p></details>` : ''}</span>${fitBadge(e)}</div>`).join('')}</div>` : '';
 }
 function agentSkips() {
   const b = $('#skB'); if (!b) return;
@@ -47,7 +82,7 @@ function agentSkips() {
   AG.events.filter(e => e.reason).forEach(e => (groups[e.reason] ||= []).push(e));
   const cut = Object.values(groups).reduce((n, g) => n + g.length, 0);
   b.innerHTML = found ? `<div class="card pad sksum in"><div class="hero-row"><b class="hero">${cut}</b><span class="t2 sm">отсеяно из ${found}<br>разобранных вакансий</span></div></div>` +
-    agentPassed() + Object.entries(groups).map(([why, items]) => `<div class="card skg"><div class="skh"><b class="grow">${esc(why)}</b><span class="tag ${why === 'ИИ-фильтр' ? 'r' : ''}">${why === 'ИИ-фильтр' ? 'ИИ' : 'правило'}</span><span class="mono t2">${items.length}</span></div>${items.map(e => `<div class="ski"><span class="t">${esc(e.t)}<small>${esc(e.c)}${e.why ? ' · ' + esc(e.why) : ''}</small></span></div>`).join('')}</div>`).join('')
+    agentPassed() + Object.entries(groups).map(([why, items]) => `<div class="card skg"><div class="skh"><b class="grow">${esc(why)}</b><span class="tag ${why === 'ИИ-фильтр' ? 'r' : ''}">${why === 'ИИ-фильтр' ? 'ИИ' : 'правило'}</span><span class="mono t2">${items.length}</span></div>${items.map(e => `<div class="ski"><span class="t">${esc(e.t)}<small>${esc(e.c)}${e.why ? ' · ' + esc(e.why) : ''}</small></span>${fitBadge(e)}</div>`).join('')}</div>`).join('')
     : hint('Запустите поиск: здесь появится всё, что агент пропустил.');
 }
 
@@ -58,16 +93,22 @@ function agentStop(message) {
   if (message) toast(message);
 }
 
-async function agentStart(send = false, limit = 10) {
+async function agentStart() {
   if (!OB.resumes.length) return onboarding(0);
+  const limit = Math.max(0, TODAY.limit - TODAY.base);
+  if (!limit) {
+    Scene.set('limit');
+    return toast('Дневной лимит откликов исчерпан — продолжу завтра');
+  }
   const run = ++AG.run; AG.on = true; AG.image = '';
   AG.events = [];
   Scene.clear(); Scene.counts(0, 0); Scene.set('run');
   $('#feed').replaceChildren();
-  $('#sent').nextElementSibling.textContent = send ? 'откликов отправлено' : 'прошло отбор · пробный режим';
-  toast(send ? `Отправляю отклики, не больше ${limit}` : 'Пробный режим: ищу и отбираю, отклики не отправляются');
+  const unit = $('#sent')?.nextElementSibling;
+  if (unit) unit.textContent = 'откликов отправлено';
+  toast(`Отправляю отклики с письмами, не больше ${limit}`);
   try {
-    let st = await hhApi('search', { ...agentParams(), send, limit }), seen = 0;
+    let st = await hhApi('search', { ...agentParams(), send: true, limit }), seen = 0;
     for (;;) {
       if (run !== AG.run) return;
       st.events.filter(e => e.notice).forEach(e => toast(e.notice));
@@ -89,8 +130,9 @@ async function agentStart(send = false, limit = 10) {
     if (run !== AG.run) return;
     AG.on = false; Scene.set('pause');
     stats();
+    loadToday();
     if (AG.events.length >= 20 && Scene.cut / AG.events.length >= .8) toast(`Отсеяно ${Scene.cut} из ${AG.events.length}: поправьте поисковые запросы — нажмите`, () => show('set'));
-    else toast(AG.events.length ? `Поиск закончен: ${send ? 'отправлено' : 'прошли отбор'} ${AG.events.filter(e => send ? e.sent : !e.reason).length}, отсеяно ${Scene.cut}` : 'По этим условиям вакансий не нашлось');
+    else toast(AG.events.length ? `Поиск закончен: отправлено ${AG.events.filter(e => e.sent).length}, отсеяно ${Scene.cut}` : 'По этим условиям вакансий не нашлось');
   } catch (e) {
     if (run === AG.run) agentStop(e.message);
   }
@@ -156,7 +198,7 @@ ACT.report = async () => {
 const SET_ICONS = [['Каналы', 'send', ''], ['Отсев', 'filter', ''], ['Газета', 'paper', ''], ['Письма и контакты', 'mail', ''], ['Войти', 'signIn', ''], ['Напрямую', 'mail', 'blue'], ['Подключить', 'link', 'red'], ['Нейросеть', 'spark', 'red'], ['Режим отбора', 'sliders', 'red'],
   ['ИИ-фильтр', 'filter', 'red'], ['Все функции', 'gear', 'blue'], ['Telegram', 'send', 'blue'], ['Минимальная', 'card', 'amber'], ['Зарплата', 'help', 'amber'], ['Город', 'globe', 'blue'],
   ['Переезд', 'bag', 'violet'], ['Формат', 'home', 'green'], ['Занятость', 'clock', 'violet'], ['Стоп-слова', 'x', 'red'], ['Только аккредитованные', 'check', 'green'],
-  ['Уведомления', 'bell', 'red'], ['Отклики по расписанию', 'clock', 'red'], ['Поднимать', 'refresh', 'blue'], ['Отвечать ботам', 'chat', 'blue'], ['Убрать отказы', 'x', ''], ['Офферы', 'bag', 'blue'],
+  ['Отклики по расписанию', 'clock', 'red'], ['Поднимать', 'refresh', 'blue'], ['Отвечать ботам', 'chat', 'blue'], ['Убрать отказы', 'x', ''], ['Офферы', 'bag', 'blue'],
   ['hh.ru', 'link', 'red'], ['+ удалёнка', 'globe', ''], ['Умный отклик', 'clock', ''], ['Сопроводительные', 'mail', 'red'], ['Тема', 'moon', 'violet'], ['Копии', 'file', 'green'], ['Письмо на почту', 'mail', 'amber'], ['Анкета', 'doc', 'green'], ['Пробное', 'paper', 'blue'], ['Обучение', 'play', 'blue'], ['Как это', 'help', ''], ['Откликов в день', 'task', 'red'], ['Темп', 'play', ''], ['Команды', 'gear', ''],
   ['Анкета', 'doc', 'red'], ['Пробное письмо', 'paper', 'blue'],
   ['Компании', 'lock', ''], ['Обучение', 'play', ''], ['Как это', 'help', '']];
@@ -188,37 +230,59 @@ function settingsNav() {
     $('.settings-title', wrap).insertAdjacentHTML('afterend', '<nav class="set-nav" aria-label="Разделы настроек"></nav>');
     nav = $('.set-nav', wrap);
   }
-  nav.hidden = parts.length < 2;
+  nav.hidden = !parts.length;
   screen.onscroll = null;
   if (nav.hidden) return;
   const rows = [...wrap.children].filter(child => child !== nav && !child.hidden).length - 1;
   wrap.style.setProperty('--settings-rows', String(rows));
-  nav.innerHTML = parts.map((part, i) => {
-    part.id = `settings-section-${part.dataset.plat}-${i + 1}`;
-    return `<button type="button" aria-controls="${part.id}">${esc($('.cap', part).textContent.trim())}</button>`;
-  }).join('');
-  const buttons = $$('button', nav);
-  const mark = active => buttons.forEach((button, i) => {
-    if (i === active) button.setAttribute('aria-current', 'location');
-    else button.removeAttribute('aria-current');
+  nav.replaceChildren();
+  const entries = [];
+  const add = (target, title, nested, first = false) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = nested ? 'settings-nav-child' : 'settings-nav-parent';
+    button.textContent = title;
+    if (!target.id) {
+      let id = entries.length;
+      while (document.getElementById('settings-nav-target-' + id)) id++;
+      target.id = 'settings-nav-target-' + id;
+    }
+    button.setAttribute('aria-controls', target.id);
+    button.onclick = () => {
+      if (target.tagName === 'DETAILS') target.open = true;
+      if (first) screen.scrollTo({ top: 0, behavior: REDUCE ? 'auto' : 'smooth' });
+      else target.scrollIntoView({ behavior: REDUCE ? 'auto' : 'smooth', block: 'start' });
+    };
+    nav.append(button);
+    entries.push({ target, button });
+  };
+  parts.forEach((part, i) => {
+    const sections = $$('.settings-section', part);
+    if (sections.length) {
+      sections.forEach(section => add(section, $('.cap', section).textContent.trim(), false));
+      return;
+    }
+    add(part, $('.cap', part).textContent.trim(), false, i === 0);
+    const groups = new Map();
+    $$('.settings-group, .settings-legacy-group', part).forEach(group => {
+      if (!groups.has(group.dataset.category)) groups.set(group.dataset.category, group);
+    });
+    for (const [key, [title]] of Object.entries(SETTINGS_CATEGORIES)) {
+      if (groups.has(key)) add(groups.get(key), title, true);
+    }
   });
   const sync = () => {
-    if (screen.hidden) { mark(0); return; }
     const top = screen.getBoundingClientRect().top + 64;
-    let active = 0;
-    for (let i = 1; i < parts.length; i++) {
-      if (parts[i].getBoundingClientRect().top > top) break;
-      active = i;
-    }
-    mark(active);
+    let active = 0, nearest = -Infinity;
+    entries.forEach(({ target }, i) => {
+      const position = target.getBoundingClientRect().top;
+      if (position <= top && position > nearest) { nearest = position; active = i; }
+    });
+    entries.forEach(({ button }, i) => {
+      if (i === active) button.setAttribute('aria-current', 'location');
+      else button.removeAttribute('aria-current');
+    });
   };
-  buttons.forEach((button, i) => {
-    button.onclick = () => {
-      mark(i);
-      if (i === 0) screen.scrollTo({ top: 0, behavior: REDUCE ? 'auto' : 'smooth' });
-      else parts[i].scrollIntoView({ behavior: REDUCE ? 'auto' : 'smooth', block: 'start' });
-    };
-  });
   screen.onscroll = sync;
   sync();
 }
@@ -476,41 +540,144 @@ ACT['tg-posts'] = tgDeck;
 ACT['tg-channels'] = tgChannels;
 
 /* ---------- нейросеть, письма и прожарка резюме ---------- */
-const AIS = { claude: ['Claude', '✳', '#d97757', 'ключ Anthropic', 'платная'], openai: ['ChatGPT', '☾', '#10a37f', 'ключ OpenAI', 'платная'],
-  gemini: ['Gemini', '✦', '#4285f4', 'бесплатный ключ Google AI Studio', 'бесплатно'], groq: ['Groq', 'g', '#f55036', 'очень быстрый, бесплатный тариф', 'бесплатно'] };
+const AI_ORDER = ['claude', 'openai', 'gemini', 'deepseek', 'groq'];
+// Подписи и модели на случай, если /api/hh/ai ещё не ответил: приходят
+// с бэкенда (ai_config.PROVIDERS), здесь — те же значения для отрисовки.
+const AI_SPECS = {
+  claude: ['Anthropic (Claude)', 'claude-haiku-5-5', 'ключ Anthropic'],
+  openai: ['ChatGPT', 'gpt-6-luna', 'ключ OpenAI'],
+  gemini: ['Gemini', 'gemini-3.1-flash-lite', 'ключ Google AI Studio'],
+  deepseek: ['DeepSeek', 'deepseek-chat', 'ключ DeepSeek'],
+  groq: ['Groq', 'openai/gpt-oss-120b', 'быстрый, бесплатный тариф'],
+};
+const aiProviders = () => (AG.ai.providers?.length ? AG.ai.providers
+  : AI_ORDER.map(k => ({ key: k, label: AI_SPECS[k][0], model: AI_SPECS[k][1], note: AI_SPECS[k][2], has_key: false, enabled: false, primary: false })));
+const aiLabel = key => (aiProviders().find(p => p.key === key)?.label || key || 'настроена');
+// Сеть по виду ключа — тот же порядок, что у бэкенда (ai_config._key_candidates);
+// sk- бывает и у OpenAI, и у DeepSeek — там сеть определит проверка запросом.
+function aiGuess(key) {
+  if (!key) return '';
+  if (key.startsWith('sk-ant-')) return 'claude';
+  if (key.startsWith('gsk_')) return 'groq';
+  if (/^(AIza|AQ\.)/.test(key)) return 'gemini';
+  if (/^sk-(proj|svcacct)-/.test(key)) return 'openai';
+  if (key.startsWith('sk-')) return 'sk';
+  return '';
+}
 const pick = (name, value, current, title, sub, mark = '') => `<label class="opt">${mark}<span class="t">${title}${sub ? `<small>${sub}</small>` : ''}</span><input type="radio" name="${name}" value="${value}" ${value === current ? 'checked' : ''}></label>`;
+function aiPanelMarkup() {
+  const chain = AG.ai.chain || [];
+  const rows = aiProviders().map(p => {
+    const idx = chain.indexOf(p.key);
+    const base = idx === 0 ? 'основная' : idx > 0 ? 'запасная' : 'выключена';
+    const status = !p.has_key ? 'ключ не добавлен'
+      : p.last_error ? base + ' · ' + p.last_error
+        : idx === 0 ? 'основная — пробуем первой'
+          : idx > 0 ? 'запасная · нажмите, чтобы сделать основной' : 'выключена';
+    return '<div class="opt ai-prov' + (idx >= 0 ? ' on' : '') + (p.has_key ? '' : ' off') + '" data-ai-key="' + esc(p.key) + '">' +
+      aiBrandMark(p.key) + '<span class="t">' + esc(p.label) + '<small>' + esc(p.model) + ' · ' + esc(status) + '</small></span>' +
+      (idx > 0 ? '<button type="button" class="ai-make-primary" aria-label="Сделать основной: ' + esc(p.label) + '">Основная</button>' : '') +
+      '<button type="button" class="tg" role="switch" aria-checked="' + (idx >= 0) + '" data-ai-chain="' + esc(p.key) + '" aria-label="' + esc(p.label) + ' в цепочке"' +
+      (p.has_key ? '' : ' disabled') + '><i></i></button></div>';
+  }).join('');
+  return '<div class="stack ai-panel"><form class="stack" data-form="ai">' +
+    '<input class="field" name="key" type="password" placeholder="Вставьте ключ любой сети" autocomplete="off" aria-label="Ключ нейросети">' +
+    '<p class="hint" id="aiDetect">Сеть и модель определим по ключу.</p>' +
+    '<button class="btn red w" type="submit">Проверить и добавить</button></form>' +
+    '<p class="t2 sm">Цепочка сетей</p><div class="stack" id="aiChain">' + rows + '</div>' +
+    hint('Основная сеть пробуется первой. Нажмите на запасную сеть, чтобы сделать её основной.') + '</div>';
+}
+
+function bindAiPanel(box, inline = false) {
+  const form = $('[data-form="ai"]', box), detect = $('#aiDetect', box);
+  form.elements.key.oninput = () => {
+    const key = form.elements.key.value.trim(), guess = aiGuess(key);
+    const provider = aiProviders().find(p => p.key === guess);
+    detect.textContent = !key ? 'Сеть и модель определим по ключу.'
+      : provider ? 'Похоже на ' + provider.label + ' · ' + provider.model + '.'
+        : guess === 'sk' ? 'Проверим ключ OpenAI и DeepSeek.' : 'Проверим ключ доступных сетей.';
+  };
+  const apply = async (path, body, message) => {
+    try {
+      AG.ai = await hhApi(path, body);
+      if (inline) renderInlineAiPanel(box);
+      else { close(); renderSet(); aiSheet(); }
+      toast(typeof message === 'function' ? message(AG.ai) : message);
+    } catch (error) { toast(error.message); }
+  };
+  if (inline) form.onsubmit = async event => {
+    event.preventDefault(); event.stopPropagation();
+    const key = form.elements.key.value.trim();
+    if (!key) return shake(form.elements.key);
+    const button = $('button', form); button.disabled = true; button.textContent = 'Проверяю ключ…';
+    try {
+      AG.ai = await hhApi('ai', { api_key: key });
+      renderInlineAiPanel(box);
+      toast('Ключ принят · ' + aiLabel(AG.ai.detected));
+    } catch (error) {
+      button.disabled = false; button.textContent = 'Проверить и добавить'; toast(error.message);
+    }
+  };
+  $('#aiChain', box).onclick = event => {
+    const sw = event.target.closest('[data-ai-chain]');
+    if (sw) {
+      if (sw.disabled) return;
+      const key = sw.dataset.aiChain, enabled = sw.getAttribute('aria-checked') !== 'true';
+      return apply('ai/chain', { provider: key, enabled }, () => aiLabel(key) + (enabled ? ' в цепочке' : ' выключена'));
+    }
+    const row = event.target.closest('.ai-prov'); if (!row) return;
+    const provider = aiProviders().find(p => p.key === row.dataset.aiKey); if (!provider) return;
+    if (!provider.has_key) return toast('Сначала вставьте ключ этой сети');
+    if (!provider.enabled) return apply('ai/chain', { provider: provider.key, enabled: true }, provider.label + ' в цепочке');
+    if (provider.primary) return toast(provider.label + ' уже основная');
+    return apply('ai/primary', { provider: provider.key }, provider.label + ' теперь основная');
+  };
+}
+
+function renderInlineAiPanel(host) {
+  host.innerHTML = aiPanelMarkup();
+  bindAiPanel(host, true);
+}
+
 function aiSheet() {
-  const current = AG.ai.provider || 'gemini';
-  sheet('Нейросеть', `<form class="stack" data-form="ai">
-    ${Object.entries(AIS).map(([k, [name, , , sub, price]]) => pick('provider', k, current, `${name} <em class="price ${price === 'платная' ? 'paid' : ''}">${price}</em>`, sub, aiBrandMark(k))).join('')}
-    <input class="field" name="key" type="password" placeholder="${AG.ai.configured ? 'Ключ сохранён. Новый, если меняете нейросеть' : 'Ключ выбранной нейросети'}" autocomplete="off" aria-label="Ключ">
-    <details class="adv"><summary>Для продвинутых</summary><div class="stack">
-    <input class="field" name="model" value="${esc(AG.ai.model || '')}" placeholder="Модель (пусто — по умолчанию)" autocomplete="off" aria-label="Модель">
-    <input class="field" name="proxy" value="${esc(AG.ai.proxy || '')}" placeholder="Прокси, если нейросеть не открывается: socks5h://…" autocomplete="off" aria-label="Прокси"></div></details>
-    ${hint('Ключ хранится только на этом компьютере.')}<button class="btn red w">Проверить и сохранить</button></form>`);
-  const form = $('[data-form="ai"]');
-  form.onchange = e => { if (e.target.name === 'provider') form.elements.model.value = e.target.value === current ? AG.ai.model || '' : ''; };
+  const box = sheet('Нейросеть', aiPanelMarkup());
+  bindAiPanel(box);
 }
 ACT.letters = () => {
   const mode = ST.letter_mode || 'ai', tone = ST.letter_tone || 'natural';
+  const styles = AG.ai.letter_styles || {};
+  const style = ST.letter_style || AG.ai.letter_style_default || 'neutral';
+  // Правила стилей держит бэкенд (/api/hh/ai): интерфейс только рисует
+  // подписи и показывает свёрнутые заводские правила как есть.
+  const styleTitle = k => styles[k]?.label || LSTYLE[k];
+  const factoryRules = k => [AG.ai.letter_prompt || '', styles[k]?.rules || ''].filter(Boolean).join('\n\n');
+  const stylePicks = (Object.keys(styles).length ? Object.keys(styles) : Object.keys(LSTYLE))
+    .map(k => pick('style', k, style, styleTitle(k), styles[k]?.hint || '')).join('');
   sheet('Сопроводительные письма', `<form class="stack" data-form="letters">
     <label class="opt"><span class="t">Письмо к каждому отклику<small>иначе только там, где вакансия требует</small></span><input type="checkbox" name="always" ${ST.letter_always !== false ? 'checked' : ''}></label>
     <p class="t2 sm">Кто пишет</p>${pick('mode', 'ai', mode, 'ИИ под вакансию', 'своё письмо на каждый отклик')}${pick('mode', 'own', mode, 'Свой текст', 'одно письмо для всех')}
-    <div class="stack" data-for="ai"><p class="t2 sm">Инструкции для ИИ</p><textarea class="field" name="notes" rows="3" maxlength="2000" placeholder="Например: упоминай опыт с Kubernetes, не пиши про зарплату" aria-label="Инструкции для ИИ">${esc(ST.letter_notes || '')}</textarea><p class="t2 sm">Тон</p>${pick('tone', 'business', tone, 'Деловой')}${pick('tone', 'natural', tone, 'Деловой и естественный')}${pick('tone', 'lively', tone, 'Живой')}
-      <details><summary>Системный промпт</summary><textarea class="field" name="prompt" rows="10" maxlength="8000" aria-label="Системный промпт">${esc(ST.letter_prompt || AG.ai.letter_prompt || '')}</textarea><button type="button" class="lnk c" data-act="letter-reset">Вернуть заводской</button></details></div>
+    <div class="stack" data-for="ai"><p class="t2 sm">Стиль письма</p>${stylePicks}${hint('Стиль — о чём письмо и как оно цепляет, тон — как звучит. Этот же стиль уходит в отклики на других площадках.')}<p class="t2 sm">Тон</p>${pick('tone', 'business', tone, 'Деловой')}${pick('tone', 'natural', tone, 'Деловой и естественный')}${pick('tone', 'lively', tone, 'Живой')}
+      <p class="t2 sm">Ваш стиль</p><textarea class="field" name="prompt" rows="4" maxlength="4000" placeholder="Например: пиши сдержанно, без восклицаний, с лёгкой иронией" aria-label="Ваш стиль">${esc(ST.letter_prompt || '')}</textarea>${hint('Калибровка: как говорите вы. Добавится поверх стиля и тона — факты, объём и правила останутся.')}
+      <p class="t2 sm">Инструкции для ИИ</p><textarea class="field" name="notes" rows="3" maxlength="2000" placeholder="Например: упоминай опыт с Kubernetes, не пиши про зарплату" aria-label="Инструкции для ИИ">${esc(ST.letter_notes || '')}</textarea>
+      <details><summary>Заводские правила</summary><p class="t2 sm" id="letterRules" style="white-space:pre-wrap"></p></details>
+      <button type="button" class="lnk c" data-act="letter-reset">Очистить стиль</button></div>
     <div class="stack" data-for="own"><textarea class="field" name="own" rows="7" maxlength="5000" placeholder="Здравствуйте! …" aria-label="Текст письма">${esc(ST.letter_own || '')}</textarea></div>
     <p class="t2 sm">Ссылки к отклику: портфолио, видео, проекты</p><textarea class="field" name="links" rows="3" maxlength="3000" placeholder="Портфолио | https://…&#10;ML-проект | https://… | ml, нейросет" aria-label="Ссылки к отклику">${esc(ST.letter_links || '')}</textarea>${hint('Строка: название | ссылка | слова. Без слов ссылка идёт в каждое письмо, со словами — только если они есть в вакансии. Файлы hh в чат через приложение не принимает.')}
     <p class="t2 sm">Контакты в конце письма</p><textarea class="field" name="contacts" rows="2" maxlength="300" placeholder="Телеграм: @nickname" aria-label="Контакты">${esc(ST.letter_contacts || '')}</textarea>
     <button class="btn red w">Сохранить</button></form>`);
   const form = $('[data-form="letters"]');
-  const sync = () => $$('[data-for]', form).forEach(e => { e.hidden = e.dataset.for !== form.elements.mode.value; });
+  const sync = () => {
+    $$('[data-for]', form).forEach(e => { e.hidden = e.dataset.for !== form.elements.mode.value; });
+    const rules = $('#letterRules');
+    if (rules) rules.textContent = factoryRules(form.elements.style.value);
+  };
   form.onchange = sync; sync();
-  ACT['letter-reset'] = () => { form.elements.prompt.value = AG.ai.letter_prompt || ''; };
+  ACT['letter-reset'] = () => { form.elements.prompt.value = ''; form.elements.prompt.focus(); };
   FORMS.letters = f => {
     const e = f.elements, own = e.own.value.trim(), prompt = e.prompt.value.trim();
     if (e.mode.value === 'own' && !own) return shake(e.own);
-    Object.assign(ST, { letter_always: e.always.checked, letter_mode: e.mode.value, letter_tone: e.tone.value, letter_own: own,
-      letter_contacts: e.contacts.value.trim(), letter_notes: e.notes.value.trim(), letter_links: e.links.value.trim(), letter_prompt: prompt === AG.ai.letter_prompt ? '' : prompt });
+    Object.assign(ST, { letter_always: e.always.checked, letter_mode: e.mode.value, letter_style: e.style.value, letter_tone: e.tone.value, letter_own: own,
+      letter_contacts: e.contacts.value.trim(), letter_notes: e.notes.value.trim(), letter_links: e.links.value.trim(), letter_prompt: prompt });
     close(); saved(); renderSet();
   };
 };
@@ -528,48 +695,298 @@ ACT.roast = async () => {
 };
 
 /* ---------- расписание, темп, фильтры, очистка отказов, переписывание резюме ---------- */
-const SCH_KEYS = ['sch_apply', 'sch_bump', 'sch_reply', 'sch_notify'];
+const SCH_KEYS = ['sch_apply', 'sch_bump', 'sch_reply'];
 let schSent = '';
-const schPayload = () => ({ notify: !!ST.sch_notify, apply: !!ST.sch_apply, bump: !!ST.sch_bump, reply: !!ST.sch_reply,
+const schPayload = () => ({ apply: !!ST.sch_apply, bump: !!ST.sch_bump, reply: !!ST.sch_reply,
   per_day: +ST.sch_per_day || 30, days: calDays(), hours: calHours(), params: agentParams(),
   chat_farewell: ST.chat_farewell || '', chat_bump: ST.chat_bump || '' });
 async function schLoad() {
   const s = await hhApi('schedule').catch(() => ({}));
-  Object.assign(ST, { sch_apply: !!s.apply, sch_bump: !!s.bump, sch_reply: !!s.reply, sch_notify: !!s.notify, sch_per_day: String(s.per_day || 30), sch_days: s.days ?? [0, 1, 2, 3, 4, 5, 6], sch_hours: s.hours || [9, 11, 13, 15, 17, 19, 21], chat_farewell: s.chat_farewell || '', chat_bump: s.chat_bump || '' });
+  Object.assign(ST, { sch_apply: !!s.apply, sch_bump: !!s.bump, sch_reply: !!s.reply, sch_per_day: String(s.per_day || 30), sch_days: s.days ?? [0, 1, 2, 3, 4, 5, 6], sch_hours: s.hours || [9, 11, 13, 15, 17, 19, 21], chat_farewell: s.chat_farewell || '', chat_bump: s.chat_bump || '' });
+  // Письмо: в localStorage лежит выбор этого браузера, на сервере — последний
+  // сохранённый. Ключа, которого в браузере нет (новый браузер или старая
+  // версия), берём с сервера — иначе первое же сохранение затирало бы тон,
+  // пометки и стиль письма заводскими значениями. Стиль один на всё
+  // приложение: сервер уже подставляет действующий из limits, когда в
+  // schedule.json его ещё нет.
+  const local = JSON.parse(localStorage.getItem('cj-hh') || '{}');
+  const params = s.params || {};
+  const directKeys = [...LETTER_KEYS, 'fmt', 'emp', 'stop', 'city', 'city_any', 'reloc', 'excl', 'accr', 'mode', 'rules', 'rule_text', 'min_fit', 'experience', 'period', 'industry', 'metro', 'email_employer', 'title_only', 'skip_tests', 'labels', 'order_by', ...HH_NATIVE_FILTERS.map(([key]) => key)];
+  directKeys.forEach(k => {
+    if (local[k] === undefined && params[k] !== undefined) ST[k] = k === 'period' ? String(params[k]) : params[k];
+  });
+  if (local.min_salary === undefined && params.salary !== undefined) ST.min_salary = params.salary == null ? '' : String(params.salary);
+  if (local.show_no_salary === undefined && params.only_with_salary !== undefined) ST.show_no_salary = !params.only_with_salary;
+  if (local.tempo === undefined && params.careful !== undefined) ST.tempo = params.careful ? 'careful' : 'normal';
   schSent = JSON.stringify(schPayload());
 }
 async function schSync() {
   const next = schPayload(), text = JSON.stringify(next);
-  if (text === schSent) return;
+  if (text === schSent) return true;
   const before = schSent; schSent = text;
-  try { await hhApi('schedule', next); }
-  catch (e) { schSent = before; toast(e.message); SCH_KEYS.forEach(k => { ST[k] = JSON.parse(before)[k.slice(4)]; }); renderSet(); }
+  try { await hhApi('schedule', next); if (next.per_day !== TODAY.limit) loadToday(); return true; }
+  catch (e) { schSent = before; toast(e.message); SCH_KEYS.forEach(k => { ST[k] = JSON.parse(before)[k.slice(4)]; }); renderSet(); return false; }
 }
 // переключатели и чипы обрабатывает app.js; здесь только сохраняем то, что изменилось
 document.addEventListener('click', e => { if (e.target.closest('#set, [data-k]')) setTimeout(() => { schSync(); const t = $('#chatTexts'); if (t) t.hidden = !ST.sch_reply; }, 50); });
 
 const swRow = (k, title, sub) => `<div class="row"><span class="t">${title}<small>${sub}</small></span>${tg(k, title)}</div>`;
+const PLATFORM_FILTER_FORMS = {
+  geekjob: ['GeekJob', [
+    ['search_tags', 'Специализации и технологии', 'catalog_csv'],
+    ['relocate', 'С переездом', 'bool'],
+    ['exclude_agencies', 'Без агентств', 'bool'],
+    ['min_salary', 'Минимальная зарплата', 'number'],
+    ['sort', 'Сортировка', 'select', [[0, 'По соответствию'], [1, 'По дате'], [2, 'По зарплате']]],
+  ]],
+  getmatch: ['GetMatch', [
+    ['specializations', 'Специализации', 'catalog_list'],
+    ['search_locations', 'Регион и формат', 'choices', [['remote', 'Удалённо'], ['moscow', 'Москва'], ['saints_p', 'Санкт-Петербург'], ['regions_ru', 'Регионы России'], ['relocate', 'Релокация']]],
+    ['seniority', 'Уровень вакансии', 'choices', [['junior', 'Junior'], ['middle', 'Middle'], ['senior', 'Senior'], ['lead', 'Lead']]],
+    ['salary', 'Минимальная зарплата', 'select', [[0, 'Любая'], [150000, '150 000'], [200000, '200 000'], [250000, '250 000'], [350000, '350 000']]],
+  ]],
+  linkedin: ['LinkedIn', [
+    ['locations', 'Страны или города через запятую', 'list'],
+    ['work_types', 'Формат работы', 'choices', [['1', 'На месте'], ['2', 'Удалённо'], ['3', 'Гибрид']]],
+    ['experience_codes', 'Уровень опыта', 'choices', [['1', 'Стажировка'], ['2', 'Начальный'], ['3', 'Ассоциированный'], ['4', 'Средний и старший'], ['5', 'Директор'], ['6', 'Исполнительный']]],
+    ['job_types', 'Тип занятости', 'choices', [['F', 'Полная'], ['P', 'Частичная'], ['C', 'Контракт'], ['T', 'Временная'], ['I', 'Стажировка'], ['V', 'Волонтёрство'], ['O', 'Другая']]],
+    ['company_ids', 'ID компаний через запятую', 'list'],
+    ['industry_ids', 'ID отраслей через запятую', 'list'],
+    ['function_ids', 'ID профессиональных функций через запятую', 'list'],
+    ['sort_by', 'Сортировка', 'select', [['', 'По соответствию'], ['DD', 'Сначала новые']]],
+  ]],
+  habr_career: ['Хабр Карьера', [
+    ['specialization_ids', 'Специализации', 'catalog'],
+    ['skill_ids', 'ID навыков через запятую', 'list', 'Например, 1 — Redis'],
+    ['location_ids', 'ID городов через запятую', 'list', '678 — Москва, 679 — Санкт-Петербург'],
+    ['company_ids', 'ID компаний через запятую', 'list'],
+    ['salary_min', 'Зарплата от', 'number'],
+    ['salary_currency', 'Валюта', 'select', [['RUR', '₽'], ['EUR', '€'], ['USD', '$'], ['UAH', '₴'], ['KZT', '₸']]],
+  ]],
+  avito: ['Авито', [
+    ['qualification', 'Опыт', 'select', [['', 'Любой'], ['no_experience', 'Без опыта'], ['under_1_year', 'До года'], ['over_1_year', 'От года'], ['over_3_years', 'От 3 лет'], ['over_5_years', 'От 5 лет'], ['over_10_years', 'От 10 лет']]],
+    ['employment_type', 'Занятость', 'select', [['', 'Любая'], ['full_time', 'Полная'], ['part_time', 'Частичная'], ['temporary', 'Временная']]],
+    ['schedule', 'График', 'select', [['', 'Любой'], ['fixed', 'Фиксированный'], ['flexible', 'Гибкий'], ['shift', 'Сменный'], ['rotation', 'Вахта']]],
+    ['tags', 'Особенности', 'choices', [['daily_pay', 'Ежедневные выплаты'], ['until_17', 'До 17:00'], ['no_heavy_lifting', 'Без тяжёлых нагрузок'], ['start_tomorrow', 'Начать завтра']]],
+    ['salary_min', 'Зарплата от', 'number'],
+    ['salary_max', 'Зарплата до', 'number'],
+  ]],
+  headhunter: ['HH', []],
+};
+
+const HH_NATIVE_FILTERS = [
+  ['schedule', 'График', 'select', [['', 'Любой'], ['fullDay', 'Полный день'], ['shift', 'Сменный'], ['flexible', 'Гибкий'], ['remote', 'Удалённый'], ['flyInFlyOut', 'Вахта']]],
+  ['work_schedule_by_days', 'Рабочие дни', 'choices', [
+    ['FIVE_ON_TWO_OFF', '5/2'], ['TWO_ON_TWO_OFF', '2/2'], ['SIX_ON_ONE_OFF', '6/1'],
+    ['THREE_ON_THREE_OFF', '3/3'], ['FOUR_ON_FOUR_OFF', '4/4'], ['FOUR_ON_THREE_OFF', '4/3'],
+    ['FOUR_ON_TWO_OFF', '4/2'], ['THREE_ON_TWO_OFF', '3/2'], ['TWO_ON_ONE_OFF', '2/1'],
+    ['ONE_ON_THREE_OFF', '1/3'], ['ONE_ON_TWO_OFF', '1/2'], ['WEEKEND', 'Выходные'],
+    ['FLEXIBLE', 'Гибкий'], ['OTHER', 'Другой']]],
+  ['employment_values', 'Тип занятости', 'choices', [['full', 'Полная'], ['part', 'Частичная'], ['project', 'Проект'], ['probation', 'Стажировка'], ['volunteer', 'Волонтёрство']]],
+  ['search_fields', 'Где искать запрос', 'choices', [['name', 'Название'], ['company_name', 'Компания'], ['description', 'Описание']]],
+  ['currency', 'Валюта зарплаты', 'select', [['', 'По умолчанию'], ['RUR', '₽'], ['USD', '$'], ['EUR', '€']]],
+  ['professional_role_ids', 'ID профессиональных ролей через запятую', 'list'],
+  ['employer_ids', 'ID компаний через запятую', 'list'],
+  ['excluded_employer_ids', 'Исключить ID компаний через запятую', 'list'],
+  ['date_from', 'Дата с (ГГГГ-ММ-ДД)', 'text'],
+  ['date_to', 'Дата по (ГГГГ-ММ-ДД)', 'text'],
+  ['top_lat', 'Границы карты: северная широта', 'coordinate'],
+  ['bottom_lat', 'Границы карты: южная широта', 'coordinate'],
+  ['left_lng', 'Границы карты: западная долгота', 'coordinate'],
+  ['right_lng', 'Границы карты: восточная долгота', 'coordinate'],
+  ['sort_point_lat', 'Точка сортировки: широта', 'coordinate'],
+  ['sort_point_lng', 'Точка сортировки: долгота', 'coordinate'],
+  ['no_magic', 'Без автоматического расширения поиска', 'bool'],
+  ['premium', 'Только премиум', 'bool'],
+];
+
+function hhNativeValues() {
+  return Object.fromEntries(HH_NATIVE_FILTERS.map(([key]) => [key, key === 'employment_values' ? (ST[key] ?? (['full', 'part'].includes(ST.emp) ? [ST.emp] : [])) :
+    key === 'search_fields' ? (ST[key] ?? (ST.title_only ? ['name'] : [])) : ST[key]]));
+}
+
+function saveHHNativeFilters(form) {
+  for (const [key, , kind] of HH_NATIVE_FILTERS) {
+    const name = 'hh_native_' + key;
+    const input = form.elements.namedItem(name);
+    if (kind === 'choices') ST[key] = Array.from(form.querySelectorAll(`input[name="${name}"]:checked`), x => x.value);
+    else if (kind === 'bool') ST[key] = key === 'premium' ? (input.checked ? true : null) : input.checked;
+    else if (kind === 'list') ST[key] = input.value.split(',').map(s => s.trim()).filter(Boolean);
+    else if (kind === 'coordinate') ST[key] = input.value.trim() === '' ? null : Number(input.value);
+    else ST[key] = input.value.trim();
+  }
+}
+
+function hhPlatformFilterFields() {
+  const formats = [['remote', 'Удалённо'], ['hybrid', 'Гибрид'], ['office', 'Офис'], ['travel', 'Разъездной']];
+  const fmt = `<fieldset><legend>Формат работы</legend>${formats.map(([v, t]) => `<label><input type="checkbox" name="hh_fmt" value="${v}" ${(ST.fmt || []).includes(v) ? 'checked' : ''}> ${t}</label> `).join('')}</fieldset>`;
+  const fields = [
+    ['hh_city', 'Города через запятую', 'list'],
+    ['hh_city_any', 'Все города', 'bool'],
+    ['hh_reloc', 'Города для переезда через запятую', 'list'],
+    ['hh_industry', 'Отрасли через точку с запятой', 'text'],
+    ['hh_metro', 'Метро через запятую', 'text'],
+    ['hh_stop', 'Исключить слова через запятую', 'list'],
+    ['hh_experience', 'Опыт', 'select', [['', 'Любой'], ['noExperience', 'Без опыта'], ['between1And3', '1–3 года'], ['between3And6', '3–6 лет'], ['moreThan6', 'Более 6 лет']]],
+    ['hh_period', 'Опубликовано за', 'select', [['0', 'Любой срок'], ['1', '1 день'], ['3', '3 дня'], ['7', '7 дней'], ['30', '30 дней']]],
+    ['hh_min_salary', 'Зарплата от', 'number'],
+    ['hh_only_salary', 'Только с зарплатой', 'bool'],
+    ['hh_skip_tests', 'Пропускать вакансии с тестом', 'bool'],
+    ['hh_order_by', 'Сортировка', 'select', [['', 'По соответствию'], ['publication_time', 'По дате'], ['salary_desc', 'Зарплата по убыванию'], ['salary_asc', 'Зарплата по возрастанию'], ['distance', 'По расстоянию']]],
+  ];
+  const values = { hh_city: ST.city, hh_city_any: ST.city_any, hh_reloc: ST.reloc, hh_industry: ST.industry, hh_metro: ST.metro, hh_stop: ST.stop, hh_emp: ST.emp || 'all', hh_experience: ST.experience || '', hh_period: ST.period || '0', hh_min_salary: ST.min_salary || '', hh_only_salary: !ST.show_no_salary, hh_title_only: !!ST.title_only, hh_skip_tests: !!ST.skip_tests, hh_order_by: ST.order_by || '' };
+  const labels = [['not_from_agency', 'Без агентств'], ['low_performance', 'Мало откликов'], ['accept_labor_contract', 'Трудовой договор'], ['with_address', 'С адресом'], ['internship', 'Стажировка'], ['accredited_it', 'Аккредитованная IT-компания'], ['night_shifts', 'Ночные смены'], ['with_salary', 'С указанной зарплатой'], ['accept_handicapped', 'Для людей с инвалидностью'], ['accept_kids', 'Для детей'], ['accept_teens', 'Для подростков']];
+  const marks = `<fieldset><legend>Метки</legend>${labels.map(([v, t]) => `<label><input type="checkbox" name="hh_labels" value="${v}" ${(ST.labels || []).includes(v) ? 'checked' : ''}> ${t}</label> `).join('')}</fieldset>`;
+  const native = hhNativeValues();
+  return fmt + fields.map(([k, ...field]) => platformFilterField([k, ...field], values[k])).join('') + marks + HH_NATIVE_FILTERS.map(([key, ...field]) => platformFilterField(['hh_native_' + key, ...field], native[key])).join('');
+}
+
+function platformFilterField([key, label, kind, extra], value) {
+  const name = esc(key);
+  if (kind === 'bool') return `<label class="row"><input type="checkbox" name="${name}" ${value ? 'checked' : ''}> ${label}</label>`;
+  if (kind === 'choices') return `<fieldset><legend>${label}</legend>${extra.map(([v, t]) => `<label><input type="checkbox" name="${name}" value="${v}" ${(value || []).includes(v) ? 'checked' : ''}> ${t}</label> `).join('')}</fieldset>`;
+  if (kind === 'select') return `<label class="stack">${label}<select class="field" name="${name}">${extra.map(([v, t]) => `<option value="${esc(String(v))}" ${String(v) === String(value ?? '') ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
+  if (['catalog', 'catalog_csv', 'catalog_list'].includes(kind)) {
+    const selected = Array.isArray(value) ? value : String(value || '').split(',').map(x => x.trim()).filter(Boolean);
+    const options = [...(extra || [])];
+    selected.filter(id => !options.some(x => x.id === id)).forEach(id => options.push({ id, title: id, group: '' }));
+    return `<label class="stack">${label}<select class="field" name="${name}" multiple size="8">${options.map(x => `<option value="${esc(x.id)}" ${selected.includes(x.id) ? 'selected' : ''}>${esc(x.group ? x.group + ' · ' + x.title : x.title)}</option>`).join('')}</select></label>`;
+  }
+  const text = Array.isArray(value) ? value.join(', ') : value ?? '';
+  const limit = key.endsWith('_lat') ? 90 : 180;
+  const bounds = kind === 'coordinate' ? `min="-${limit}" max="${limit}" step="any"` : kind === 'number' ? 'min="0" max="10000000"' : '';
+  return `<label class="stack">${label}<input class="field" name="${name}" type="${['number', 'coordinate'].includes(kind) ? 'number' : 'text'}" ${bounds} value="${esc(String(text))}" placeholder="${esc(extra || '')}"></label>`;
+}
+
+ACT['platform-filters'] = async (target = null, selectedSite = '') => {
+  try {
+    const [platforms, support, catalog, catalogs] = await Promise.all([
+      tgApi('settings/platform-search'), tgApi('filters/support'),
+      fetch('/habr-filter-catalog.json').then(r => r.ok ? r.json() : []),
+      fetch('/platform-filter-catalogs.json').then(r => r.ok ? r.json() : {}),
+    ]);
+    const labels = { remote: 'Удалённо', hybrid: 'Гибрид', onsite: 'Офис', full: 'Полная', part: 'Частичная', project: 'Проект', internship: 'Стажировка', intern: 'Стажёр', junior: 'Младший', middle: 'Средний', senior: 'Старший', lead: 'Ведущий' };
+    const groups = {};
+    const body = Object.entries(PLATFORM_FILTER_FORMS).filter(([site]) => !selectedSite || site === selectedSite).map(([site, [title, native]]) => {
+      const p = platforms[site] || {}, s = support.support?.[site] || {};
+      const fields = [...(site === 'headhunter' ? [] : [['search_positions', 'Ключевые слова', 'list']]), ['careful', 'Осторожный режим', 'bool'], ...native];
+      const checks = (key, options, selected) => `<fieldset><legend>${key === 'filter_levels' ? 'Уровень' : 'Занятость'}</legend>${options.map(v => `<label><input type="checkbox" name="${key}" value="${v}" ${(selected || []).includes(v) ? 'checked' : ''}> ${labels[v]}</label>`).join(' ')}</fieldset>`;
+      let common = '';
+      if (site !== 'headhunter') {
+        if (['linkedin', 'getmatch'].includes(site)) { /* Форматы и уровни задаются в терминах сайта. */ }
+        else if (s.formats === true) common += `<fieldset><legend>Формат работы</legend>${['remote', 'hybrid', 'onsite'].map(k => platformFilterField(['filter_' + k, labels[k], 'bool'], p['filter_' + k])).join('')}</fieldset>`;
+        else if (s.formats) common += platformFilterField(['format_choice', 'Формат работы', 'select', [['any', 'Любой'], ['remote', 'Удалённо'], ...(s.formats === 'single' ? [['onsite', 'Офис'], ...(site === 'avito' ? [['hybrid', 'Гибрид']] : [])] : [])]], p.filter_remote && !p.filter_hybrid && !p.filter_onsite ? 'remote' : p.filter_onsite && !p.filter_remote && !p.filter_hybrid ? 'onsite' : p.filter_hybrid && !p.filter_remote && !p.filter_onsite ? 'hybrid' : 'any');
+        if (s.levels && !['avito', 'linkedin', 'getmatch'].includes(site)) common += checks('filter_levels', ['intern', 'junior', 'middle', 'senior', 'lead'], p.filter_levels);
+        if (s.employment && !['avito', 'linkedin'].includes(site)) common += checks('filter_employment_types', s.employment === 'single' ? ['full', 'part'] : ['full', 'part', 'project', 'internship'], p.filter_employment_types);
+        if (s.salary) common += platformFilterField(['filter_only_with_salary', 'Только с зарплатой', 'bool'], p.filter_only_with_salary);
+        if (s.period) common += platformFilterField(['filter_posted_within_days', 'Опубликовано за', 'select', [[0, 'Любой срок'], [1, '1 день'], [3, '3 дня'], [7, '7 дней'], [30, '30 дней']]], p.filter_posted_within_days);
+      }
+      groups[site] = fields;
+      const form = `<form class="stack platform-filter-form" data-site="${site}">${!selectedSite && site !== 'headhunter' ? `<div data-platform-auth="${site}"></div>` : ''}${site === 'headhunter' ? hhPlatformFilterFields() : ''}${fields.map(([k, l, kind, extra]) => (selectedSite && k === 'careful' ? '<h3 class="platform-form-title">Фильтры</h3>' : '') + platformFilterField([k, l, kind, kind === 'catalog' ? catalog : kind.startsWith('catalog_') ? catalogs[site] : extra], p[k])).join('')}${common}<button class="btn" type="submit">Сохранить</button></form>`;
+      return selectedSite ? `<div class="platform-settings-form">${form}</div>` : `<details><summary>${title}</summary>${form}</details>`;
+    }).join('');
+    const modal = selectedSite ? target : sheet('Фильтры площадок', '<p class="hint">Настройки каждой площадки сохраняются отдельно.</p>' + body);
+    if (selectedSite) modal.innerHTML = body;
+    $$('[data-platform-auth]', modal).forEach(host => window.renderPlatformAuth?.(host));
+    $$('.platform-filter-form', modal).forEach(f => {
+      organizeSettingsForm(f);
+      f.onsubmit = async e => {
+        e.preventDefault();
+        const site = f.dataset.site;
+        const values = Object.fromEntries(Object.entries(platforms[site] || {}).filter(([k]) => k.startsWith('filter_')));
+        for (const [key, , kind] of groups[site]) {
+          const input = f.elements.namedItem(key);
+          const selected = kind.startsWith('catalog') ? Array.from(input.selectedOptions, x => x.value) : [];
+          values[key] = kind === 'choices' ? Array.from(f.querySelectorAll(`input[name="${key}"]:checked`), x => x.value) : kind === 'bool' ? input.checked : kind === 'catalog_csv' ? selected.join(',') : kind.startsWith('catalog') ? selected : kind === 'number' || ['sort', 'salary'].includes(key) ? +input.value : kind === 'list' ? input.value.split(',').map(s => s.trim()).filter(Boolean) : input.value.trim();
+        }
+        for (const key of ['filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary']) {
+          const input = f.elements.namedItem(key);
+          if (input) values[key] = input.checked;
+        }
+        if (f.elements.namedItem('format_choice')) {
+          const v = f.elements.namedItem('format_choice').value;
+          for (const format of ['remote', 'hybrid', 'onsite']) values['filter_' + format] = v === format;
+        }
+        for (const key of ['filter_levels', 'filter_employment_types']) {
+          const inputs = f.querySelectorAll(`input[name="${key}"]`);
+          if (inputs.length) values[key] = Array.from(inputs).filter(x => x.checked).map(x => x.value);
+        }
+        if (site === 'avito') {
+          values.filter_employment_types = values.employment_type === 'full_time' ? ['full'] : values.employment_type === 'part_time' ? ['part'] : [];
+        }
+        if (f.elements.namedItem('filter_posted_within_days')) values.filter_posted_within_days = +f.elements.namedItem('filter_posted_within_days').value;
+        try {
+          await tgApi('settings/platform-search/' + site, { values });
+          if (site === 'headhunter') {
+            hhCarefulStored = values.careful; ST.tempo = values.careful ? 'careful' : 'normal';
+            const input = k => f.elements.namedItem('hh_' + k);
+            ST.fmt = Array.from(f.querySelectorAll('input[name="hh_fmt"]:checked'), x => x.value);
+            saveHHNativeFilters(f);
+            ST.emp = ST.employment_values.length === 1 && ['full', 'part'].includes(ST.employment_values[0]) ? ST.employment_values[0] : 'all';
+            ST.experience = input('experience').value; ST.period = input('period').value;
+            const list = k => input(k).value.split(',').map(s => s.trim()).filter(Boolean);
+            ST.city = list('city'); ST.city_any = input('city_any').checked; ST.reloc = list('reloc');
+            ST.industry = input('industry').value.trim(); ST.metro = input('metro').value.trim(); ST.stop = list('stop');
+            ST.labels = Array.from(f.querySelectorAll('input[name="hh_labels"]:checked'), x => x.value);
+            ST.min_salary = input('min_salary').value; ST.show_no_salary = !input('only_salary').checked;
+            ST.title_only = ST.search_fields.length === 1 && ST.search_fields[0] === 'name'; ST.skip_tests = input('skip_tests').checked;
+            ST.order_by = input('order_by').value; agentStore();
+            if (!await schSync()) return;
+          }
+          markSettingsSaved(f);
+          toast('Настройки площадки сохранены');
+        } catch (err) { toast(err.message); }
+      };
+    });
+    if (selectedSite && target?.isConnected && !target.closest('[data-plat]')?.hidden) settingsNav();
+  } catch (err) {
+    if (selectedSite && target) {
+      target.replaceChildren(); delete target.dataset.loaded;
+      const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'btn';
+      retry.textContent = 'Повторить загрузку'; retry.onclick = () => { target.dataset.loaded = '1'; ACT['platform-filters'](target, selectedSite); };
+      const message = document.createElement('p'); message.className = 'hint'; message.textContent = err.message;
+      target.append(message, retry);
+    } else toast(err.message);
+  }
+};
+
 function settingsExtras(filters) {
+  const nativeFields = hhNativeValues();
+  const nativeForm = '<form class="stack" id="hh-native-settings">' +
+    HH_NATIVE_FILTERS.map(([key, ...field]) => platformFilterField(['hh_native_' + key, ...field], nativeFields[key])).join('') +
+    '<button class="btn" type="submit">Сохранить параметры HH</button></form>';
+  $('.card', filters)?.insertAdjacentHTML('beforeend', '<div class="settings-native-heading"><strong>Параметры поиска HH</strong><small>Дополнительные условия поиска</small></div>' + nativeForm);
   $('.card', filters)?.insertAdjacentHTML('beforeend', `<div class="stack xf"><p class="t2 sm">Опыт</p>${chips('experience', [['', 'Любой'], ['noExperience', 'Без опыта'], ['between1And3', '1–3 года'], ['between3And6', '3–6 лет'], ['moreThan6', 'Больше 6']])}
     <p class="t2 sm">Опубликованы</p>${chips('period', [['0', 'За всё время'], ['1', 'За сутки'], ['3', 'За 3 дня'], ['7', 'За неделю']])}
     <p class="t2 sm">Сортировка</p>${chips('order_by', [['', 'По соответствию'], ['publication_time', 'Сначала новые'], ['salary_desc', 'Сначала с большей зарплатой']])}
-    <p class="t2 sm">Метки hh</p>${chips('labels', [['not_from_agency', 'Без кадровых агентств'], ['low_performance', 'Меньше 10 откликов'], ['accept_labor_contract', 'Трудовой договор'], ['with_address', 'С адресом'], ['internship', 'Стажировка']], true)}
+    <p class="t2 sm">Метки hh</p>${chips('labels', [['not_from_agency', 'Без кадровых агентств'], ['low_performance', 'Меньше 10 откликов'], ['accept_labor_contract', 'Трудовой договор'], ['with_address', 'С адресом'], ['internship', 'Стажировка'], ['accredited_it', 'Аккредитованная IT-компания'], ['night_shifts', 'Ночные смены'], ['with_salary', 'С указанной зарплатой'], ['accept_handicapped', 'Для людей с инвалидностью'], ['accept_kids', 'Для детей'], ['accept_teens', 'Для подростков']], true)}
     </div>${tgRow('title_only', 'Искать только в названии', 'запрос не ищется в описании — меньше случайных вакансий')}${tgRow('skip_tests', 'Пропускать вакансии с тестом', 'иначе тест работодателя решает ИИ')}<div class="stack xf">
     <input class="field" data-xf="industry" value="${esc(ST.industry || '')}" maxlength="500" placeholder="Отрасли через «;», названия как на hh" aria-label="Отрасли">
     <input class="field" data-xf="metro" value="${esc(ST.metro || '')}" maxlength="500" placeholder="Станции метро через запятую" aria-label="Станции метро">
     </div>`);
+  const nativeFormEl = $('#hh-native-settings');
+  organizeSettingsForm(nativeFormEl);
+  if (nativeFormEl) nativeFormEl.onsubmit = async e => {
+    e.preventDefault();
+    saveHHNativeFilters(nativeFormEl);
+    ST.emp = ST.employment_values.length === 1 && ['full', 'part'].includes(ST.employment_values[0]) ? ST.employment_values[0] : 'all';
+    ST.title_only = ST.search_fields.length === 1 && ST.search_fields[0] === 'name';
+    agentStore();
+    if (await schSync()) { markSettingsSaved(nativeFormEl); agentCount(); toast('Параметры HH сохранены'); }
+  };
+  $('[data-k="emp"]', filters)?.addEventListener('click', () => { ST.employment_values = []; }, true);
+  $('[data-k="title_only"]', filters)?.addEventListener('click', () => { ST.search_fields = []; }, true);
   $$('#set [data-xf]').forEach(i => { i.onchange = () => { ST[i.dataset.xf] = i.type === 'checkbox' ? i.checked : i.value.trim(); agentStore(); }; });
   $('#set .wrap').insertAdjacentHTML('beforeend', `<section><div class="cap">Работа в фоне</div><div class="card">
     ${swRow('sch_apply', 'Отклики по расписанию', 'в выбранные дни и часы, остальное время тишина')}
     ${calHtml()}
     <div class="row col"><span class="t">Откликов в день</span>${chips('sch_per_day', [['10', '10'], ['30', '30'], ['70', '70'], ['150', '150']])}</div>
-    ${swRow('sch_notify', 'Уведомления', 'приглашения и письма: на рабочий стол и в вашего Telegram-бота')}
     ${swRow('sch_bump', 'Поднимать резюме', 'каждые 4 часа, как кнопка «Обновить дату»')}
     ${swRow('sch_reply', 'Отвечать ботам работодателей', 'сразу, пока приложение открыто; живым людям сам не пишет')}
     <div class="row col" ${ST.sch_reply ? '' : 'hidden'} id="chatTexts"><span class="t">Тексты в чатах<small>модуль сам выходит из чата с отказом и напоминает о себе через 2 дня молчания — и живым рекрутёрам тоже</small></span>
       <input class="field" data-k="chat_farewell" maxlength="300" value="${esc(ST.chat_farewell || '')}" placeholder="Прощание при отказе (по умолчанию «До свидания.»)" aria-label="Прощание при отказе">
       <textarea class="field" data-k="chat_bump" rows="2" maxlength="1000" placeholder="Пожелания к напоминанию о себе, например: коротко, на «вы», без извинений" aria-label="Пожелания к напоминанию">${esc(ST.chat_bump || '')}</textarea></div>
-    <div class="row col"><span class="t">Темп запросов к hh<small>осторожный реже вызывает капчу</small></span>${chips('tempo', [['normal', 'Обычный'], ['careful', 'Осторожный']])}</div>
+    <div class="row col"><span class="t">Темп запросов к hh<small>пауза 3 или 5 секунд</small></span>${chips('tempo', [['normal', 'Обычный'], ['careful', 'Осторожный']])}</div>
     ${navRow('clear-discards', 'Убрать отказы', '', 'отменяет отклики, где отказали; по желанию — старые и чаты')}</div>
     ${hint('Работает, пока компьютер включён и приложение открыто.')}</section>`);
   calBind();
@@ -593,11 +1010,11 @@ ACT['clear-run'] = async () => {
     toast('Убираю отказы…');
     let st;
     do { await wait(1500); st = await hhApi('status'); } while (st.stage === 'wait');
-    toast(st.stage === 'done' ? 'Готово' : st.error || 'hh просит капчу: запустите пробный поиск и введите её');
+    toast(st.stage === 'done' ? 'Готово' : st.error || 'hh просит капчу: нажмите на сцену и введите её');
   } catch (e) { toast(e.message); }
 };
-// на этих экранах окна капчи нет: пробный поиск его показывает
-const hhFail = text => /капч|captcha/i.test(text) ? toast('hh просит капчу — нажмите здесь', () => { show('home'); agentStart(false, 1); }) : null;
+// на этих экранах окна капчи нет: сцена (запуск агента) его показывает
+const hhFail = text => /капч|captcha/i.test(text) ? toast('hh просит капчу — нажмите здесь', () => { show('home'); agentStart(); }) : null;
 
 async function resumeInterview(resume) {
   sheet('Улучшить резюме', `<div id="ri">${spinner('Придумываю вопросы…')}</div>`);
@@ -666,7 +1083,7 @@ async function skippedSheet() {
     try {
       const rows = await hhApi('skipped?days=' + (ST.skday || '1')), groups = {};
       rows.forEach(r => (groups[r.reason] ||= []).push(r));
-      box.innerHTML = rows.length ? Object.entries(groups).map(([why, items]) => `<div class="card skg"><div class="skh"><b class="grow">${esc(why)}</b><span class="tag ${why === 'ИИ-фильтр' ? 'r' : ''}">${why === 'ИИ-фильтр' ? 'ИИ' : 'правило'}</span><span class="mono t2">${items.length}</span></div>${items.map(r => `<div class="ski"><span class="t">${esc(r.t)}<small>${esc(r.c)}${r.why ? ' · ' + esc(r.why) : ''}</small></span>${String(r.url).startsWith('https://hh.ru/') ? `<a class="pill" href="${esc(r.url)}" target="_blank" rel="noopener">открыть</a>` : ''}</div>`).join('')}</div>`).join('') : hint('За это время никого не отсеяли.');
+      box.innerHTML = rows.length ? Object.entries(groups).map(([why, items]) => `<div class="card skg"><div class="skh"><b class="grow">${esc(why)}</b><span class="tag ${why === 'ИИ-фильтр' ? 'r' : ''}">${why === 'ИИ-фильтр' ? 'ИИ' : 'правило'}</span><span class="mono t2">${items.length}</span></div>${items.map(r => `<div class="ski"><span class="t">${esc(r.t)}<small>${esc(r.c)}${r.why ? ' · ' + esc(r.why) : ''}</small></span>${fitBadge(r)}${String(r.url).startsWith('https://hh.ru/') ? `<a class="pill" href="${esc(r.url)}" target="_blank" rel="noopener">открыть</a>` : ''}</div>`).join('')}</div>`).join('') : hint('За это время никого не отсеяли.');
     } catch (e) { box.innerHTML = hint(esc(e.message)); }
   };
   $$('[data-k="skday"] button').forEach(b => b.addEventListener('click', () => setTimeout(load, 60)));
@@ -1087,6 +1504,9 @@ function sideBuild() {
 
 liveReady.then(async () => {
   if (!LIVE) return;
+  $('#left').textContent = '…'; // до ответа сервера не показываем демо-число
+  loadToday();
+  setInterval(() => { if (!document.hidden && !AG.on) loadToday(); }, 60000); // отклики по расписанию и сброс в полночь
 
   tgPane();
   renderStats = () => {
@@ -1127,7 +1547,7 @@ liveReady.then(async () => {
       localStorage.setItem('cj-prof-src', JSON.stringify([...new Set([...profSrc(), ...r.from_resume])]));
       const addQ = D.queries.length ? 0 : r.queries.length;
       if (addQ) r.queries.forEach(q => D.queries.push({ q }));
-      renderQ?.(); renderQChips(); renderSet(); agentStore();
+      renderQ?.(); renderQChips(); renderSet(); agentStore(); if (addQ) agentCount();
       if (force) setTimeout(() => openFold('profile'), 80);
       const got = [r.from_resume.length && plural(r.from_resume.length, 'поле анкеты', 'поля анкеты', 'полей анкеты'), addQ && plural(addQ, 'поисковый запрос', 'поисковых запроса', 'поисковых запросов')].filter(Boolean);
       if (got.length || force) toast(got.length ? 'Из резюме: ' + got.join(' и ') : 'Всё уже заполнено — пустых полей нет');
@@ -1135,6 +1555,7 @@ liveReady.then(async () => {
   };
   ACT['autofill'] = () => autofill(true);
   if (OB.resumes.length) setTimeout(autofill, 400);
+  if (OB.resumes.length && D.queries.length) agentCount(); // числа у запросов сразу, без открытия шторки
   if (st && ['wait', 'captcha'].includes(st.stage)) hhApi('cancel', {}).catch(() => {}); // остаток прошлой вкладки
 
   // Выдуманные цифры на главной прячем, подписи счётчика — честные.
@@ -1150,18 +1571,26 @@ liveReady.then(async () => {
   };
   $('.plan .fun')?.closest('.card')?.querySelector('.cap')?.replaceChildren('ВОРОНКА · ПОСЛЕДНИЙ ПОИСК');
   homeFunnel();
-  const baseCount = setCount;
-  setCount = (...a) => { baseCount(...a); homeFunnel(); };
-  $('#sent').nextElementSibling.textContent = 'прошло отбор · пробный режим';
+  onLiveCount = (sent) => { homeFunnel(); renderToday(sent); };
   $('.cnt .cut').firstChild.textContent = '✕ отсеяно: ';
   renderSet(); renderQChips();
 
   const baseSaved = saved;
-  saved = () => { baseSaved(); agentStore(); agentCount(); schSync(); };
+  saved = () => {
+    baseSaved(); agentStore(); agentCount(); schSync();
+    const careful = ST.tempo !== 'normal';
+    if (careful !== hhCarefulStored) {
+      tgApi('settings/platform-search/headhunter', { values: { careful } })
+        .then(() => { hhCarefulStored = careful; }).catch(e => toast(e.message));
+    }
+  };
 
   // Чего hh не отдаёт или что появится вместе с настоящими откликами.
   AG.ai = await hhApi('ai').catch(() => AG.ai);
-  ST.experience ||= ''; ST.period ||= '0'; ST.tempo ||= 'normal';
+  ST.experience ||= ''; ST.period ||= '0';
+  const protection = await tgApi('settings/platform-search').catch(() => null);
+  hhCarefulStored = protection?.headhunter?.careful !== false;
+  ST.tempo = hhCarefulStored ? 'careful' : 'normal';
   await schLoad();
   APPLIED = await hhApi('applied-companies').catch(() => []);
   STAGE = await hhApi('stages').catch(() => ({}));
@@ -1171,6 +1600,7 @@ liveReady.then(async () => {
     baseSet(...a);
     // одно меню: остаётся только то, что действительно работает
     const [account, , filters, , talk, profile] = $$('#set .wrap > section');
+    if (!account || !filters || !talk || !profile) return;
     $('.card', account).innerHTML = `<div class="row"><span class="dot ${OB.resumes.length ? 'on' : ''}"></span><span class="t">${OB.resumes.length ? 'hh.ru подключён' : 'hh.ru не подключён'}</span></div>`
       + OB.resumes.map(r => navRow('resume:' + r.id, esc(r.title), r.id === ST.ob_resume ? 'выбрано' : '')).join('')
       + (OB.resumes.length > 1 ? navRow('resume-all', 'Все резюме по очереди', ST.ob_resume ? '' : 'выбрано') : '')
@@ -1182,14 +1612,13 @@ liveReady.then(async () => {
     $('.card', profile).innerHTML = profFold();
     setTimeout(settingsNav); // после того как разделы ниже собраны
     setTimeout(settingsIcons);
-    setTimeout(platTabs);
-    $('.card', talk).innerHTML = navRow('ai', 'Нейросеть', AG.ai.configured ? (AIS[AG.ai.provider] || AIS.gemini)[0] : 'нужен ключ', 'отбор вакансий, письма и прожарка')
-      + tgRow('email_employer', 'Письмо на почту работодателя', 'вместе с откликом, без вашей проверки')
+    $('.card', talk).innerHTML = tgRow('email_employer', 'Письмо на почту работодателя', 'вместе с откликом, без вашей проверки')
       + navRow('preview', 'Пробное письмо', '', 'посмотреть без отправки')
-      + navRow('letters', 'Сопроводительные письма', ST.letter_mode === 'own' ? 'свой текст' : 'ИИ под вакансию', ST.letter_always !== false ? 'к каждому отклику' : 'только когда вакансия требует');
+      + navRow('letters', 'Сопроводительные письма', SUM.letter(), ST.letter_always !== false ? 'к каждому отклику' : 'только когда вакансия требует');
     $('.cap', talk).textContent = 'Общение с работодателем';
     $$('#set .help, #set [data-act="delete"], #set .dk-only').forEach(e => e.remove());
     settingsExtras(filters);
+    organizeHHLegacyFilters(filters);
     const look = $$('#set .wrap > section').find(x => /Оформление/.test($('.cap', x)?.textContent || ''));
     if (look) { $('.cap', look).textContent = 'Приложение'; $('.card', look).insertAdjacentHTML('beforeend', navRow('safety', 'Копии и запуск', '', 'резервные копии, автозапуск')); }
     $('#set .wrap').insertAdjacentHTML('beforeend', `<section class="sec"><div class="sech"><span class="cap">Другие каналы</span></div><div class="card">${navRow('direct', 'Напрямую компаниям', '', 'контакты HR, письма и рассылка')}${navRow('tg-settings', 'Telegram', '', 'парсер, ключевые слова, стоп-слова, лимит')}</div></section><details class="adv"><summary>Для продвинутых</summary>${navRow('tools', 'Команды hh-applicant-tool', '', 'вводить ничего не нужно: всё нужное уже есть выше')}</details><p class="hint">Отклики и отбор работают на <a href="https://github.com/s3rgeym/hh-applicant-tool" target="_blank" rel="noopener">hh-applicant-tool</a> (автор s3rgeym). Только некоммерческое использование.</p>`);
@@ -1202,7 +1631,7 @@ liveReady.then(async () => {
   Scene.on('look', ev => {
     const feed = $('#feed');
     if (feed.lastElementChild?.ev === ev) return;
-    const row = el(`<div class="fv"><b>${esc(ev.t)}</b><small>${ev.warn ? '⚠ подозрительно · ' : ''}${esc(ev.c)}</small></div>`);
+    const row = el(`<div class="fv"><b>${esc(ev.t)}</b><small>${ev.fit != null ? ev.fit + '% · ' : ''}${ev.warn ? '⚠ подозрительно · ' : ''}${esc(ev.c)}</small></div>`);
     row.ev = ev; feed.append(row);
     while (feed.children.length > 1) feed.firstElementChild.remove();
   });
@@ -1210,30 +1639,26 @@ liveReady.then(async () => {
     const row = ev && $$('#feed .fv').find(r => r.ev === ev);
     if (!row) return;
     row.classList.add(ev.reason ? 'no' : 'ok');
-    if (ev.reason) $('small', row).textContent = ev.reason;
+    if (ev.reason) $('small', row).textContent = (ev.fit != null ? ev.fit + '% · ' : '') + ev.reason;
   });
-  $('[data-pane-src="hh"]').insertAdjacentHTML('beforeend', dockHtml());
+  $('#home .agsec').insertBefore(el(dockHtml()), $('#home .sw'));
   [['hh', 'hh'], ['tg', 'tg']].forEach(([src, k]) => { const svg = $(`.swb[data-src="${src}"] .swi svg`); if (svg) svg.outerHTML = BRAND[k]; });
   sideBuild();
-  ACT.send = () => {
-    if (!OB.resumes.length) return onboarding(0);
-    if (AG.on) return toast('Сначала остановите поиск: нажмите на сцену');
-    sheet('Настоящие отклики', `<form class="stack" data-form="send">${hint(`Работодатели получат отклик с вашим резюме и письмом, отменить его нельзя. Отклонённые ИИ и по стоп-словам вакансии hh занесёт в ваш чёрный список. ${AG.ai.configured ? 'Отбор, письма и тесты делает ИИ.' : 'ИИ не настроен: письма будут шаблонными.'}`)}
-      <label class="t2 sm" for="sendN">Не больше откликов за этот запуск</label><input class="field" id="sendN" name="n" type="number" min="1" max="200" value="5" inputmode="numeric">
-      <button class="btn red w">Отправить отклики</button></form>`);
-  };
-  FORMS.send = f => {
-    const n = Math.floor(+f.n.value);
-    if (!(n >= 1 && n <= 200)) return shake(f.n);
-    close(); agentStart(true, n);
-  };
-  ACT.ai = aiSheet;
+  ACT.ai = () => hhApi('ai').then(s => { AG.ai = s; aiSheet(); }, () => aiSheet());
   FORMS.ai = async f => {
-    toast('Проверяю ключ…');
+    const key = f.elements.key.value.trim();
+    if (!key) return shake(f.elements.key);
+    const btn = f.querySelector('button.btn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Проверяю ключ…'; }
     try {
-      AG.ai = await hhApi('ai', { api_key: f.elements.key.value, model: f.elements.model.value, provider: f.elements.provider.value, proxy: f.elements.proxy.value.trim() });
-      close(); renderSet(); toast('ИИ подключён');
-    } catch (e) { toast(e.message); }
+      AG.ai = await hhApi('ai', { api_key: key });
+      const p = aiProviders().find(x => x.key === AG.ai.detected);
+      close(); renderSet(); aiSheet();
+      toast(`Ключ принят: ${p ? p.label : 'сеть'} — в цепочке`);
+    } catch (e) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Проверить и добавить'; }
+      toast(e.message);
+    }
   };
   openSkips = skippedSheet;
   sceneTap = () => {
@@ -1264,4 +1689,5 @@ liveReady.then(async () => {
   ACT['ob-finish'] = async () => { closeAll(); agentStore(); renderSet(); show('home'); await wait(300); agentStart(); };
 
   Scene.set('pause');
+  window.dispatchEvent(new Event('cj:live-ready'));
 });

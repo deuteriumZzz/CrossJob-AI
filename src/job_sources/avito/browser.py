@@ -12,7 +12,6 @@ from src.utils.chrome_utils import (
     clear_profile_cache,
     launch_chrome_with_retry,
 )
-from src.utils.shared_browser import hide_extra_window
 
 
 def _installed_chrome_major_version() -> Optional[int]:
@@ -27,13 +26,13 @@ def _installed_chrome_major_version() -> Optional[int]:
         return None
 
 
-def init_avito_browser(profile_dir: Path) -> uc.Chrome:
+def init_avito_browser(profile_dir: Path, *, headless: bool = True) -> uc.Chrome:
     """undetected-chromedriver вместо обычного Selenium — подтверждено
     вживую (2026-09-29): страница вакансии avito.ru отдала "Доступ
     ограничен: проверка безопасности" на запрос без реального
     браузерного отпечатка, тогда как страница поиска (/all/vakansii)
-    отдаётся анонимно без проблем. Тот же случай, что у LinkedIn/
-    Himalayas — обычный Selenium здесь не подтверждён."""
+    отдаётся анонимно без проблем. Как у LinkedIn, обычный Selenium здесь
+    не подтверждён."""
     profile_dir.mkdir(parents=True, exist_ok=True)
     clear_profile_cache(profile_dir)
     version_main = _installed_chrome_major_version()
@@ -41,12 +40,14 @@ def init_avito_browser(profile_dir: Path) -> uc.Chrome:
     def _build() -> uc.Chrome:
         options = uc.ChromeOptions()
         options.add_argument(f"--user-data-dir={profile_dir}")
-        options.add_argument("--start-maximized")
+        if headless:
+            options.add_argument("--window-size=1440,1000")
+        else:
+            options.add_argument("--start-maximized")
         options.add_argument("--disable-dev-shm-usage")
         options.add_argument("--disable-gpu")
         options.add_argument("--no-sandbox")
-        # Окно за краем экрана (shared_browser._hide) — без этих флагов
-        # Chrome может счесть его перекрытым и душить страницу.
+        # Не ограничивать фоновые таймеры Chrome.
         options.add_argument("--disable-background-timer-throttling")
         options.add_argument("--disable-backgrounding-occluded-windows")
         # ponytail: страница с плашкой "Продолжить" (VPN/другая
@@ -55,12 +56,16 @@ def init_avito_browser(profile_dir: Path) -> uc.Chrome:
         # read-timeout (120с) на каждой попытке. "eager" отдаёт
         # управление сразу после разбора DOM, не дожидаясь фоновых
         # запросов/пикселей — dismiss_vpn_notice успевает кликнуть.
+        options.add_experimental_option("prefs", {
+            "credentials_enable_service": False,
+            "profile.password_manager_enabled": False,
+        })
         options.page_load_strategy = "eager"
-        driver = uc.Chrome(options=options, version_main=version_main)
+        driver = uc.Chrome(options=options, version_main=version_main, headless=headless)
         driver.set_page_load_timeout(30)
         return driver
 
-    return hide_extra_window(launch_chrome_with_retry(_build, profile_dir))
+    return launch_chrome_with_retry(_build, profile_dir, force_cleanup=False)
 
 
 def dismiss_vpn_notice(driver) -> None:

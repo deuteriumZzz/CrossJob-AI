@@ -3,13 +3,14 @@ from __future__ import annotations
 import time
 from pathlib import Path
 from typing import Optional
-from urllib.parse import urlencode
 
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 
 from src.job_sources.block_detection import raise_if_page_blocked
 from src.job_sources.html_text import html_letter_to_plain_text
+from src.job_sources.http_session import SubmissionUncertain
+from src.job_sources.request_pacing import note_rate_limit, perform_reserved_request, wait_before_request
 from src.utils.chrome_utils import init_browser, is_driver_dead
 
 GJ_BASE = "https://geekjob.ru"
@@ -40,7 +41,6 @@ class GeekjobClient:
         self._driver: Optional[webdriver.Chrome] = None
 
     def __enter__(self) -> "GeekjobClient":
-        self._driver = init_browser(self.profile_dir)
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
@@ -57,31 +57,52 @@ class GeekjobClient:
             return self._driver, False
         return init_browser(self.profile_dir), True
 
-    def search_vacancies_html(
-        self, query: str, page: int = 1, filters: Optional[dict] = None
-    ) -> str:
-        driver, owns_it = self._acquire_driver()
-        try:
-            path = "/vacancies" if page == 1 else f"/vacancies/{page}"
-            params = {**(filters or {}), "qs": query}
-            driver.get(f"{GJ_BASE}{path}?{urlencode(params)}")
-            time.sleep(PAGE_LOAD_WAIT_SECONDS)
-            raise_if_page_blocked(driver)
-            return driver.page_source
-        finally:
-            if owns_it:
-                driver.quit()
+    def search_vacancies(self, query: str, page: int = 1, filters: Optional[dict] = None) -> list[dict]:
+        """Читает JSON, который страница GeekJob загружает для выдачи."""
+        import httpx
+        from src.job_sources.block_detection import raise_if_blocked
+        from src.job_sources.filters import parse_ru_date
+
+        wait_before_request("geekjob")
+        response = perform_reserved_request("geekjob", httpx.get,
+            f"{GJ_BASE}/json/find/vacancy",
+            params={**(filters or {}), "qs": query, "page": page},
+            timeout=20,
+            follow_redirects=True,
+        )
+        if response.status_code == 429:
+            note_rate_limit("geekjob", response.headers.get("Retry-After"))
+        raise_if_blocked(response)
+        response.raise_for_status()
+        payload = response.json()
+        rows = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(rows, list):
+            raise ValueError("GeekJob вернул неожиданный формат выдачи")
+        return [
+            {
+                "id": str(row["id"]),
+                "title": str(row.get("position") or ""),
+                "posted_at": parse_ru_date(str((row.get("log") or {}).get("modify") or "")),
+            }
+            for row in rows
+            if isinstance(row, dict) and row.get("id")
+        ]
 
     def get_vacancy_html(self, vacancy_id: str) -> str:
-        driver, owns_it = self._acquire_driver()
-        try:
-            driver.get(f"{GJ_BASE}/vacancy/{vacancy_id}")
-            time.sleep(PAGE_LOAD_WAIT_SECONDS)
-            raise_if_page_blocked(driver)
-            return driver.page_source
-        finally:
-            if owns_it:
-                driver.quit()
+        import httpx
+        from src.job_sources.block_detection import raise_if_blocked
+
+        wait_before_request("geekjob")
+        response = perform_reserved_request("geekjob", httpx.get,
+            f"{GJ_BASE}/vacancy/{vacancy_id}",
+            timeout=20,
+            follow_redirects=True,
+        )
+        if response.status_code == 429:
+            note_rate_limit("geekjob", response.headers.get("Retry-After"))
+        raise_if_blocked(response)
+        response.raise_for_status()
+        return response.text
 
     def apply(
         self, vacancy_url: str, profile_dir: Path, cover_letter: str = ""
@@ -104,8 +125,17 @@ class GeekjobClient:
         GetMatchClient.apply: после клика ищем textarea (если форма её
         показала) и вписываем письмо перед тем, как искать кнопку
         отправки — если поля нет, просто остаёмся на quick-apply."""
+        from src.job_sources.geekjob.http_apply import apply_http
+
+        result = apply_http(vacancy_url, profile_dir, cover_letter)
+        if result is not None:
+            return result
+        from src.job_sources.http_session import HttpSessionRequired
+        if getattr(self, "allow_browser_fallback", False) is not True:
+            raise HttpSessionRequired("GeekJob: требуется HTTP-сессия или поддерживаемая форма")
         driver = init_browser(profile_dir)
         try:
+            wait_before_request("geekjob")
             driver.get(vacancy_url)
             time.sleep(PAGE_LOAD_WAIT_SECONDS)
             raise_if_page_blocked(driver)
@@ -142,25 +172,26 @@ class GeekjobClient:
                     raise RuntimeError(
                         "geekjob: письмо не вставилось в поле — отклик не " "отправлен"
                     )
-            buttons[0].click()
-            time.sleep(1)
-            if cover_letter:
-                # Двухшаговая форма: после клика может появиться «Отправить».
-                submit_buttons = driver.find_elements(
-                    By.XPATH,
-                    '//button[contains(normalize-space(), "Отправить")]',
-                )
-                if not submit_buttons:
-                    # Без кнопки письмо не ушло, а было «отправлено» (6.11).
-                    return False
-                submit_buttons[0].click()
+            try:
+                buttons[0].click()
                 time.sleep(1)
-            # Вживую 6.11: после отклика кнопка вакансии становится «УЖЕ
-            # ОТКЛИКНУЛИСЬ». Клик сам по себе — не отклик.
-            time.sleep(2)
-            driver.get(vacancy_url)
-            time.sleep(PAGE_LOAD_WAIT_SECONDS)
-            body = driver.find_element(By.TAG_NAME, "body").text.lower()
-            return "уже откликнулись" in body
+                if cover_letter:
+                    submit_buttons = driver.find_elements(
+                        By.XPATH,
+                        '//button[contains(normalize-space(), "Отправить")]',
+                    )
+                    if submit_buttons:
+                        submit_buttons[0].click()
+                        time.sleep(1)
+                wait_before_request("geekjob")
+                driver.get(vacancy_url)
+                time.sleep(PAGE_LOAD_WAIT_SECONDS)
+                raise_if_page_blocked(driver)
+                body = driver.find_element(By.TAG_NAME, "body").text.lower()
+            except Exception as exc:
+                raise SubmissionUncertain("GeekJob: проверьте статус отклика") from exc
+            if "уже откликнулись" not in body:
+                raise SubmissionUncertain("GeekJob: отправка не подтверждена")
+            return True
         finally:
             driver.quit()

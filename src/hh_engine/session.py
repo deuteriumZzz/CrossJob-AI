@@ -28,7 +28,9 @@ def query_worker(config_dir: Path, command: str, value: str = "") -> Any:
         input="",  # капчу тут спросить некого — воркер вернёт ошибку
         capture_output=True,
         encoding="utf-8",
-        timeout=90,
+        # С запасом: запросы ИИ в чате/анкете идут через цепочку сетей
+        # и могут подождать, пока освободится бесплатная сеть.
+        timeout=600,
     )
     lines = done.stdout.strip().splitlines()
     message = json.loads(lines[-1]) if lines else {}

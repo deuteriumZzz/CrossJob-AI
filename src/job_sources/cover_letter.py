@@ -22,6 +22,12 @@ from src.libs.resume_and_cover_builder.module_loader import load_module
 # выставляется один раз за прогон в main.run_selected_sources, тем же
 # приёмом, что и global_config.API_KEY/STRINGS_MODULE_NAME чуть ниже.
 _cover_letter_style = "memorable"
+_cover_letter_prompt = ""
+
+
+def set_cover_letter_prompt(prompt: str) -> None:
+    global _cover_letter_prompt
+    _cover_letter_prompt = str(prompt or "").strip()[:8000]
 
 
 def set_cover_letter_style(style: str) -> None:
@@ -80,16 +86,8 @@ def generate_cover_letter_for_job(
     от PDF-версии шаблон) и с языком, принудительно закреплённым за
     русским, а не угаданным по тексту вакансии — определяющая ставка
     сделана на площадку, а не на язык конкретного объявления.
-    template="en_plain" — тот же обычный текстовый ответ, но на
-    английском, для англоязычных площадок с обычным полем/логом
-    (wellfound.com, himalayas.app — см. main.
-    search_and_apply_wellfound/search_and_apply_himalayas): раньше
-    для них тоже брался HTML-шаблон (как у LinkedIn) и HTML-теги
-    вручную вырезались после генерации — из-за этого в текст иногда
-    просачивались обрывки разметки вроде "><div". Отдельный
-    английский plain-текстовый шаблон
-    (plain_cover_letter_prompt_en/strings.py) не пишет HTML вообще,
-    поэтому вырезать нечего.
+    template="en_plain" — обычный текстовый ответ на английском,
+    без HTML-разметки.
     template="auto_plain" — тот же обычный текстовый ответ, но язык
     определяется по тексту вакансии, а не закреплён заранее; для
     LinkedIn (см. main.search_and_apply_linkedin) — там письмо тоже
@@ -146,6 +144,10 @@ def generate_cover_letter_for_job(
         strings.cover_letter_template = cover_letter_template_for(
             _cover_letter_style, language, strings.cover_letter_template
         )
+    if template != "html" and _cover_letter_prompt:
+        # ChatPromptTemplate treats braces as variables. Keep user text literal.
+        instructions = _cover_letter_prompt.replace("{", "{{").replace("}", "}}")
+        strings.cover_letter_template += "\n\nAdditional candidate instructions:\n" + instructions
     answerer = _llm_clj.LLMCoverLetterJobDescription(llm_api_key, strings)
     answerer.set_resume(resume_text)
     # template="ru_plain"/"en_plain" форсируют язык прямо в

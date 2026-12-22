@@ -35,7 +35,8 @@ FILTER_SUPPORT: dict[str, dict] = {
     },
     "getmatch": {
         "formats": True,
-        "salary": False,
+        "salary": True,
+        "employment": False,
         "levels": True,
         "period": True,
     },
@@ -47,22 +48,11 @@ FILTER_SUPPORT: dict[str, dict] = {
         "period": True,
     },
     "avito": {
-        "formats": "remote",
+        "formats": "single",
         "salary": False,
-        "levels": True,
+        "levels": False,
         "employment": "single",
         "period": False,
-    },
-    # Djinni принимает один employment (при двух сразу берёт remote) —
-    # фильтр ставим, только если выбран ровно один формат.
-    # Стаж у Djinni — exp_level (повторяемый, проверено вживую); «только с
-    # зарплатой» у сайта нет, поэтому её отсеиваем по самой вакансии.
-    "djinni": {
-        "formats": "single",
-        "salary": True,
-        "levels": True,
-        "employment": "single",
-        "period": True,
     },
     # GeekJob: rm=1 — удалённо, ih=1 — офис (inhouse), s=1&money — только с
     # зарплатой; своего «гибрида» и уровней нет.
@@ -71,33 +61,6 @@ FILTER_SUPPORT: dict[str, dict] = {
         "salary": True,
         "levels": False,
         "employment": "single",
-        "period": False,
-    },
-    # Wellfound ищет по /role/r/<роль> — это страница удалённых вакансий
-    # (/role/l/... — по городам), Himalayas целиком удалённая: формат
-    # «удалённо» у них уже есть сам по себе, остальных фильтров нет.
-    "wellfound": {"formats": "remote", "salary": False, "levels": False},
-    "himalayas": {
-        "formats": "remote",
-        "salary": True,
-        "levels": True,
-        "employment": True,
-        "period": False,
-    },
-    # Hirify: формат (удалёнка / офис), тип занятости и период — по данным
-    # самой вакансии; уровня и «только с зарплатой» в открытых данных нет.
-    "hirify": {
-        "formats": True,
-        "salary": False,
-        "levels": False,
-        "employment": True,
-        "period": True,
-    },
-    "talanto": {
-        "formats": True,
-        "salary": True,
-        "levels": True,
-        "employment": True,
         "period": True,
     },
 }
@@ -160,7 +123,7 @@ def parse_ru_date(text: str, today: Optional["date"] = None) -> str:
 
 def posted_too_old(posted_at: str, preferences: dict) -> bool:
     """True, если вакансия опубликована раньше выбранного периода.
-    Площадкам без своего фильтра по дате (Djinni, Habr) период применяем по
+    Для Habr период применяем по
     дате самой вакансии; неизвестная дата — не отсекаем."""
     days = posted_within_days(preferences)
     if not days or not posted_at:
@@ -234,30 +197,14 @@ _LINKEDIN_EXPERIENCE = {
     "senior": ["4"],
     "lead": ["5", "6"],
 }
-# GetMatch se= и Talanto levels= (у Talanto «middle» называется «mid»).
+# GetMatch se= uses seniority names.
 _GETMATCH_SENIORITY = {
     "junior": "junior",
     "middle": "middle",
     "senior": "senior",
     "lead": "lead",
 }
-_TALANTO_LEVELS = {
-    "junior": "junior",
-    "middle": "mid",
-    "senior": "senior",
-    "lead": "lead",
-}
 
-
-# Djinni exp_level — стаж в годах, повторяемый (проверено вживую
-# 2026-10-07: 1y — 1 стр., 2y — 2 стр., оба вместе — 3 стр.).
-_DJINNI_EXPERIENCE = {
-    "intern": ["no_exp"],
-    "junior": ["no_exp", "1y", "2y"],
-    "middle": ["3y", "4y", "5y"],
-    "senior": ["5y", "6y", "7y", "8y", "9y", "10y"],
-    "lead": ["6y", "7y", "8y", "9y", "10y"],
-}
 
 
 def _mapped(table: dict, chosen: list[str]) -> list[str]:
@@ -278,11 +225,10 @@ def hh_experience(preferences: dict) -> list[str]:
 
 
 def getmatch_seniority(preferences: dict) -> list[str]:
+    own = preferences.get("getmatch") or {}
+    if "seniority" in own:
+        return [v for v in own["seniority"] or [] if v in _GETMATCH_SENIORITY]
     return _mapped(_GETMATCH_SENIORITY, levels(preferences))
-
-
-def talanto_levels(preferences: dict) -> list[str]:
-    return _mapped(_TALANTO_LEVELS, levels(preferences))
 
 
 def habr_qualifications(preferences: dict) -> list[str]:
@@ -291,12 +237,6 @@ def habr_qualifications(preferences: dict) -> list[str]:
     return levels(preferences)
 
 
-def skip_remote_only_platform(preferences: dict) -> bool:
-    """Площадки, где все вакансии удалённые (Wellfound, Himalayas), нечего
-    делать тем, кто ищет только офис или гибрид: формат выбран, а
-    «удалённо» среди него нет."""
-    formats = work_formats(preferences)
-    return bool(formats) and "remote" not in formats
 
 
 # GetMatch l= (проверено вживую 2026-10-08 по чекбоксам и адресу): remote —
@@ -309,6 +249,9 @@ def getmatch_locations(preferences: dict) -> list[str]:
     """l= GetMatch из общих форматов. Офис и гибрид у сайта — один пункт
     «Офис или гибрид в …» (по городам), поэтому они идут вместе. Все
     форматы выбраны или ни одного — без фильтра."""
+    own = preferences.get("getmatch") or {}
+    if "search_locations" in own:
+        return [v for v in own["search_locations"] or [] if v in ["remote", *_GETMATCH_OFFICE_PLACES]]
     formats = work_formats(preferences)
     places: list[str] = []
     if "remote" in formats:
@@ -370,91 +313,21 @@ def linkedin_search_params(preferences: dict) -> dict:
     days = posted_within_days(preferences)
     if days:
         params["f_TPR"] = _LINKEDIN_PERIOD[days]
+    own = preferences.get("linkedin") or {}
+    for key, param in (("work_types", "f_WT"), ("experience_codes", "f_E"), ("job_types", "f_JT")):
+        if key in own:
+            if own[key]:
+                params[param] = ",".join(own[key])
+            else:
+                params.pop(param, None)
+    for key, param in (("company_ids", "f_C"), ("industry_ids", "f_I"), ("function_ids", "f_F")):
+        if own.get(key):
+            params[param] = ",".join(own[key])
+    if own.get("sort_by") == "DD":
+        params["sortBy"] = "DD"
     return params
 
 
-def djinni_experience(preferences: dict) -> list[str]:
-    return _mapped(_DJINNI_EXPERIENCE, levels(preferences))
-
-
-def talanto_salary_params(preferences: dict) -> str:
-    """«Только с зарплатой» у Talanto: salary_min=1 оставляет только
-    вакансии с указанной зарплатой (проверено вживую 2026-10-07: без
-    фильтра 16 из 35 «зарплата не указана», с ним — 0)."""
-    if preferences.get("only_with_salary"):
-        return "&salary_min=1&salary_input_currency=USD"
-    return ""
-
-
-# Talanto work_types (повторяемый) и period (проверено вживую 2026-10-08:
-# «python»: full 465, part 10, оба вместе 475; период — сутки 14, три дня
-# 59, неделя 161, месяц 671). part_time и internship сайт не знает.
-_TALANTO_WORK_TYPES = {
-    "full": "full",
-    "part": "part",
-    "project": "contract",
-    "internship": "intern",
-}
-_TALANTO_PERIOD = {1: "day", 3: "three_days", 7: "week", 30: "month"}
-
-
-def talanto_extra_query(preferences: dict) -> str:
-    """Хвост адреса Talanto: зарплата, тип занятости и период."""
-    query = talanto_salary_params(preferences)
-    for kind in employment_types(preferences):
-        query += f"&work_types={_TALANTO_WORK_TYPES[kind]}"
-    days = posted_within_days(preferences)
-    if days:
-        query += f"&period={_TALANTO_PERIOD[days]}"
-    return query
-
-
-# Himalayas (проверено вживую 2026-10-08 в вашем окне бота): type= и
-# experience= — списки через запятую; salary-required=true — «только с
-# зарплатой». Сайт целиком удалённый, формат и период не нужны.
-_HIMALAYAS_TYPE = {
-    "full": "full-time",
-    "part": "part-time",
-    "project": "contractor",
-    "internship": "intern",
-}
-_HIMALAYAS_EXPERIENCE = {
-    "intern": ["entry-level"],
-    "junior": ["entry-level"],
-    "middle": ["mid-level"],
-    "senior": ["senior"],
-    "lead": ["manager"],
-}
-
-
-def himalayas_query(preferences: dict) -> str:
-    """Хвост адреса Himalayas: тип работы, уровень, «только с зарплатой»."""
-    query = ""
-    types = [_HIMALAYAS_TYPE[e] for e in employment_types(preferences)]
-    if types:
-        query += "&type=" + ",".join(types)
-    experience = _mapped(_HIMALAYAS_EXPERIENCE, levels(preferences))
-    if experience:
-        query += "&experience=" + ",".join(experience)
-    if preferences.get("only_with_salary"):
-        query += "&salary-required=true"
-    return query
-
-
-def djinni_employment(preferences: dict) -> Optional[str]:
-    """employment у Djinni: remote или office (офис, в том числе гибрид).
-    Проверено на сайте: employment=remote — удалённые, office — почти
-    без удалённых; два значения сразу дают только удалённые, поэтому
-    ставим фильтр лишь при одном выбранном формате."""
-    formats = work_formats(preferences)
-    if formats == ["remote"]:
-        return "remote"
-    if formats in (["onsite"], ["hybrid"]):
-        return "office"
-    # Формат не выбран — параметр свободен для «частичной занятости».
-    if not formats and single_employment(preferences) == "part_time":
-        return "parttime"
-    return None
 
 
 def geekjob_search_params(preferences: dict) -> dict:
@@ -464,6 +337,7 @@ def geekjob_search_params(preferences: dict) -> dict:
     страница её из адреса не читает — поэтому её здесь нет. Формат ставится
     при одном выбранном (удалённо или офис), «гибрида» на сайте нет."""
     params: dict = {}
+    source = preferences.get("geekjob") or {}
     if single_employment(preferences) == "part_time":
         params["pt"] = "1"
     formats = work_formats(preferences)
@@ -471,18 +345,24 @@ def geekjob_search_params(preferences: dict) -> dict:
         params["rm"] = "1"
     elif formats == ["onsite"]:
         params["ih"] = "1"
-    if preferences.get("only_with_salary"):
+    tags = str(source.get("search_tags") or "").split(",")
+    tags = list(dict.fromkeys(t.strip() for t in tags if t.strip().isdigit()))
+    if tags:
+        params["t"] = ",".join(tags)
+    if source.get("relocate") is True:
+        params["rl"] = "1"
+    if source.get("exclude_agencies") is True:
+        params["na"] = "1"
+    if source.get("sort") in (1, 2):
+        params["sort"] = str(source["sort"])
+    try:
+        salary = int(source.get("min_salary") or 0)
+    except (TypeError, ValueError):
+        salary = 0
+    if preferences.get("only_with_salary") or 0 < salary <= 10_000_000:
         params["s"] = "1"
-        params["money"] = "10000"  # нижняя граница ползунка — «любая»
+        params["money"] = str(salary if 0 < salary <= 10_000_000 else 10000)
     return params
-
-
-# Talanto work_formats: remote, hybrid, office (проверено кликами).
-_TALANTO_FORMAT = {"remote": "remote", "hybrid": "hybrid", "onsite": "office"}
-
-
-def talanto_work_formats(preferences: dict) -> list[str]:
-    return [_TALANTO_FORMAT[f] for f in work_formats(preferences)]
 
 
 def support_matrix() -> dict[str, dict]:

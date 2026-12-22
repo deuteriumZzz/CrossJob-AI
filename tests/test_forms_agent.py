@@ -1,27 +1,48 @@
+from types import SimpleNamespace
+
+import pytest
+
 from src.direct import forms_agent as fa
+
+
+@pytest.fixture(autouse=True)
+def fast_forms_clock(monkeypatch):
+    now = [0.0]
+
+    def sleep(seconds):
+        now[0] += seconds
+
+    monkeypatch.setattr(fa, "time", SimpleNamespace(time=lambda: now[0], sleep=sleep))
 
 LINK = "https://boards.greenhouse.io/acme/jobs/1"
 ITEM = {"link": LINK, "company": "Acme", "title": "Backend"}
 
 
 class FakeDriver:
-    """Форма с вопросами; _FILL_JS «заполняет», если вопрос есть."""
+    """Форма из страниц с вопросами; _FILL_JS «заполняет», «Далее» листает."""
 
-    def __init__(self, questions):
-        self.questions = questions
+    def __init__(self, *pages, url="https://forms.yandex.ru/u/1"):
+        self.pages = list(pages) or [[]]
+        self.page = 0
         self.filled = {}
+        self.current_url = url
 
     def execute_script(self, script, *args):
         if script is fa._QUESTIONS_JS:
-            return self.questions
+            return self.pages[self.page]
         if script is fa._FILL_JS:
-            self.filled[args[0]] = args[1]
+            self.filled[(self.page, args[0])] = args[1]
             return True
+        if script is fa._CLICK_JS:  # «Далее», пока есть страницы
+            if self.page + 1 < len(self.pages):
+                self.page += 1
+                return True
+            return False
         raise AssertionError("неожиданный скрипт")
 
 
 def prefs(mode="sure", conf=80, unknown=True):
-    return {"form_mode": mode, "form_conf": conf, "form_unknown": unknown, "form_notify": False}
+    return {"form_mode": mode, "form_conf": conf, "form_unknown": unknown}
 
 
 def filled_ok(driver, link):
@@ -57,7 +78,8 @@ def test_submits_when_sure(tmp_path):
 
     rec = fa.process(driver, ITEM, prefs(), store, filled_ok, ask, "", send=lambda d: "gone")
     assert rec["state"] == "gone" and rec["by"] == "agent"
-    assert driver.filled == {0: "6"}
+    assert driver.filled == {(0, 0): "6"}
+    assert rec["answers"] == {"Years of Python *": "6"}
     assert fa.site_of(LINK) in store.known_sites()
 
 
@@ -76,8 +98,8 @@ def test_low_confidence_and_choices_wait_for_human(tmp_path):
 
     rec = fa.process(FakeDriver(q), ITEM, prefs(), store, filled_ok, ask, "", send=never_send)
     assert rec["state"] == "check" and rec["confidence"] == 40
-    choice = [{"i": 0, "kind": "choice", "label": "Sponsorship *", "options": []}]
-    rec = fa.process(FakeDriver(choice), ITEM, prefs("agent"), store, filled_ok, ask, "", send=never_send)
+    choice = [{"i": 0, "kind": "one", "required": True, "label": "Sponsorship", "options": ["Да", "Нет"]}]
+    rec = fa.process(FakeDriver(choice), ITEM, prefs("agent"), store, filled_ok, lambda s, u: "[]", "", send=never_send)
     assert rec["state"] == "need"
 
 
@@ -120,3 +142,52 @@ def test_queue_takes_only_fillable_not_sent(tmp_path):
 def test_settings_defaults_are_safe():
     assert fa.settings({})["form_mode"] == "me"
     assert fa.settings({"direct": {"form_mode": "bogus"}})["form_mode"] == "me"
+
+
+def test_multi_page_form_from_chat_is_filled_then_submitted(tmp_path, monkeypatch):
+    store = fa.FormStore(tmp_path)
+    link = "https://forms.yandex.ru/u/abc"
+    assert store.add_chat(link, "Электрострой", "Python", "42")
+    assert not store.add_chat(link, "Электрострой", "Python", "42")  # второй раз не добавляем
+    assert [q["link"] for q in fa.queue({}, store)] == [link]
+    pages = (
+        [{"i": 0, "kind": "text", "required": True, "label": "ФИО", "options": []}],
+        [{"i": 0, "kind": "one", "required": True, "label": "Воинский статус", "options": ["Годен", "Не годен"]},
+         {"i": 1, "kind": "text", "required": False, "label": "Комментарий", "options": []}],
+    )
+    replies = iter(['[{"i": 0, "value": "Иванов Иван", "confidence": 95}]', '[{"i": 0, "value": "Не годен", "confidence": 90}]'])
+    driver = FakeDriver(*pages)
+    item = {"link": link, "company": "Электрострой", "title": "Python"}
+    rec = fa.process(driver, item, prefs(), store, filled_ok, lambda s, u: next(replies), "", send=lambda d: "gone")
+    assert rec["state"] == "gone"  # необязательный «Комментарий» без ответа не мешает
+    assert driver.filled == {(0, 0): "Иванов Иван", (1, 0): "Не годен"}
+    assert fa.queue({}, store) == []
+
+
+def test_login_wall_goes_to_human(tmp_path):
+    store = fa.FormStore(tmp_path)
+    driver = FakeDriver(url="https://accounts.google.com/signin")
+    rec = fa.process(driver, ITEM, prefs("agent"), store, filled_ok, None, "", send=never_send)
+    assert rec["state"] == "need" and "войти" in rec["note"]
+
+
+def test_saved_answers_refill_for_review(monkeypatch):
+    monkeypatch.setattr(fa, "open_page", lambda d, link: ["page"])
+    driver = FakeDriver([{"i": 0, "kind": "text", "required": True, "label": "ФИО", "options": []},
+                         {"i": 1, "kind": "text", "required": True, "label": "Новое", "options": []}])
+    fa.fill_saved(driver, "https://forms.gle/x", {"ФИО": "Иванов Иван"})
+    assert driver.filled == {(0, 0): "Иванов Иван"}
+
+
+def test_chat_forms_collected_from_employer_messages(tmp_path):
+    store = fa.FormStore(tmp_path)
+    chats = [
+        {"id": 1, "company": "Электрострой", "title": "Python", "mine": False, "state": "INTERVIEW",
+         "last": "Заполните анкету: https://forms.yandex.ru/u/6acc."},
+        {"id": 2, "company": "A", "title": "B", "mine": True, "last": "https://forms.gle/mine"},
+        {"id": 3, "company": "C", "title": "D", "mine": False, "state": "DISCARD", "last": "https://forms.gle/x"},
+        {"id": 4, "company": "E", "title": "F", "mine": False, "last": "https://teamspace.live/v?ID=20"},
+    ]
+    assert fa.collect_chat_forms(chats, store) == 1
+    assert list(store.all()) == ["https://forms.yandex.ru/u/6acc"]
+    assert store.all()["https://forms.yandex.ru/u/6acc"]["chat_id"] == "1"

@@ -5,7 +5,20 @@
 .plats button[aria-selected=true]{color:var(--t1)}
 .plats .bmk,.plats .ric{width:20px;height:20px;border-radius:7px;flex:none}
 .plats .bmk{border-radius:50%}
+.plats .bmk.brand-icon{border-radius:3px;object-fit:contain}
 .plats .ric svg{width:12px;height:12px}
+.plats .platform-mark{display:grid;place-items:center;width:20px;height:20px;border-radius:7px;color:white;font:700 11px/1 var(--f);flex:none}
+.plats .avito-mark{background:#0878f9}
+.plats .getmatch-mark{background:#7664e8}
+.plats .geekjob-mark{background:#202b3d;border:1px solid #536078;font-size:9px}
+#set .platform-filter-form,#set #hh-native-settings{gap:14px}
+#set .platform-filter-form fieldset,#set #hh-native-settings fieldset{min-width:0;border:1px solid var(--strong);border-radius:12px;padding:12px;display:flex;flex-wrap:wrap;gap:10px}
+#set .platform-filter-form legend,#set #hh-native-settings legend{padding:0 5px;color:var(--t2);font-size:13px}
+#set .platform-form-title{margin:4px 0 0;color:var(--t1);font:650 16px/1.35 var(--f)}
+#set .platform-filter-form label.stack,#set #hh-native-settings label.stack{gap:6px;color:var(--t1);font-size:14px}
+#set .platform-filter-form input[type=checkbox],#set #hh-native-settings input[type=checkbox]{accent-color:var(--red)}
+#set [data-platform-auth] .row{padding:4px 0}
+#set [data-platform-auth] .hint{margin:0}
 .plens{position:absolute;top:5px;bottom:5px;left:0;border-radius:15px;background:var(--s3);box-shadow:0 2px 8px rgba(0,0,0,.25);transition:transform .45s var(--spring),width .45s var(--spring)}
 .platIn{animation:platIn .45s var(--spring) both}
 @keyframes platIn{from{opacity:0;transform:translateY(12px) scale(.985)}}
@@ -146,6 +159,39 @@
 [data-theme=light] .ai-provider-badge img.ai-mark-dark {display:none}
 [data-theme=light] .ai-provider-badge img.ai-mark-light {display:block}
 
+/* Цепочка сетей в листе «Нейросеть» */
+.ai-prov{cursor:pointer}
+.ai-prov.on{border-color:#ef4444;background:rgba(239,68,68,.1)}
+.ai-prov.off{opacity:.55}
+.ai-prov .tg{flex:none}
+
 /* Phosphor: заливка вместо обводки */
 svg.i.ph{fill:currentColor;stroke:none}
 svg.i.ph [opacity]{opacity:.28}
+
+/* Единые скруглённые подсветки строк/фолдов/списков: без квадратных полос на hover, active и focus */
+.row.tap, .fh, .ar, .nt { position: relative; isolation: isolate; }
+.row.tap::before, .fh::before, .ar::before, .nt::before {
+  content: "";
+  position: absolute;
+  inset: 2px 6px;
+  border-radius: 14px;
+  background: transparent;
+  pointer-events: none;
+  z-index: -1;
+  transition: background .18s var(--ease), box-shadow .18s var(--ease);
+}
+@media (hover: hover) {
+  .row.tap:hover, .fh:hover { background: transparent !important; }
+  .row.tap:hover::before, .fh:hover::before { background: var(--s2); }
+}
+.row.tap:active, .fh:active, .ar:active, .nt:active { background: transparent !important; }
+.row.tap:active::before, .fh:active::before, .ar:active::before, .nt:active::before { background: var(--s2); }
+.row.tap:focus-visible, .fh:focus-visible, .ar:focus-visible, .nt:focus-visible {
+  outline: none;
+}
+.row.tap:focus-visible::before, .fh:focus-visible::before, .ar:focus-visible::before, .nt:focus-visible::before {
+  background: var(--s2);
+  box-shadow: 0 0 0 2px var(--red);
+}
+.lnk, .qn-q { border-radius: 6px; }

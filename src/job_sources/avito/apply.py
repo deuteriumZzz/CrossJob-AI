@@ -18,19 +18,33 @@ PAGE_LOAD_WAIT_SECONDS = 4
 _APPLY_TEXT_MARKERS = ("откликнуться", "отправить резюме", "откликнулись")
 
 
-def apply_to_job(driver, job_link: str) -> bool:
-    driver.get(job_link)
-    time.sleep(PAGE_LOAD_WAIT_SECONDS)
-    dismiss_vpn_notice(driver)
-    raise_if_page_blocked(driver)
+from src.job_sources.avito.search import _navigate_protected
+from src.job_sources.http_session import SubmissionUncertain
 
-    for el in driver.find_elements(By.CSS_SELECTOR, 'button, a[role="button"]'):
-        if not el.is_displayed():
-            continue
+
+def apply_to_job(driver, job_link: str, dry_run: bool = False, careful: bool = True) -> bool:
+    if driver is None:
+        raise RuntimeError("Avito: HTTP application is unavailable; browser session required")
+    _navigate_protected(driver, job_link, careful)
+    buttons = [
+        el for el in driver.find_elements(By.CSS_SELECTOR, 'button, a[role="button"]')
+        if el.is_displayed()
+    ]
+    if any("откликнулись" in (el.text or "").lower() for el in buttons):
+        return False
+    for el in buttons:
         text = (el.text or "").strip().lower()
-        if any(marker in text for marker in _APPLY_TEXT_MARKERS):
+        if not any(marker in text for marker in _APPLY_TEXT_MARKERS):
+            continue
+        if dry_run:
+            return True
+        try:
             driver.execute_script("arguments[0].click();", el)
-            return _wait_responded(driver)
+            if _wait_responded(driver):
+                return True
+        except Exception as exc:
+            raise SubmissionUncertain("Avito submission could not be confirmed") from exc
+        raise SubmissionUncertain("Avito did not confirm the submission")
     return False
 
 

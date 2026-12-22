@@ -137,39 +137,13 @@ def summarize_usage(output_folder: Path) -> dict:
 
 def daily_token_limit_reached(output_folder: Path, limit: int) -> bool:
     """True — сегодняшний расход токенов ИИ достиг дневного лимита.
-    В отличие от check_and_mark_alert ($-порог, уведомление один раз в
-    день) — это реальный дневной бюджет ИИ: считается для любого
-    провайдера (токены есть всегда, $ — только для OpenAI, см.
-    estimate_cost_usd), и вызывающий код (main._total_daily_limit_reached)
-    останавливает дальнейшие отклики за сегодня, а не только уведомляет."""
+    Это реальный дневной бюджет ИИ: считается для любого провайдера
+    (токены есть всегда, $ — только для OpenAI, см. estimate_cost_usd), и
+    вызывающий код (main._total_daily_limit_reached) останавливает
+    дальнейшие отклики за сегодня."""
     if limit <= 0:
         return False
     return summarize_usage(output_folder)["today_tokens"] >= limit
-
-
-def _alert_state_path(output_folder: Path) -> Path:
-    return output_folder / ".llm_usage_alert.json"
-
-
-def check_and_mark_alert(output_folder: Path, threshold_usd: float) -> bool:
-    """True, если сегодняшняя $-стоимость только что впервые за
-    сегодня превысила threshold_usd — вызывающий код должен отправить
-    уведомление ровно один раз. До конца дня дальше возвращает False,
-    даже если расходы продолжают расти (иначе демон спамил бы
-    уведомление на каждом тике, пока порог превышен)."""
-    cost = summarize_usage(output_folder)["today_cost_usd"]
-    if cost is None or cost < threshold_usd:
-        return False
-    path = _alert_state_path(output_folder)
-    today = datetime.now(timezone.utc).date().isoformat()
-    with state_file_lock(path):
-        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-        if data.get("last_alert_date") == today:
-            return False
-        data["last_alert_date"] = today
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data), encoding="utf-8")
-    return True
 
 
 def _health_path(output_folder: Path) -> Path:
@@ -296,25 +270,6 @@ def llm_exhausted_today(output_folder: Path) -> bool:
     показать."""
     health = llm_health_today(output_folder)
     return health["error"] >= 3 and health["ok"] == 0
-
-
-def check_and_mark_llm_exhausted_alert(output_folder: Path) -> bool:
-    """True — впервые за сегодня видно llm_exhausted_today() —
-    вызывающий код должен уведомить ровно один раз. Тот же
-    debounce-паттерн, что и check_and_mark_alert для расходов (общий
-    файл состояния, отдельный ключ)."""
-    if not llm_exhausted_today(output_folder):
-        return False
-    path = _alert_state_path(output_folder)
-    today = datetime.now(timezone.utc).date().isoformat()
-    with state_file_lock(path):
-        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-        if data.get("last_llm_exhausted_alert_date") == today:
-            return False
-        data["last_llm_exhausted_alert_date"] = today
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data), encoding="utf-8")
-    return True
 
 
 class UsageCallback(BaseCallbackHandler):

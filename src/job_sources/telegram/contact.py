@@ -72,50 +72,28 @@ def post_recipient_options(text: str, channel: str) -> list[dict]:
 
 
 def normalize_post_contacts(post: dict) -> dict:
-    """Восстанавливает адреса в старом посте без записи в историю.
-
-    Сохранённый список сохраняем: раньше под ним могли быть черновики
-    и отправки. Из текста добавляем только отсутствующие адреса.
-    """
+    """Restore missing contacts from older posts."""
     text = str(post.get("text") or "")
     channel = str(post.get("channel") or "")
-    hirify = post.get("source") == "hirify"
     stored = [
-        item
-        for item in post.get("contacts") or []
+        item for item in post.get("contacts") or []
         if isinstance(item, dict)
         and item.get("kind") in {"telegram", "email", "linkedin"}
         and isinstance(item.get("value"), str)
         and item["value"]
     ]
     known = {(item["kind"], item["value"].lower()) for item in stored}
-    recovered = (
-        []
-        if hirify
-        else [
-            item
-            for item in contacts_from_text(text, exclude=(channel,))
-            if (item["kind"], item["value"].lower()) not in known
-        ]
-    )
-    options = [] if hirify else post_recipient_options(text, channel)
+    recovered = [
+        item for item in contacts_from_text(text, exclude=(channel,))
+        if (item["kind"], item["value"].lower()) not in known
+    ]
+    options = post_recipient_options(text, channel)
     option_keys = {(c["kind"], c["value"].lower()) for c in options}
-    stored_options = [
-        {
-            "kind": item["kind"],
-            "value": item["value"],
-            "source": ("manual" if item.get("source") == "manual" else "hirify"),
-        }
+    manual_options = [
+        {"kind": item["kind"], "value": item["value"], "source": "manual"}
         for item in stored
-        if (
-            item.get("source") == "manual"
-            or (hirify and str(item.get("source", "")).startswith("Hirify:"))
-        )
+        if item.get("source") == "manual"
         and item["kind"] in {"telegram", "email"}
         and (item["kind"], item["value"].lower()) not in option_keys
     ]
-    return {
-        **post,
-        "contacts": stored + recovered,
-        "recipient_options": options + stored_options,
-    }
+    return {**post, "contacts": stored + recovered, "recipient_options": options + manual_options}

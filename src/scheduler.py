@@ -9,8 +9,6 @@ from typing import Any, Callable, Mapping, Optional
 
 from config import APPLICATION_RETENTION_DAYS, COVER_LETTER_RETENTION_DAYS
 from src.job_sources.applied_log import AppliedLog
-from src.job_sources.llm_usage import check_and_mark_alert
-from src.job_sources.telegram_notify import notify_from_secrets
 from src.logging import logger
 from src.scheduler_state import (
     get_idle_streak,
@@ -36,9 +34,6 @@ CONTINUOUS_CYCLE_SOURCES = {
     "getmatch",
     "linkedin",
     "habr_career",
-    "wellfound",
-    "himalayas",
-    "djinni",
     "avito",
     # Чат HH (автоответ, досылка письма, напоминания) — свой ход в том
     # же круге, после площадок, а не прицеп к каждому ходу HH и не
@@ -66,10 +61,9 @@ def _idle_interval_hours(gap_hours: float, idle_streak: int) -> float:
     return gap_hours
 
 
-# Как часто проверять ответы, если в настройках не задано: команды боту —
-# каждые 3 минуты, ответы HR — чаще, чем поиск вакансий.
+# Как часто проверять ответы, если в настройках не задано: ответы HR —
+# чаще, чем поиск вакансий.
 CHECK_INTERVAL_HOURS = {
-    "check_telegram_commands": 0.05,
     "check_telegram_replies": 0.5,
     "check_email_replies": 1,
     "check_hh_replies": 1,
@@ -111,8 +105,8 @@ class Scheduler:
     def due_sources(self) -> list[str]:
         if self.paused:
             return []
-        # «Пауза на всё»: от вашего имени ничего не уходит, но ответы HR и
-        # команды боту читаются (см. src/utils/pause_all.py).
+        # «Пауза на всё»: от вашего имени ничего не уходит, но ответы HR
+        # читаются (см. src/utils/pause_all.py).
         paused_all = is_paused(self.output_folder)
         due = []
         for name in self.source_map:
@@ -161,9 +155,21 @@ class Scheduler:
         """Запуск источника; источник со stop_event получает его, и он сам
         срабатывает через TURN_TIME_LIMIT_SECONDS."""
         fn = self.source_map[name]
+        # Стиль сопроводительного письма — глобальная настройка модуля
+        # откликов (см. cover_letter.py). run_selected_sources выставляет
+        # её только для ручного прогона, поэтому плановые запуски раньше
+        # всегда шли «запоминающимся» независимо от limits в конфиге.
+        from src.job_sources.cover_letter import set_cover_letter_prompt, set_cover_letter_style
+
+        set_cover_letter_prompt((self.parameters.get("limits") or {}).get("cover_letter_prompt", ""))
+
+        set_cover_letter_style(
+            (self.parameters.get("limits") or {}).get("cover_letter_style")
+            or "memorable"
+        )
         # Предохранитель на 40 минут — у каждого источника, который умеет
         # останавливаться (stop_event): и у площадок круга, и у сборщиков
-        # Базы (Talanto, Hirify), которым раньше он не включался.
+        # Базы, которым раньше он не включался.
         if "stop_event" not in inspect.signature(fn).parameters:
             return fn(self.parameters, self.llm_api_key)
         stop = self.stop_event if TURN_TIME_LIMIT_SECONDS is None else threading.Event()
@@ -181,7 +187,7 @@ class Scheduler:
     def _supervise_gateway(self) -> None:
         """Шлюз Telegram сам поднимается, если поток умер (раньше он жил и
         гас только вместе с планировщиком). Не чаще раза в 30 секунд; после
-        3 неудач подряд — одно сообщение в Telegram (не чаще раза в час)."""
+        3 неудач подряд предупреждение в лог (не чаще раза в час)."""
         from src.job_sources.telegram.watcher import (
             active_watcher,
             start_telegram_watcher,
@@ -207,15 +213,15 @@ class Scheduler:
             logger.warning(f"Telegram-шлюз не поднялся: {e}")
             if self._gateway_failures >= 3 and now - self._gateway_alerted > 3600:
                 self._gateway_alerted = now
-                notify_from_secrets(
-                    self.parameters,
-                    "CrossJob-AI: Telegram-шлюз не поднимается "
-                    f"({self._gateway_failures} попытки подряд): {e}",
+                logger.error(
+                    f"Telegram-шлюз не поднимается: {self._gateway_failures} "
+                    "неудачных попыток подряд."
                 )
 
     def _check_disk_space(self) -> None:
-        """Раз в час проверяет свободное место: при <2 ГБ — одно сообщение
-        в сутки (на 2.10 нехватка места молча роняла Telegram-шлюз)."""
+        """Раз в час проверяет свободное место: при <2 ГБ — предупреждение
+        в лог не чаще раза в сутки (на 2.10 нехватка места молча роняла
+        Telegram-шлюз)."""
         now = self.now_fn().timestamp()
         if now - self._disk_checked < 3600:
             return
@@ -226,17 +232,15 @@ class Scheduler:
             return
         if free < MIN_FREE_DISK_BYTES and now - self._disk_alerted > 86400:
             self._disk_alerted = now
-            notify_from_secrets(
-                self.parameters,
-                "CrossJob-AI: на диске осталось "
-                f"{free / 1024**3:.1f} ГБ — при нехватке места падают шлюз "
-                "Telegram и браузеры. Освободите место.",
+            logger.warning(
+                f"Мало свободного места: {free // (1024 ** 3)} ГБ — "
+                "рекомендуется освободить диск."
             )
 
     def _check_shared_errors(self) -> None:
         """Одна и та же ошибка у трёх и более площадок за последние 3 часа —
         значит, ломается общее (ключ ИИ, браузер, сеть), а не одна площадка:
-        одно сообщение на такую ошибку в сутки."""
+        предупреждение в лог не чаще раза в сутки на такую ошибку."""
         now = self.now_fn()
         since = now - timedelta(hours=3)
         by_error: dict[str, list[str]] = {}
@@ -257,10 +261,9 @@ class Scheduler:
             stamp = now.timestamp()
             if len(names) >= 3 and stamp - self._error_alerted.get(key, 0.0) > 86400:
                 self._error_alerted[key] = stamp
-                notify_from_secrets(
-                    self.parameters,
-                    f"CrossJob-AI: одна ошибка у {len(names)} площадок "
-                    f"({', '.join(sorted(names))}): {key}",
+                logger.warning(
+                    f"Одна и та же ошибка у {len(names)} площадок за 3 часа "
+                    f"({', '.join(names)}): {key}"
                 )
 
     def _continuous(self) -> bool:
@@ -291,8 +294,7 @@ class Scheduler:
             waits = {n: get_next_run(self.output_folder, n) for n in due_cycle}
             due_cycle.sort(key=lambda n: (waits[n] is not None, waits[n] or 0))
             # Сначала быстрые check_*, затем ход площадки (отклики — главное),
-            # и только потом сборщики контактов (Hirify, Talanto, сайты
-            # компаний): их полный проход долгий (9.10: Hirify без лимита
+            # и только потом сборщики контактов (сайты\n            # компаний): их полный проход долгий (9.10: источник без лимита
             # занял очередь, и ни одна площадка не стартовала 13 минут).
             checks = [n for n in due_rest if n.startswith("check_")]
             collectors = [n for n in due_rest if not n.startswith("check_")]
@@ -328,11 +330,6 @@ class Scheduler:
                     run_at,
                     error=str(e),
                 )
-                notify_from_secrets(
-                    self.parameters,
-                    f"CrossJob-AI (демон): {name} упал во время "
-                    f"планового запуска — {e}",
-                )
                 continue
             if result is DEFER_TO_NEXT_TURN:
                 # The manual captcha window has ended. Requeue from the
@@ -358,7 +355,6 @@ class Scheduler:
                 idle_streak=idle_streak,
             )
 
-        self._check_llm_cost_alert()
         self._purge_old_cover_letters()
         self._purge_old_applications()
 
@@ -388,18 +384,6 @@ class Scheduler:
             logger.info(
                 f"Application history cleanup: removed {removed} "
                 f"record(s) older than {retention_days}d."
-            )
-
-    def _check_llm_cost_alert(self) -> None:
-        threshold = (self.parameters.get("limits") or {}).get(
-            "llm_daily_cost_alert_usd"
-        )
-        if not threshold:
-            return
-        if check_and_mark_alert(self.output_folder, float(threshold)):
-            notify_from_secrets(
-                self.parameters,
-                f"CrossJob-AI: расходы на LLM сегодня превысили " f"${threshold}.",
             )
 
     def stop(self) -> None:
