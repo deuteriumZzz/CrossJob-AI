@@ -585,12 +585,6 @@
     const best = pool.slice().sort((a, b) => t(b) - t(a))[0];
     return best ? best.key : '';
   }
-  function seatMood(seat) {
-    const b = AG.branches.find(x => x.key === seat);
-    if (!b) return 'idle';
-    if (/^(Нужна|Не смог|Не узнал|Форма просит|Ждёт вас|Сайт показал)/.test(b.text)) return 'oops';
-    return b.state === 'on' ? (seat === 'form' ? 'pen' : 'think') : 'done';
-  }
   function treeHtml(big) {
     const seat = AG.seat, i = AG.branches.findIndex(x => x.key === seat);
     const tips = AG.branches.map(x => '<span class="ag-tip b-' + x.key + ' s-' + x.state + (x.key === seat ? ' is-seat' : '') + '"' +
@@ -600,7 +594,7 @@
     const pos = i < 0 ? '0px' : 'calc(var(--root) + (100% - var(--root)) * ' + ((i + .5) / n).toFixed(4) + ' - var(--ks) / 2)';
     return '<span class="ag-tree' + (big ? ' big' : '') + (i < 0 ? ' at-root' : '') + '" style="--n:' + n + ';--pos:' + pos + '" role="img" aria-label="' +
       esc(AG.branches.map(x => x.label + ': ' + (x.state === 'on' ? 'работает' : x.state === 'armed' ? 'ждёт' : 'выключен')).join('; ')) + '">' +
-      '<span class="ag-trunk" aria-hidden="true"></span>' + tips + '<span class="ag-kase">' + kase(seatMood(seat)) + '</span></span>';
+      '<span class="ag-trunk" aria-hidden="true"></span>' + tips + '<span class="ag-kase">' + (AG.branches[i] ? buddy(seat, buddyMood(AG.branches[i])) : kase('idle')) + '</span></span>';
   }
   // Кейс прыгает дугой с того места, где сидел, на новую ветку; без движения — просто пересаживается
   const kaseX = () => [...document.querySelectorAll('[data-ag-tree] .ag-kase')].map(el => el.getBoundingClientRect().left);
@@ -622,7 +616,14 @@
      на названии. Наведение — карточка «что делает», клик закрепляет её с кнопками «туда» и «журнал». */
   const NAV_HOST = { search: '[data-tab="home"]', bot: '[data-tab="stats"]', form: '[data-act="forms"]', mail: '[data-act="forms"]' };
   const NAV_GO = { bot: ['Открыть чаты', () => show('stats')], search: ['К поиску', () => show('home')], form: ['К анкетам', () => ACT.forms()], mail: ['К рассылке', () => ACT.forms()] };
-  const NAV_SAY = { on: 'работает', armed: 'ждёт дела', off: 'выключен · спит' };
+  const NAV_SAY = { on: 'работает', armed: 'ждёт дела · дремлет', off: 'выключен · спит' };
+  const ART = {
+    bot: '<path d="M6 4.5h12a3 3 0 0 1 3 3V14a3 3 0 0 1-3 3h-5.5L8 20.5V17H6a3 3 0 0 1-3-3V7.5a3 3 0 0 1 3-3z"/><g class="p-dots" fill="currentColor" stroke="none"><circle cx="8.2" cy="10.8" r="1.3"/><circle cx="12" cy="10.8" r="1.3"/><circle cx="15.8" cy="10.8" r="1.3"/></g><path class="p-shut" d="M7 10.6q1.5 1.3 3 0M14 10.6q1.5 1.3 3 0"/>',
+    search: '<g class="p-loupe"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/><path class="p-glint" d="M7.8 8.8a3.2 3.2 0 0 1 2.8-2.2"/><path class="p-shut" d="M8.2 11q2.3 1.7 4.6 0"/></g>',
+    form: '<rect x="3.5" y="3" width="12.5" height="17" rx="2.2"/><path class="p-l p-l1" d="M6.5 8h6.5"/><path class="p-l p-l2" d="M6.5 11.5h6.5"/><path class="p-l p-l3" d="M6.5 15h3.5"/><g class="p-pen"><path d="M13.6 18.4l6.6-6.6a1.4 1.4 0 0 1 2 2l-6.6 6.6-2.6.6z"/></g>',
+    mail: '<g class="p-env"><rect x="2.5" y="8" width="15" height="11" rx="2"/><path d="M3 9.2l7 5 7-5"/></g><path class="p-plane" d="M12.5 7.6L21.5 3l-2.7 9.2-2.5-3.3z"/>'
+  };
+  const art = k => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (ART[k] || '') + '</svg><b class="nag-z" aria-hidden="true">z</b>';
   function paintNav() {
     if (!AG.branches.length) return;
     AG.branches.forEach(b => {
@@ -633,17 +634,39 @@
       if (!box) { box = document.createElement('div'); box.className = 'nags side-only'; box.dataset.for = at; }
       if (host.nextElementSibling !== box) host.after(box); // меню дописывает разделы позже — держимся своего
       let n = box.querySelector('[data-nag="' + b.key + '"]');
-      const mood = buddyMood(b);
-      if (!n) { n = document.createElement('button'); n.type = 'button'; n.className = 'nag n-' + b.key; n.dataset.nag = b.key; n.innerHTML = buddy(b.key, mood); box.append(n); }
+      if (!n) { n = document.createElement('button'); n.type = 'button'; n.className = 'nag n-' + b.key; n.dataset.nag = b.key; n.innerHTML = art(b.key); box.append(n); }
       const was = n.dataset.state;
       if (was === b.state && n.dataset.text === b.text) return;
-      n.dataset.state = b.state; n.dataset.text = b.text; setMood(n, mood);
+      n.dataset.state = b.state; n.dataset.text = b.text;
       ['on', 'armed', 'off'].forEach(x => n.classList.toggle('s-' + x, b.state === x));
-      n.setAttribute('aria-label', BUDDY[b.key] + ', ' + b.label.toLowerCase() + ' — ' + NAV_SAY[b.state] + ': ' + b.text);
+      n.setAttribute('aria-label', b.label + ' — ' + NAV_SAY[b.state] + ': ' + b.text);
       // проснулся: подпрыгнул и встряхнулся
       if (was && was !== 'on' && b.state === 'on' && !REDUCE) n.animate([{ transform: 'scale(.7) rotate(-8deg)' }, { transform: 'translateY(-5px) scale(1.2) rotate(6deg)', offset: .5 }, { transform: 'none' }], { duration: 560, easing: 'cubic-bezier(.3, .7, .4, 1)' });
     });
     if (POP.key) fillPop();
+    paintChips();
+  }
+  /* Агент внутри раздела — плашка как у Кейса в шапке «Общения»: свой персонаж, что делает сейчас; клик — журнал.
+     Место под неё — любой [data-ag-chips="search"] или "form,mail". */
+  const CHIP_SUB = { on: 'работает · журнал', armed: 'ждёт дела', off: 'выключен' };
+  function chipHtml(b) {
+    return '<button type="button" class="ah-now ag-chip n-' + b.key + (b.state === 'on' ? ' is-on' : '') + '" data-ah-journal data-sig="' + esc(b.state + b.text) + '" title="' + esc(BUDDY[b.key] + ' — ' + b.label.toLowerCase()) + '">' +
+      buddy(b.key, buddyMood(b), BUDDY[b.key]) + '<span><b>' + esc(b.text) + '</b><small>' + esc(BUDDY[b.key] + ' · ' + CHIP_SUB[b.state]) + '</small></span></button>';
+  }
+  function paintChips() {
+    document.querySelectorAll('[data-ag-chips]').forEach(box => {
+      box.dataset.agChips.split(',').forEach(key => {
+        const b = AG.branches.find(x => x.key === key);
+        if (!b) return;
+        const c = box.querySelector('.n-' + key);
+        if (!c) { box.insertAdjacentHTML('beforeend', chipHtml(b)); return; }
+        if (c.dataset.sig === b.state + b.text) return;
+        const k = c.querySelector('.kase'), mood = buddyMood(b);
+        c.classList.toggle('is-on', b.state === 'on'); c.dataset.sig = b.state + b.text;
+        c.querySelector('b').textContent = b.text; c.querySelector('small').textContent = BUDDY[b.key] + ' · ' + CHIP_SUB[b.state];
+        if (k && k.dataset.mood !== mood) k.dataset.mood = mood; // меняется только настроение — анимация не перезапускается
+      });
+    });
   }
   const POP = { key: '', pinned: false, anchor: null };
   function popEl() {
@@ -654,15 +677,15 @@
   function fillPop() {
     const b = AG.branches.find(x => x.key === POP.key), p = popEl();
     if (!b) return hidePop();
-    const sig = b.key + b.state + buddyMood(b) + POP.pinned;
+    const sig = b.key + b.state + POP.pinned;
     if (p.dataset.sig !== sig) {
       p.dataset.sig = sig;
       p.className = 'nag-pop is-in' + (POP.pinned ? ' is-pinned' : '');
       p.setAttribute('aria-label', b.label);
-      p.innerHTML = '<span class="nag big n-' + b.key + ' s-' + b.state + '">' + buddy(b.key, buddyMood(b)) + '</span><span class="nag-pop-t"><b></b><small></small><em class="s-' + b.state + '"></em></span>' +
+      p.innerHTML = '<span class="nag big n-' + b.key + ' s-' + b.state + '">' + art(b.key) + '</span><span class="nag-pop-t"><b></b><small></small><em class="s-' + b.state + '"></em></span>' +
         (POP.pinned ? '<span class="nag-pop-acts"><button type="button" class="ah-btn" data-nag-go>' + esc(NAV_GO[b.key][0]) + '</button><button type="button" class="ah-btn ghost" data-ah-journal>Журнал агента</button></span>' : '');
     }
-    p.querySelector('.nag-pop-t b').textContent = BUDDY[b.key] + ' · ' + b.label.toLowerCase();
+    p.querySelector('.nag-pop-t b').textContent = b.label;
     p.querySelector('.nag-pop-t small').textContent = b.text;
     p.querySelector('.nag-pop-t em').textContent = NAV_SAY[b.state];
     const r = POP.anchor.getBoundingClientRect(), side = document.getElementById('tabs').getBoundingClientRect();
@@ -681,8 +704,6 @@
     const n = t.closest('#tabs .nag');
     if (n) {
       e.stopPropagation();
-      const k = n.querySelector('.kase');
-      if (k && !REDUCE) { k.classList.remove('poke'); void k.offsetWidth; k.classList.add('poke'); setTimeout(() => k.classList.remove('poke'), 900); }
       if (POP.pinned && POP.key === n.dataset.nag) hidePop(); else showPop(n, true);
       return;
     }
@@ -726,7 +747,7 @@
     }
     const busy = AG.now || AG.branches.some(x => x.state === 'on');
     clearTimeout(AG.timer); // два обновления разом не должны заводить два опроса
-    if (slot || document.querySelector('[data-ag-tree], #tabs .nags')) AG.timer = setTimeout(loadAgent, document.hidden ? 20000 : busy ? 3000 : 8000);
+    if (slot || document.querySelector('[data-ag-tree], #tabs .nags, [data-ag-chips]')) AG.timer = setTimeout(loadAgent, document.hidden ? 20000 : busy ? 3000 : 8000);
   }
   function openJournal() {
     const ic = { form: 'paper', draft: 'chat', learn: 'edit', bot: 'reply' };
@@ -1420,12 +1441,19 @@
     document.addEventListener('pointerover', anTip);
     document.addEventListener('focusin', anTip);
     bindActs();
+    homeChip();
     window.addEventListener('cj:live-ready', () => { bindActs(); loadData(false); loadChats(); });
     setInterval(poll, POLL_MS);
     renderStats();
     window.CJAppsHub = { refresh: () => loadData(false), openArchive: openLayer, openAnalytics: openLayer, render: renderStats, openNeed: openNeed, kase: kase, buddy: buddy,
       tree: () => '<div class="ag-wrap" data-ag-tree="big">' + treeHtml(true) + '</div>', watchTree: () => { if (!AG.key) loadAgent(); else { paintTrees(); clearTimeout(AG.timer); loadAgent(); } } };
   }
+  // Главная: место под Сыщика — в шапке «Отклики на HH», рядом со статусом
+  function homeChip() {
+    const h2 = document.querySelector('#home .hud h2');
+    if (h2 && !h2.parentNode.querySelector('[data-ag-chips]')) h2.insertAdjacentHTML('afterend', '<span class="ag-chips" data-ag-chips="search"></span>');
+  }
+  window.addEventListener('cj:live-ready', homeChip);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();

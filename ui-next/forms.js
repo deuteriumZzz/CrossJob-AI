@@ -30,7 +30,8 @@ function coHero(o) {
   const f = o.flow.forms, waiting = (f.need || 0) + (f.check || 0);
   const line = o.running ? 'Заполняет анкеты прямо сейчас' : waiting ? `Ждёт вас: ${waiting} ${waiting === 1 ? 'анкета' : waiting < 5 ? 'анкеты' : 'анкет'}` : 'Анкет, которые ждут вас, нет';
   return `<section class="co-hero"><div class="grow"><span class="co-cap">АГЕНТ НА САЙТАХ КОМПАНИЙ</span><b>${esc(line)}</b>
-    <button type="button" class="co-mode" data-act="form-mode">${ic('cog', 14)}<span>Отправка: ${esc(formModeLabel())}</span></button></div>
+    <button type="button" class="co-mode" data-act="form-mode">${ic('cog', 14)}<span>Отправка: ${esc(formModeLabel())}</span></button>
+    <div class="ag-chips" data-ag-chips="form,mail"></div></div>
     <button type="button" class="btn red" data-act="form-run" ${o.running ? 'disabled' : ''}>${ic('play', 15)} ${o.running ? 'Работает…' : 'Запустить агента'}</button></section>`;
 }
 function coReady(o) {
