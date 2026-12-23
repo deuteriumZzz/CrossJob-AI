@@ -395,6 +395,7 @@ def _hh_common_lists() -> dict:
     return {
         "common_stop": list(config.get("title_blacklist") or []),
         "common_excl": list(config.get("company_blacklist") or []),
+        "common_rules": (config.get("limits") or {}).get("selection_rules") or "",
     }
 
 
@@ -3652,6 +3653,7 @@ class LimitsSettingsUpdate(BaseModel):
     cover_letter_contacts: Optional[str] = Field(None, max_length=300)
     cover_letter_mode: Optional[Literal["ai", "own"]] = None
     cover_letter_own: Optional[str] = Field(None, max_length=3000)
+    selection_rules: Optional[str] = Field(None, max_length=2000)
     continuous_cycle_enabled: Optional[bool] = None
     continuous_cycle_gap_minutes: Optional[int] = None
 
@@ -3715,6 +3717,7 @@ def _limits_snapshot(ctx: AppContext) -> dict:
         # Стиль сопроводительного письма — только для откликов на
         # площадках (HH и т.п.), не затрагивает email/Telegram.
         **_letter_snapshot(limits),
+        "selection_rules": limits.get("selection_rules") or "",
         "cover_letter_style_labels": STYLE_LABELS,
         # Постоянный цикл вместо расписания — см. src/scheduler.py,
         # CONTINUOUS_CYCLE_SOURCES: пока включён, у площадок игнорируется
@@ -3833,6 +3836,8 @@ def post_limits_settings(
             if value is not None:
                 set_source_field(ctx.config_file, "limits", field, value)
 
+    if body.selection_rules is not None:
+        set_source_field(ctx.config_file, "limits", "selection_rules", body.selection_rules.strip(), quote=True)
     # Одни настройки писем на всё приложение: hh-тикер читает свои
     # schedule.params.letter_*, поэтому пишем и туда.
     letter = {}
@@ -7239,7 +7244,7 @@ def _hub_public_entry(entry: dict) -> dict:
 
 
 @app.get("/api/applications/hub")
-def get_applications_hub(days: int = 7, ctx: AppContext = Depends(get_ctx)) -> dict:
+def get_applications_hub(days: int = 7, feed: int = 400, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Агрегаты для экрана «Отклики» и архива газет: недельные счётчики
     по площадкам, последние отклики, отказы/приглашения и отсеянные."""
     from datetime import timedelta
@@ -7371,7 +7376,8 @@ def get_applications_hub(days: int = 7, ctx: AppContext = Depends(get_ctx)) -> d
     # неделя пустая, пользователь видит историю), сначала свежие.
     sent_entries = [e for e in entries if (e.get("status") or "") in _APPLIED_STATUSES]
     sent_entries.sort(key=lambda e: e.get("applied_at") or "", reverse=True)
-    applications = [_hub_public_entry(e) for e in sent_entries[:400]]
+    # feed растёт по «Показать старые»: «Всего в истории» должно быть видно целиком
+    applications = [_hub_public_entry(e) for e in sent_entries[: min(max(int(feed), 1), 5000)]]
     skipped_entries = [e for e in entries if (e.get("status") or "").startswith("skipped_")]
     skipped_entries.sort(key=lambda e: e.get("applied_at") or "", reverse=True)
     skipped_recent = [_hub_public_entry(e) for e in skipped_entries[:120]]

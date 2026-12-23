@@ -160,6 +160,9 @@ class Scheduler:
         from src.job_sources.cover_letter import set_cover_letter_options
 
         set_cover_letter_options(self.parameters.get("limits") or {})
+        from src.job_sources.job_fit import set_selection_rules
+
+        set_selection_rules((self.parameters.get("limits") or {}).get("selection_rules", ""))
         # Предохранитель на 40 минут — у каждого источника, который умеет
         # останавливаться (stop_event): и у площадок круга, и у сборщиков
         # Базы, которым раньше он не включался.

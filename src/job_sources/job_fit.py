@@ -58,6 +58,14 @@ SCORE_RETRY_PAUSES = (3.0, 10.0)
 # оценка начнёт ходить к разным ИИ.
 AI_DOWN_COOLDOWN_SECONDS = 600
 _ai_down_until = 0.0
+_rules = ""
+
+
+def set_selection_rules(text: str) -> None:
+    """Свои правила кандидата из «Общих» (limits.selection_rules) —
+    по строке на правило; те же получает и hh."""
+    global _rules
+    _rules = "\n".join(f"- {line.strip()}" for line in str(text or "").splitlines() if line.strip())
 
 
 class FitAssessment(BaseModel):
@@ -159,7 +167,8 @@ def score_job_fit(
         "job_description": job.description,
         "job_salary": job.salary or "не указана",
         "salary_expectations": salary_expectations or "не указаны",
-        "user_feedback": feedback or "нет",
+        "user_feedback": (feedback or "нет")
+        + (f"\n\nПравила кандидата — если вакансия нарушает любое, ставь 3 и ниже:\n{_rules}" if _rules else ""),
     }
     for pause in (*SCORE_RETRY_PAUSES, None):
         try:

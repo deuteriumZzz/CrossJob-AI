@@ -835,6 +835,8 @@ def set_rules(config_dir: Path, base: str, params: dict[str, Any]) -> bool:
         else "Отклоняй только явные несовпадения."
     )
     rules = list(params.get("rules") or [])
+    # свои правила из «Общих» — по строке на правило
+    rules += [r.strip() for r in str(params.get("common_rules") or "").splitlines() if r.strip()]
     if (params.get("rule_text") or "").strip():
         rules.append(params["rule_text"].strip())
     # «Отвечай одним словом» из промпта модуля заменяем форматом с процентом.

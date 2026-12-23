@@ -311,7 +311,8 @@ def _named_ids(api: Any, params: dict[str, Any]) -> dict[str, list[str]]:
             ]
         ids = []
         for name in names:
-            found = [r["id"] for r in rows if r["name"].lower() == name]
+            # название, а для старых настроек — номер из справочника hh
+            found = [r["id"] for r in rows if name in (r["name"].lower(), str(r["id"]))]
             if not found:
                 word = "отрасль" if key == "industry" else "станцию метро"
                 raise ValueError(f"Не нашли {word} «{name}»")

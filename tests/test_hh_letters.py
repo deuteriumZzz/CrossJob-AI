@@ -109,3 +109,11 @@ def test_hh_letters_get_the_same_human_rules_without_signature(tmp_path):
     prompt = ai_config._read(tmp_path)["openai"]["cover_letter"]["system_prompt"]
     assert "Пиши как живой человек" in prompt
     assert "подпись в письме уместны" not in prompt
+
+
+def test_common_selection_rules_reach_hh_filter(tmp_path):
+    """Свои правила из «Общих» (по строке) попадают в фильтр вакансий hh."""
+    ai_config._write(tmp_path, {"openai": {"default": {"api_key": "x"}}})
+    assert ai_config.set_rules(tmp_path, "Подходит?", {"common_rules": "без агентств\n\nне банки"})
+    system = ai_config._read(tmp_path)["openai"]["vacancy_filter"]["system_prompt"]
+    assert "- без агентств\n- не банки" in system

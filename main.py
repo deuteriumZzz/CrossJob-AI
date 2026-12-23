@@ -75,6 +75,7 @@ from src.job_sources.cover_letter import (
     generate_cover_letter_for_job,
     set_cover_letter_options,
 )
+from src.job_sources.job_fit import set_selection_rules
 from src.job_sources.filters import work_formats
 from src.job_sources.geekjob.auth import GeekjobSession
 from src.job_sources.geekjob.client import GeekjobClient
@@ -3722,6 +3723,7 @@ def run_selected_sources(
                 override["auto_message"] = False
             parameters[name] = override
     set_cover_letter_options(parameters.get("limits") or {})
+    set_selection_rules((parameters.get("limits") or {}).get("selection_rules", ""))
     output_folder = parameters.get("outputFileDirectory")
     for index, (name, search_fn) in enumerate(selected):
         if stop_event is not None and stop_event.is_set():

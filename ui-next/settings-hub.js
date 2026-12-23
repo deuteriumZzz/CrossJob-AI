@@ -374,6 +374,7 @@
       cover_letter_contacts: l.cover_letter_contacts || '',
       cover_letter_mode: l.cover_letter_mode === 'own' ? 'own' : 'ai',
       cover_letter_own: l.cover_letter_own || '',
+      selection_rules: l.selection_rules || '',
       continuous_cycle_enabled: !!l.continuous_cycle_enabled,
       continuous_cycle_gap_minutes: Math.max(1, Number(l.continuous_cycle_gap_minutes) || 3),
       application_retention_days: Math.max(0, Number(l.application_retention_days) || 0),
@@ -1165,7 +1166,7 @@
       '<div class="sh-split">' +
       selectField('search.posted_within_days', [[0, 'Любой срок'], [1, 'За сутки'], [3, 'За 3 дня'], [7, 'За неделю'], [30, 'За месяц']], s.posted_within_days, 'Опубликовано за') +
       '<div class="sh-field">' +
-      toggleRow('search.only_with_salary', 'Только с зарплатой', 'Скрывать вакансии без вилки', s.only_with_salary) +
+      toggleRow('search.only_with_salary', 'Только с зарплатой', 'Выключено — откликаемся и там, где зарплата не указана', s.only_with_salary) +
       toggleRow('search.apply_once_at_company', 'Один отклик в компанию', 'Не писать в одну компанию дважды', s.apply_once_at_company) +
       '</div></div>';
   }
@@ -1194,7 +1195,19 @@
     return rangeField({ label: 'Насколько строго отбирать', path: 'limits.strictness', outPath: 'limits.strictness', min: 0, max: 10, step: 0.5, value: v, display: v.toFixed(1) + ' / 10', scale: ['всё подряд', 'только уверенные'] }) +
       '<div class="sh-hint-line" id="shStrictHint">' + shIcon('spark', 14) + '<span>' + strictHint(v) + '</span></div>' +
       '<div class="sh-pills">' + STRICT_PRESETS.map(p => '<button type="button" class="sh-pill' + (Math.abs(v - p[0]) < 0.01 ? ' on' : '') + '" data-sh-action="strict-preset" data-v="' + p[0] + '" title="' + h(p[2]) + '">' + h(p[1]) + '</button>').join('') + '</div>' +
-      hintLine('info', 'ИИ ставит каждой вакансии балл 0–10. Ниже порога — не откликаемся. На hh.ru работает так же.');
+      hintLine('info', 'ИИ ставит каждой вакансии балл 0–10. Ниже порога — не откликаемся. На hh.ru работает так же.') +
+      textareaField('limits.selection_rules', HUB.snap.limits.selection_rules || '', 3, 'По одному правилу в строке', 'На что не откликаться — своими словами', { right: '<span class="sh-field-hint">для всех площадок</span>' }) +
+      '<div class="sh-pills" aria-label="Примеры правил">' + RULE_EXAMPLES.map(r => '<button type="button" class="sh-pill" data-sh-action="rule-add" data-rule="' + h(r) + '">+ ' + h(r) + '</button>').join('') + '</div>';
+  }
+  const RULE_EXAMPLES = ['без кадровых агентств и аутстаффа', 'только продуктовые компании', 'не банки, госкомпании и казино', 'без ночных смен и переработок', 'не руководящие позиции', 'английский не выше B1', 'только оформление по ТК'];
+  function addRule(rule) {
+    const l = HUB.snap.limits;
+    const lines = String(l.selection_rules || '').split('\n').map(x => x.trim()).filter(Boolean);
+    if (lines.includes(rule)) return;
+    l.selection_rules = [...lines, rule].join('\n');
+    const ta = q('[data-sh-input="limits.selection_rules"]', HUB.root);
+    if (ta) { ta.value = l.selection_rules; restartClass(ta, 'sh-pop'); }
+    queuePathSave('limits.selection_rules', 0);
   }
   async function loadScoreSample() {
     HUB.scoreSample = [];
@@ -1441,8 +1454,8 @@
       coord('hh.schedule.params.sort_point_lat', 'Точка сортировки: широта') + coord('hh.schedule.params.sort_point_lng', 'Точка сортировки: долгота') +
       '</div>' +
       '<div class="sh-split">' +
-      inputField('hh.schedule.params.industry', p.industry || '', { labelTop: 'Отрасли через точку с запятой', placeholder: 'Например: 7;9' }) +
-      inputField('hh.schedule.params.metro', p.metro || '', { labelTop: 'Метро через запятую', placeholder: 'Например: 1,2' }) +
+      inputField('hh.schedule.params.industry', p.industry || '', { labelTop: 'Отрасли — названия как на hh.ru, через «;»', placeholder: 'Например: Информационные технологии; Банки' }) +
+      inputField('hh.schedule.params.metro', p.metro || '', { labelTop: 'Станции метро через запятую', placeholder: 'Например: Таганская, Курская' }) +
       '</div>' +
       '<div class="sh-split">' +
       toggleRow('hh.schedule.params.no_magic', 'Без автоматического расширения поиска', 'Не расширять запросы синонимами', !!p.no_magic) +
@@ -1572,7 +1585,7 @@
       }
     }
     if (sup.salary) {
-      toggles.push(pfToggle(source, 'only_with_salary', 'Только с зарплатой', 'Скрывать вакансии без вилки', p.filter_only_with_salary));
+      toggles.push(pfToggle(source, 'only_with_salary', 'Только с зарплатой', 'Выключено — откликаемся и там, где зарплата не указана', p.filter_only_with_salary));
     }
     if (toggles.length) parts.push('<div class="sh-split">' + toggles.join('') + '</div>');
     if (sup.levels && !['linkedin', 'getmatch'].includes(source)) {
@@ -1779,10 +1792,10 @@
       render() {
         const d = HUB.ui.drawerDraft || {};
         const areas = (typeof D !== 'undefined' && Array.isArray(D.areas)) ? D.areas : [];
-        return '<div class="sh-field">' + fieldLabel('Города поиска', '<span class="sh-field-hint">можно несколько</span>') +
+        return '<div class="sh-field">' + fieldLabel('Города поиска', '<span class="sh-field-hint">пусто — во всех городах</span>') +
           draftChipBox('city', d.city || [], 'info', 'Начните вводить город…', { list: 'shAreasList' }) +
           '<datalist id="shAreasList">' + areas.map(a => '<option value="' + h(a) + '"></option>').join('') + '</datalist></div>' +
-          draftToggle('city_any', 'Искать по всем городам', 'Игнорировать список городов') +
+          draftToggle('city_any', 'Удалёнка из любых городов', 'Удалённые вакансии — без привязки к списку городов') +
           '<div class="sh-field">' + fieldLabel('Города для переезда') + draftChipBox('reloc', d.reloc || [], 'amber', 'Например, Москва…') + '</div>' +
           '<div class="sh-field">' + fieldLabel('Формат работы', '<span class="sh-field-hint">ничего — любой</span>') + draftPills('fmt', [['remote', 'Удалённо'], ['hybrid', 'Гибрид'], ['onsite', 'Офис']], 'fmt', true, d.fmt || []) + '</div>';
       },
@@ -2620,6 +2633,7 @@
     }
     if (action === 'validate-key') { validateKey(button); return; }
     if (action === 'letter-preview') { letterPreview(button); return; }
+    if (action === 'rule-add') { addRule(button.dataset.rule); return; }
     if (action === 'strict-preset') { setStrictness(Number(button.dataset.v), true); return; }
     if (action === 'toggle-total-limit') {
       const l = HUB.snap.limits;

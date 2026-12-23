@@ -30,6 +30,11 @@ def test_industry_and_metro_names_become_ids():
     ) == {"industry_ids": ["7", "7.540"]}
     with pytest.raises(ValueError):
         worker._named_ids(_Api(), {"metro": "Нет такой"})
+    # старая подсказка просила номера — они тоже работают
+    assert worker._named_ids(_Api(), {"industry": "7", "metro": "1.2"}) == {
+        "industry_ids": ["7"],
+        "metro_ids": ["1.2"],
+    }
 
 
 def test_backup_includes_hh_data(tmp_path):

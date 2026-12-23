@@ -110,14 +110,14 @@
         company: a.c, title: a.t, link: 'https://hh.ru/vacancy/' + (140000000 + a.id),
         salary: a.sal || '', status: 'applied', stage: outcome === 'replied' ? 'replied' : outcome === 'invitation' ? 'interview' : outcome === 'rejected' ? 'rejected' : outcome === 'test' ? 'test_task' : null,
         stage_at: null, last_known_state: a.st === 'no' ? 'Отказ' : a.st === 'inv' ? 'Приглашение на интервью' : null,
-        applied_at: dt.toISOString(), score: 72 + (i * 3) % 22, gaps: outcome === 'rejected' ? ['Не совпал стек'] : [],
+        applied_at: dt.toISOString(), score: 7 + (i % 3), gaps: outcome === 'rejected' ? ['Не совпал стек'] : [],
         outcome: outcome, outcome_label: label, cover_letter: typeof LETTER === 'function' ? LETTER(a.t) : '', resume_id: 'r1',
         demo_id: a.id
       };
     });
     const skipped = [
-      { source: 'headhunter', source_label: 'hh.ru', external_id: 'demo-skip-1', company: 'Демо Банк', title: 'Java-разработчик', salary: '280 000 ₽', status: 'skipped_low_fit', applied_at: new Date(now.getTime() - 3600e3 * 5).toISOString(), score: 22, gaps: ['Основной язык — Java, не Python'], outcome: 'skipped', outcome_label: 'ОТСЕЯНО', link: '' },
-      { source: 'habr_career', source_label: 'Хабр Карьера', external_id: 'demo-skip-2', company: 'Образец Трейд', title: 'Менеджер по продажам', salary: '', status: 'skipped_low_fit', applied_at: new Date(now.getTime() - 3600e3 * 9).toISOString(), score: 14, gaps: ['Другая профессия'], outcome: 'skipped', outcome_label: 'ОТСЕЯНО', link: '' }
+      { source: 'headhunter', source_label: 'hh.ru', external_id: 'demo-skip-1', company: 'Демо Банк', title: 'Java-разработчик', salary: '280 000 ₽', status: 'skipped_low_fit', applied_at: new Date(now.getTime() - 3600e3 * 5).toISOString(), score: 2, gaps: ['Основной язык — Java, не Python'], outcome: 'skipped', outcome_label: 'ОТСЕЯНО', link: '' },
+      { source: 'habr_career', source_label: 'Хабр Карьера', external_id: 'demo-skip-2', company: 'Образец Трейд', title: 'Менеджер по продажам', salary: '', status: 'skipped_low_fit', applied_at: new Date(now.getTime() - 3600e3 * 9).toISOString(), score: 1, gaps: ['Другая профессия'], outcome: 'skipped', outcome_label: 'ОТСЕЯНО', link: '' }
     ];
     const dailyMap = {};
     for (let i = 0; i < 7; i++) {
@@ -161,7 +161,7 @@
 
   /* ────────────────────────────── data loading ────────────────────────────── */
   async function fetchHub() {
-    const r = await fetch('/api/applications/hub?days=7', { headers: { Accept: 'application/json' } });
+    const r = await fetch('/api/applications/hub?days=7&feed=' + (AH.feed || 400), { headers: { Accept: 'application/json' } });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }
@@ -183,6 +183,8 @@
   }
 
   /* ────────────────────────────── helpers ────────────────────────────── */
+  // C3: журнал хранит оценку ИИ 0–10 — показываем «7/10», а не «7%»
+  function scoreText(v) { return esc(String(Math.round(Number(v) * 10) / 10)) + '/10'; }
   function localDateKey(d) {
     const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0');
     return y + '-' + m + '-' + day;
@@ -367,7 +369,12 @@
         return sep + cardHtml(e, idx);
       }).join('');
     }
-    const more = list.length > shown.length ? '<div class="ah-more"><button type="button" class="ah-btn outline" data-ah-action="more">Показать ещё <span class="mono">' + (list.length - shown.length) + '</span></button></div>' : '';
+    // C2: на сервере есть старые отклики, которых нет в ленте — догружаем
+    const loaded = (AH.data && AH.data.applications || []).length;
+    const older = AH.live && AH.status !== 'skipped' && loaded >= (AH.feed || 400) && ((AH.data.summary || {}).total_applied || 0) > loaded;
+    const more = list.length > shown.length
+      ? '<div class="ah-more"><button type="button" class="ah-btn outline" data-ah-action="more">Показать ещё <span class="mono">' + (list.length - shown.length) + '</span></button></div>'
+      : older ? '<div class="ah-more"><button type="button" class="ah-btn outline" data-ah-action="older">Показать старые отклики</button></div>' : '';
     return '<div class="ah-feed">' +
       '<div class="ah-feed-tools"><div class="ah-status-chips" role="group" aria-label="Статус">' + chips + '</div>' +
       '<label class="ah-search">' + icon('search', 15) + '<input type="search" id="ahQ" value="' + esc(AH.q) + '" placeholder="Вакансия или компания" aria-label="Поиск по откликам">' +
@@ -379,7 +386,7 @@
     const o = outcomeOf(e);
     const sal = fmtSalary(e.salary);
     const logo = typeof coLogo === 'function' ? coLogo(e.company || e.title, '', 40) : '<i class="colg" style="--s:40px"><b>' + esc((e.company || '?').slice(0, 1).toUpperCase()) + '</b></i>';
-    const score = e.score != null ? '<span class="ah-score" title="Оценка соответствия ИИ">' + esc(e.score) + '%</span>' : '';
+    const score = e.score != null ? '<span class="ah-score" title="Оценка соответствия ИИ">' + scoreText(e.score) + '</span>' : '';
     const gap = (e.gaps && e.gaps.length) ? '<span class="ah-card-gap">' + esc(String(e.gaps[0]).slice(0, 74)) + '</span>' : '';
     return '<button type="button" class="ah-card ah-out-' + o.cls + '" data-ah-app="' + esc(e.source + ':' + e.external_id) + '" style="--d:' + Math.min(idx, 10) * 28 + 'ms">' +
       '<span class="ah-card-logo">' + logo + '</span>' +
@@ -576,7 +583,7 @@
       '<div class="sh-body ah-d-body">' +
       '<div class="ah-d-hero ah-d-hero-' + o.cls + '"><span class="ah-stamp ah-stamp-' + o.cls + '">' + esc(o.label) + '</span>' +
       '<div class="ah-d-hero-meta"><span class="ah-d-plat">' + brand(entry.source, 16) + esc(sourceLabel(entry.source)) + '</span><span>' + esc(fmtDate(entry.applied_at, true)) + '</span>' +
-      (sal ? '<span class="mono">' + esc(sal) + '</span>' : '') + (entry.score != null ? '<span>' + esc(entry.score) + '% совпадение</span>' : '') + '</div></div>' +
+      (sal ? '<span class="mono">' + esc(sal) + '</span>' : '') + (entry.score != null ? '<span>совпадение ' + scoreText(entry.score) + '</span>' : '') + '</div></div>' +
       (entry.link ? '<a class="ah-btn primary w" href="' + esc(entry.link) + '" target="_blank" rel="noopener noreferrer">' + icon('up', 15) + ' Открыть вакансию</a>' : '') +
       '<div class="ah-d-section"><span class="ah-cap">СУДЬБА ОТКЛИКА</span><div class="ah-stage-grid">' + stageButtons + '</div>' +
       '<div class="ah-d-stage-hint">Отметка сохраняется в журнале откликов и сразу обновляет сводку и архив.</div></div>' +
@@ -779,6 +786,12 @@
     }
     if (action === 'open-archive') { openArchiveView(); return; }
     if (action === 'more') { AH.limit += 60; updateShellDataOnly(); return; }
+    if (action === 'older') {
+      AH.feed = (AH.feed || 400) + 400;
+      AH.limit += 60;
+      loadData(false, true).then(updateShellDataOnly);
+      return;
+    }
     if (action === 'clear-q') { AH.q = ''; updateShellDataOnly(); return; }
     if (action === 'apply-anyway') { applyAnyway(); return; }
     if (action === 'chats-refresh') {

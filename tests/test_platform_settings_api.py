@@ -44,3 +44,13 @@ def test_score_sample_skips_unscored_and_ai_failures(monkeypatch):
     monkeypatch.setitem(api.app.dependency_overrides, api.get_ctx, lambda: SimpleNamespace(applied_log=log))
     client = TestClient(api.app, headers={"host": "127.0.0.1:8787"})
     assert client.get("/api/settings/score-sample").json() == {"scores": [7.0, 3.5]}
+
+
+def test_selection_rules_become_prompt_lines():
+    from src.job_sources import job_fit
+
+    job_fit.set_selection_rules("без агентств\n  \nне банки ")
+    try:
+        assert job_fit._rules == "- без агентств\n- не банки"
+    finally:
+        job_fit.set_selection_rules("")
