@@ -599,10 +599,10 @@
     if (!q('[data-tab="set"]', tabs)) {
       tabs.insertAdjacentHTML('beforeend', '<button type="button" class="tab" data-tab="set" aria-label="Настройки"><svg class="i" width="22" height="22" viewBox="0 0 24 24">' + SH_UI.spark + '</svg><span>Настройки</span></button>');
     }
-    qa('.tab[data-act="forms"]', tabs).slice(1).forEach(el => el.remove());
-    if (!q('.tab[data-act="forms"]', tabs)) {
+    qa('.tab[data-tab="co"]', tabs).slice(1).forEach(el => el.remove());
+    if (!q('.tab[data-tab="co"]', tabs)) {
       const setTab = q('[data-tab="set"]', tabs);
-      const html = '<button type="button" class="tab side-only sh-nav-forms" data-act="forms" aria-label="Компании"><svg class="i" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20.5h16M6 20.5V6.5l7-3v17M13 9.5h5v11"/><path d="M9 9h1M9 12.5h1M9 16h1M15.5 13h0M15.5 16.5h0"/></svg><span>Компании</span></button>';
+      const html = '<button type="button" class="tab side-only sh-nav-forms" data-tab="co" aria-label="Компании"><svg class="i" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20.5h16M6 20.5V6.5l7-3v17M13 9.5h5v11"/><path d="M9 9h1M9 12.5h1M9 16h1M15.5 13h0M15.5 16.5h0"/></svg><span>Компании</span></button>';
       if (setTab) setTab.insertAdjacentHTML('beforebegin', html); else tabs.insertAdjacentHTML('beforeend', html);
     }
     if (!q('.sh-side', tabs)) {
@@ -3889,7 +3889,7 @@
     const tabsEl = document.getElementById('tabs');
     if (tabsEl) {
       const tabsObs = new MutationObserver(() => {
-        if (!q('.sh-side', tabsEl) || qa('.tab[data-act="forms"]', tabsEl).length > 1) { ensureSidebar(); }
+        if (!q('.sh-side', tabsEl) || qa('.tab[data-tab="co"]', tabsEl).length > 1) { ensureSidebar(); }
       });
       tabsObs.observe(tabsEl, { childList: true });
     }

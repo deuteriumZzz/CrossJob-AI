@@ -853,6 +853,16 @@ def test_companies_overview_shows_readiness_and_agent_work(client):
     assert body["running"] is False and body["mode"]["form_mode"] in ("me", "sure", "agent")
 
 
+def test_companies_overview_counts_only_site_forms(client):
+    from src.direct.forms_agent import FormStore
+    from src.webui import api
+
+    store = FormStore(api.get_ctx().output_folder)
+    store.add_chat("https://forms.yandex.ru/u/1", "A", "Python", "123")  # из чата hh — ведётся в «Общении»
+    store.set("https://acme.com/jobs/apply", company="Acme", state="gone", answers={"Имя": "Я"})
+    assert client.get("/api/companies/overview").json()["flow"]["forms"] == {"gone": 1}
+
+
 def test_mail_check_saves_only_after_both_logins_pass(client, monkeypatch):
     from src.direct import email_channel
 
@@ -916,7 +926,7 @@ def test_companies_letters_feed_reads_campaigns_without_sending(client, tmp_path
     assert set(d["today"]) == {"sent", "limit", "can_send", "reason"}
 
 
-def test_companies_letters_come_by_stage_longest_silent_first(client):
+def test_companies_letters_come_by_stage_newest_first(client):
     from src.direct.campaign import CampaignStore
     from src.job_sources.hr_replies import DraftStore
     from src.webui import api
@@ -931,8 +941,8 @@ def test_companies_letters_come_by_stage_longest_silent_first(client):
     store.update_item(cid, "hr@2.com", status="sent", sent_at="2026-12-10T10:00:00+03:00", follow_up_code=follow)
     store.update_item(cid, "hr@3.com", status="bounced", sent_at="2026-12-05T10:00:00+03:00")
     d = client.get("/api/companies/letters").json()
-    # возвраты — отдельно; «ждём ответа»: сначала с готовым напоминанием, потом кто молчит дольше
-    assert [(r["company"], r["status"]) for r in d["items"]] == [("C3", "bounced"), ("C2", "sent"), ("C1", "sent"), ("C0", "sent")]
-    assert d["items"][1]["follow_up"] == follow and d["items"][2]["follow_up"] == ""
+    # журнал — по дате, новые сверху, возвраты среди ушедших на свой день
+    assert [(r["company"], r["status"]) for r in d["items"]] == [("C2", "sent"), ("C3", "bounced"), ("C0", "sent"), ("C1", "sent")]
+    assert d["items"][0]["follow_up"] == follow and d["items"][2]["follow_up"] == ""
     assert d["counts"]["sent"] == 3 and d["counts"]["bounced"] == 1 and d["counts"]["to_write"] == 0 and d["to_write"] == []
-    assert len(client.get("/api/companies/letters?sent=1").json()["items"]) == 2  # страница «ждём ответа»
+    assert [r["company"] for r in client.get("/api/companies/letters?sent=1").json()["items"]] == ["C2", "C3"]  # страница: самые свежие

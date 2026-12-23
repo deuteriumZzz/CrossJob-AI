@@ -2452,7 +2452,7 @@ def get_outreach_sent(ctx: AppContext = Depends(get_ctx)) -> dict:
 
 
 @app.get("/api/companies/letters")
-def get_companies_letters(sent: int = 60, ctx: AppContext = Depends(get_ctx)) -> dict:
+def get_companies_letters(sent: int = 150, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Письма HR для «Компаний» — только чтение: что ушло и что ждёт отправки
     (новые сверху), сколько ушло сегодня из лимита, идёт ли отправка прямо
     сейчас и отправляет ли агент сам (direct.auto_send). Ничего не запускает."""
@@ -2486,12 +2486,12 @@ def get_companies_letters(sent: int = 60, ctx: AppContext = Depends(get_ctx)) ->
                 "status": status,
                 "reason": item.get("reason", ""),
             })
-    # по этапам: черновики и ответы/возвраты — все, новые сверху; «ждём ответа» —
-    # сначала те, кто молчит дольше (страницами по sent)
+    # журнал «что ушло» — по дате, новые сверху; ушедшие без ответа — страницами по sent,
+    # черновики и ответы/возвраты — все
     rows.sort(key=lambda r: r["at"], reverse=True)
     counts = {k: sum(1 for r in rows if r["status"] == k) for k in ("draft", "sent", "replied", "bounced", "failed")}
-    silent = sorted((r for r in rows if r["status"] == "sent"), key=lambda r: (not r["follow_up"], r["at"]))
-    rows = [r for r in rows if r["status"] != "sent"] + silent[: max(0, sent)]
+    silent = [r for r in rows if r["status"] == "sent"][: max(0, sent)]
+    rows = sorted([r for r in rows if r["status"] != "sent"] + silent, key=lambda r: (r["status"] == "draft", r["at"]), reverse=True)
     to_write = _campaign_targets(ctx)
     counts["to_write"] = len(to_write)
     plan = mail_guard.plan(ctx.config, ctx.output_folder)
@@ -3049,6 +3049,8 @@ def get_companies_overview(ctx: AppContext = Depends(get_ctx)) -> dict:
     forms = get_forms(ctx)
     states: dict[str, int] = {}
     for item in forms["items"]:
+        if item.get("source") == "chat":
+            continue  # анкеты из чатов hh ведутся в «Общении», здесь — только формы на сайтах
         key = "fill" if item["state"] == "queued" else item["state"]
         states[key] = states.get(key, 0) + 1
     letters = {"sent": 0, "replied": 0, "drafts": 0}

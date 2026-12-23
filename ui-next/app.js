@@ -160,6 +160,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => ST.t
 /* ---------- вкладки ---------- */
 const TABS = [['home', 'Главная', 'home'], ['stats', 'Общение', 'chat'], ['set', 'Настройки', 'cog']];
 let cur = null;
+const ONSHOW = {}; // вкладка, которая рисует себя сама при открытии (например «Компании»)
 function renderTabs() {
   $('#tabs').innerHTML = `<div class="brand"><b>Cross</b>Job</div><i class="lens"></i>` + TABS.map(([k, n, i]) => `<button type="button" class="tab" data-tab="${k}" aria-label="${n}">${ic(i, 22)}<span>${n}</span><i class="tdot" data-dot="${k}"></i></button>`).join('');
 }
@@ -170,6 +171,7 @@ function show(v) {
   $$('.scr').forEach(s => { const on = s.id === v; s.hidden = !on; if (on) { s.scrollTop = 0; restart(s, 'in'); } });
   $$('.tab').forEach(b => { const on = b.dataset.tab === v; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   moveLens(true);
+  ONSHOW[v]?.();
 }
 function moveLens(sweep) {
   const nav = $('#tabs'), lens = $('.lens', nav), tabs = $$('.tab', nav), i = tabs.findIndex(t => t.classList.contains('on'));

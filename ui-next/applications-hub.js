@@ -614,7 +614,7 @@
   /* Агенты у разделов меню: у каждого агента свой персонаж рядом с разделом, где он работает (чаты — у «Общения»,
      поиск — у «Главной», анкеты и письма — у «Компаний»). Работает — живёт своей анимацией; без дела — спит прямо
      на названии. Наведение — карточка «что делает», клик закрепляет её с кнопками «туда» и «журнал». */
-  const NAV_HOST = { search: '[data-tab="home"]', bot: '[data-tab="stats"]', form: '[data-act="forms"]', mail: '[data-act="forms"]' };
+  const NAV_HOST = { search: '[data-tab="home"]', bot: '[data-tab="stats"]', form: '[data-tab="co"]', mail: '[data-tab="co"]' };
   const NAV_GO = { bot: ['Открыть чаты', () => show('stats')], search: ['К поиску', () => show('home')], form: ['К анкетам', () => ACT.forms()], mail: ['К рассылке', () => ACT.forms()] };
   const NAV_SAY = { on: 'работает', armed: 'ждёт дела · дремлет', off: 'выключен · спит' };
   const ART = {
