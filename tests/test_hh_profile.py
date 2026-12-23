@@ -25,7 +25,7 @@ def test_autofill_from_resume_without_ai(tmp_path):
     assert saved["trips"] == "Иногда"
     assert saved["english"] == "B1 — Средний"
     assert saved["citizenship"] == "Россия"
-    assert saved["years"] == "4"
+    assert saved["years"] == "4 года 2 мес."  # мест работы нет — общий стаж
     assert saved["city"] == "Москва"  # заполненное руками не трогаем
     assert "city" not in result["from_resume"]
     assert "salary" in result["from_resume"]

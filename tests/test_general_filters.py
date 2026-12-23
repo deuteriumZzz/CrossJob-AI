@@ -157,3 +157,45 @@ def test_every_supported_general_filter_changes_the_request():
 
 def test_level_not_named_in_post_is_not_dropped():
     assert _telegram_llm("vacancy: да\nrole: да\nformat: remote", {"levels": ["senior"]})[1] is True
+
+
+def test_profession_experience_not_total():
+    """Моряк, ставший разработчиком: стаж в профессии — только IT-место."""
+    from src.hh_engine import ai_config
+
+    resume = {
+        "title": "Python-разработчик",
+        "total_experience": {"months": 66},
+        "experience": [
+            {"position": "Backend-разработчик (Python)", "start": "2024-12-01", "end": "2026-10-01"},
+            {"position": "2-й помощник капитана", "start": "2022-06-01", "end": "2023-05-01"},
+            {"position": "Аналитик", "industries": [{"id": "7.540"}], "start": "2020-01-01", "end": "2020-07-01"},
+        ],
+    }
+    months = ai_config.profession_months(resume)
+    assert months == 22 + 6
+    assert ai_config.months_text(22) == "1 год 10 мес."
+    assert ai_config.parse_months("1 год 10 мес.") == 22 and ai_config.parse_months("6") == 72
+
+
+def test_autofill_replaces_old_total_years(tmp_path):
+    from src.hh_engine import ai_config
+
+    ai_config.save_profile(tmp_path, {"years": "6"})  # раньше автозаполнялся общий стаж
+    ai_config.autofill(tmp_path, {
+        "title": "Python-разработчик", "total_experience": {"months": 66},
+        "experience": [{"position": "Python developer", "start": "2024-12-01", "end": "2026-10-01"}],
+    })
+    assert ai_config.load_profile(tmp_path)["years"] == "1 год 10 мес."
+    ai_config.save_profile(tmp_path, {"years": "3"})  # введено руками — не трогаем
+    ai_config.autofill(tmp_path, {"total_experience": {"months": 66}, "experience": []})
+    assert ai_config.load_profile(tmp_path)["years"] == "3"
+
+
+def test_hh_experience_queue_follows_profession():
+    junior_middle = {"levels": ["junior", "middle"]}
+    assert F.hh_experience_queue(junior_middle, 22) == ["between1And3", "between3And6", "noExperience"]
+    assert F.hh_experience_queue(junior_middle, None) == ["noExperience", "between1And3", "between3And6"]
+    assert F.hh_experience_queue({}, 22) == []  # уровни не выбраны — все вакансии
+    p = _with_general({"general": hh_general(junior_middle, 22)})
+    assert p["experiences"][0] == "between1And3"

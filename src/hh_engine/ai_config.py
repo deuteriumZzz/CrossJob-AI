@@ -568,12 +568,61 @@ PROFILE = {
     "english": "Уровень английского",
     "citizenship": "Гражданство и право работать в РФ",
     "city": "Город проживания",
-    "years": "Опыт в ключевой роли, лет",
+    "years": "Опыт в профессии (без другого опыта)",
     "education": "Профильное образование",
     "reason": "Причина поиска работы",
     "strengths": "Сильные стороны и достижения",
     "about": "Что ещё важно знать обо мне",
 }
+
+
+_WORD = re.compile(r"[a-zа-яё]{4,}")
+
+
+def profession_months(resume: dict[str, Any], today: date | None = None) -> int:
+    """Стаж в профессии по местам работы резюме hh, а не total_experience
+    (тот складывает всё — у моряка, ставшего разработчиком, это не стаж
+    разработчика). В профессии — место из отрасли «Информационные
+    технологии» (id 7.*) или с должностью, похожей на заголовок резюме."""
+    jobs = resume.get("experience") or []
+    if not jobs:
+        return int((resume.get("total_experience") or {}).get("months") or 0)
+    title = set(_WORD.findall((resume.get("title") or "").lower()))
+    today = today or date.today()
+    total = 0
+    for job in jobs:
+        it = any(str(i.get("id", "")).startswith("7.") for i in job.get("industries") or [])
+        if not (it or title & set(_WORD.findall((job.get("position") or "").lower()))):
+            continue
+        try:
+            start = date.fromisoformat(str(job["start"])[:10])
+            end = date.fromisoformat(str(job["end"])[:10]) if job.get("end") else today
+        except (KeyError, ValueError):
+            continue
+        # ponytail: пересечения мест не вычитаем — у одного человека редки
+        total += max(0, (end.year - start.year) * 12 + end.month - start.month)
+    return total
+
+
+def months_text(months: int) -> str:
+    """22 → «1 год 10 мес.» — так стаж и уходит в ответы работодателям."""
+    years, rest = divmod(int(months), 12)
+    word = "год" if years % 10 == 1 and years % 100 != 11 else (
+        "года" if years % 10 in (2, 3, 4) and years % 100 not in (12, 13, 14) else "лет"
+    )
+    parts = ([f"{years} {word}"] if years else []) + ([f"{rest} мес."] if rest else [])
+    return " ".join(parts) or "меньше месяца"
+
+
+def parse_months(text: str) -> int | None:
+    """Обратно из анкеты: «1 год 10 мес.», «2 года», «1,5», «6» (лет)."""
+    text = str(text or "").lower().replace(",", ".")
+    years = re.search(r"(\d+(?:\.\d+)?)\s*(?:год|лет|г\b)", text)
+    months = re.search(r"(\d+)\s*мес", text)
+    if not years and not months:
+        plain = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*", text)
+        return round(float(plain.group(1)) * 12) if plain else None
+    return round(float(years.group(1)) * 12 if years else 0) + (int(months.group(1)) if months else 0)
 
 
 def load_profile(config_dir: Path) -> dict[str, str]:
@@ -874,9 +923,9 @@ def autofill(config_dir: Path, resume: dict[str, Any]) -> dict[str, Any]:
         found["citizenship"] = name(resume["citizenship"][0])
     if name(resume.get("area")):
         found["city"] = name(resume["area"])
-    months = (resume.get("total_experience") or {}).get("months")
+    months = profession_months(resume)
     if months:
-        found["years"] = str(round(months / 12))
+        found["years"] = months_text(months)
     if name(resume.get("education", {}).get("level")):
         found["education"] = name(resume["education"]["level"])
     queries = [resume["title"]] if resume.get("title") else []
@@ -897,6 +946,11 @@ def autofill(config_dir: Path, resume: dict[str, Any]) -> dict[str, Any]:
     except Exception:  # noqa: BLE001 — без нейросети хватает правил выше
         pass
     saved = load_profile(config_dir)
+    # Раньше сюда автоматически писался общий стаж (round(total/12)) —
+    # такое значение не выбор человека, его заменяем стажем в профессии.
+    total = (resume.get("total_experience") or {}).get("months")
+    if total and saved.get("years") == str(round(total / 12)):
+        saved = {**saved, "years": ""}
     merged = {k: saved.get(k) or found.get(k, "") for k in PROFILE}
     save_profile(config_dir, merged)
     return {

@@ -168,14 +168,31 @@ def hh_employment(preferences: dict) -> list[str]:
     return [_HH_EMPLOYMENT[e] for e in employment_types(preferences)]
 
 
-def hh_general(preferences: dict) -> dict:
+_HH_BUCKETS = ["noExperience", "between1And3", "between3And6", "moreThan6"]
+
+
+def hh_experience_queue(preferences: dict, months: Optional[int] = None) -> list[str]:
+    """Категории опыта hh по выбранным уровням — в порядке смысла, а не
+    по возрастанию: первая — та, куда попадает стаж в профессии, дальше на
+    шаг выше (требования к стажу мягкие, ИИ всё равно сверит вакансию с
+    резюме), потом ниже, «без опыта» — в конце. Лимит откликов тратится
+    сверху вниз. Уровни не выбраны — фильтра по опыту нет."""
+    allowed = hh_experience(preferences)
+    if not allowed or months is None:
+        return allowed
+    i = 0 if months < 12 else 1 if months < 36 else 2 if months < 72 else 3
+    order = [i, i + 1, *range(i - 1, -1, -1), *range(i + 2, len(_HH_BUCKETS))]
+    return [_HH_BUCKETS[k] for k in order if k < len(_HH_BUCKETS) and _HH_BUCKETS[k] in allowed]
+
+
+def hh_general(preferences: dict, months: Optional[int] = None) -> dict:
     """Общие фильтры («Что ищу») на языке hh: должности, формат, стаж,
     занятость, свежесть, «только с зарплатой». Воркер ставит их поверх
     сохранённых параметров hh — своих копий этих пунктов у hh больше нет."""
     return {
         "positions": [str(p).strip() for p in preferences.get("positions") or [] if str(p).strip()],
         "fmt": work_formats(preferences),
-        "experiences": hh_experience(preferences),
+        "experiences": hh_experience_queue(preferences, months),
         "employment_values": hh_employment(preferences),
         "period": posted_within_days(preferences),
         "only_with_salary": bool(preferences.get("only_with_salary")),

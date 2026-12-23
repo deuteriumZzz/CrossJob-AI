@@ -1321,6 +1321,17 @@
 
   /* ────────────────────────────── HH tab ────────────────────────────── */
   function hhParams() { return HUB.snap.hh.schedule.params || {}; }
+  // Очередь категорий опыта: первой — та, куда попадает стаж в профессии;
+  // лимит откликов тратится слева направо.
+  const HH_BUCKET = { noExperience: 'без опыта', between1And3: '1–3 года', between3And6: '3–6 лет', moreThan6: 'более 6 лет' };
+  function hhExperienceQueue() {
+    const e = (HUB.snap.hh && HUB.snap.hh.experience) || {};
+    const queue = e.queue || [];
+    if (!queue.length) return hintLine('briefcase', 'Опыт: уровни в Общих не выбраны — ищем по всем вакансиям.');
+    const steps = queue.map((b, i) => '<span class="sh-xq' + (i === 0 ? ' main' : '') + '" style="--i:' + i + '">' + h(HH_BUCKET[b] || b) + '</span>').join('<span class="sh-xq-arrow" aria-hidden="true">→</span>');
+    return '<div class="sh-xq-line">' + shIcon('briefcase', 14) + '<span class="sh-xq-cap">Опыт по очереди</span>' + steps +
+      (e.profession ? '<span class="sh-xq-note">первой — по стажу в профессии: ' + h(e.profession) + '</span>' : '') + '</div>';
+  }
   function hhLabelSalary(p) {
     const cur = p.currency || 'RUR';
     return p.salary > 0 ? 'от ' + shNum(p.salary) + ' ' + curSym(cur) : 'Любая';
@@ -1916,7 +1927,7 @@
     return platformShell('hh', {
       search: [{ anchor: 'hh-queries', icon: 'tag', color: '#F59E0B', title: 'Запросы', sub: 'По каждому запросу — живой счётчик вакансий на hh.ru', badge: (p.queries || []).length + ' активных', body: hhQueriesCardBody(), search: 'ключевые запросы hh python backend fastapi добавить запрос счётчики' }],
       filters: [
-        '<div class="sh-col-12">' + generalFiltersNote('headhunter') + '</div>' +
+        '<div class="sh-col-12">' + generalFiltersNote('headhunter') + hhExperienceQueue() + '</div>' +
         '<div class="sh-hh-filters sh-col-12">' +
         shFilterCard({ drawer: 'hh-salary', anchor: 'hh-salary', icon: 'wallet', color: '#22C55E', title: 'Зарплата', sub: 'Минимум и валюта', value: hhLabelSalary(p), index: 2 }) +
         shFilterCard({ drawer: 'hh-geo', anchor: 'hh-geo', icon: 'geo', color: '#06B6D4', title: 'Где', sub: 'Город, переезд, удалёнка', value: hhLabelGeo(p), index: 3 }) +

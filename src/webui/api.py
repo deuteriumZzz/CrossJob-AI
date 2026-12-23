@@ -397,8 +397,17 @@ def _hh_common_lists() -> dict:
         "common_stop": list(config.get("title_blacklist") or []),
         "common_excl": list(config.get("company_blacklist") or []),
         "common_rules": (config.get("limits") or {}).get("selection_rules") or "",
-        "general": hh_general(config),
+        "general": hh_general(config, _hh_profession_months()),
     }
+
+
+def _hh_profession_months() -> Optional[int]:
+    """Стаж в профессии из анкеты hh («1 год 10 мес.») — по нему движок
+    ставит первой подходящую категорию опыта."""
+    try:
+        return hh_ai.parse_months(hh_ai.load_profile(_data_folder / "hh").get("years", ""))
+    except (OSError, TypeError, ValueError):  # до настройки data_folder анкеты нет
+        return None
 
 
 def _hh_continuous() -> tuple[bool, int]:
@@ -7139,6 +7148,11 @@ def _settings_hub_snapshot(ctx: AppContext) -> dict:
                 "left": max(0, per_day - today_sent),
             },
             "has_schedule": bool(hh_sched_raw),
+            # очередь категорий опыта (M1.7): что движок ищет первым
+            "experience": {
+                "profession": hh_ai.load_profile(hh_folder).get("years", ""),
+                "queue": hh_general(ctx.config, _hh_profession_months())["experiences"],
+            },
             "areas": [],
             "letter_styles": {
                 key: {"label": hh_ai.LETTER_STYLE_LABELS[key], "hint": hh_ai.LETTER_STYLE_HINTS[key]}
