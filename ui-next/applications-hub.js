@@ -85,6 +85,7 @@
       arrow: '<path d="M5 12h14m-5-5 5 5-5 5"/>',
       up: '<path d="M7 17 17 7M9 7h8v8"/>',
       down: '<path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/>',
+      chev: '<path d="m6 9 6 6 6-6"/>',
       close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
       spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
       list: '<path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.5" fill="currentColor" stroke="none"/>',
@@ -361,7 +362,7 @@
   /* ─────────────── переписка: одна на все площадки (M3.2) ─────────────── */
   // Диалоги с /api/chats в одном формате; у каждой площадки свой адаптер на
   // сервере. Здесь только список, фильтры и один чат-лист.
-  const CH = { items: [], next: '', loading: false, loaded: false, errors: {}, platforms: [], platform: 'all', kind: 'all', q: '', forms: {}, formsRunning: false, formRun: '' };
+  const CH = { items: [], next: '', loading: false, loaded: false, errors: {}, platforms: [], platform: 'all', kind: 'all', q: '', forms: {}, formsRunning: false, formRun: '', act: {}, cur: null };
   // вкладка Настроек для «Подключить» (settings-hub.js TAB_TO_PLATFORM_KEY)
   const SETTINGS_TAB = { headhunter: 'hh', telegram: 'telegram', habr_career: 'habr', linkedin: 'linkedin', avito: 'avito', geekjob: 'geekjob', getmatch: 'getmatch' };
   // категории Переписки: чей ход и чем кончилось. Фильтр по предикату — приглашение может быть и «Нужно действие»
@@ -427,52 +428,67 @@
     } catch (e) { /* без доски анкет карточка просто ведёт по ссылке */ }
     renderChats();
     clearTimeout(CH.formsTimer);
-    if (CH.formsRunning) CH.formsTimer = setTimeout(loadForms, 3000); // пока агент работает — следим за ходом
+    if (CH.formsRunning) CH.formsTimer = setTimeout(loadForms, 2000); // пока агент работает — следим за ходом
   }
-  // анкета в чате: у каждого шага своё движение — агент «пишет» форму, кольцо уверенности, галочка
-  function formStateKey(task) {
-    const f = CH.forms[task.url] || {};
-    return (CH.formRun === task.url ? 'fill' : f.state || 'new') + '|' + (f.confidence || '') + '|' + (CH.formsRunning ? 1 : 0);
+  // анкета — ход агента прямо в ленте чата (как у ChatGPT): строка раскрывается, внутри — настоящие шаги и ответы
+  function actOf(link) { return CH.act[link] || (CH.act[link] = { open: false, steps: [], seenA: 0, seenS: 0, t0: 0 }); }
+  function actState(task) { const f = CH.forms[task.url] || {}; return CH.formRun === task.url ? 'fill' : f.state === 'queued' && CH.formsRunning && f.source === 'chat' ? 'fill' : f.state || 'new'; }
+  function actKey(task) { const f = CH.forms[task.url] || {}; return actState(task) + '|' + (f.note || '') + '|' + Object.keys(f.answers || {}).length + '|' + (CH.formsRunning ? 1 : 0); }
+  function actHtml(c, task) {
+    const f = CH.forms[task.url] || {}, st = actState(task), a = actOf(task.url);
+    const host = new URL(task.url).host, url = esc(task.url), key = esc(c.platform + ':' + c.id);
+    if (st === 'fill') {
+      if (!a.t0) a.t0 = Date.now();
+      const note = f.note && f.note !== 'Агент заполняет' && f.note !== 'В очереди' ? f.note : 'Запускаю браузер';
+      if (a.steps[a.steps.length - 1] !== note) a.steps.push(note);
+    }
+    const ans = Object.entries(f.answers || {});
+    const fresh = (i, seen) => i >= seen ? ' class="new" style="--d:' + (i - seen) * 70 + 'ms"' : '';
+    const steps = a.steps.map((t, i) => '<li' + fresh(i, a.seenS) + (st === 'fill' && i === a.steps.length - 1 ? ' data-now' : '') + '><i>' + icon('check', 11) + '</i>' + esc(t) + '</li>').join('');
+    const answers = ans.map(([q, v], i) => '<div' + fresh(i, a.seenA) + '><dt>' + esc(q) + '</dt><dd>' + esc(v) + '</dd></div>').join('');
+    a.seenS = a.steps.length; a.seenA = ans.length;
+    const p = Math.round(f.confidence || 0);
+    const ring = p ? '<span class="ah-ring" style="--p:' + p + '"><svg viewBox="0 0 36 36"><circle r="15.5" cx="18" cy="18"/><circle class="fg" r="15.5" cx="18" cy="18" pathLength="100"/></svg><b class="mono">' + p + '</b></span>' : '';
+    const time = a.t0 ? '<span class="mono ah-act-time" data-ah-t0="' + a.t0 + '">' + clock(Date.now() - a.t0) + '</span>' : '';
+    const T = {
+      new: ['Анкета на ' + host, 'агент заполнит по резюме и анкете о себе'],
+      fill: ['Заполняю анкету', ''],
+      check: ['Анкета заполнена', plural(ans.length, 'ответ', 'ответа', 'ответов') + ' · проверьте и отправьте'],
+      need: ['Нужна ваша помощь', f.note || ''],
+      gone: [f.by === 'agent' ? 'Агент отправил анкету' : 'Анкета отправлена', ans.length ? plural(ans.length, 'ответ', 'ответа', 'ответов') : ''],
+      fail: ['Анкета не ушла', f.note || ''],
+    }[st] || ['Анкета на ' + host, ''];
+    const ic = st === 'gone' ? '<span class="ah-fx-ok"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-6.5"/></svg><i></i><i></i><i></i><i></i><i></i><i></i></span>' : icon(st === 'check' ? 'check' : st === 'need' || st === 'fail' ? 'paper' : 'spark', 15);
+    if (st === 'new') {
+      return '<div class="ah-act-head"><span class="ah-act-ic">' + ic + '</span><span class="ah-act-t"><b>' + esc(T[0]) + '</b><small>' + esc(T[1]) + '</small></span>' +
+        '<a class="ah-act-link" href="' + url + '" target="_blank" rel="noopener noreferrer" title="Открыть анкету" aria-label="Открыть анкету">' + icon('up', 13) + '</a></div>' +
+        '<button type="button" class="ah-act-go" data-ah-form-run="' + key + '"' + (CH.formsRunning ? ' disabled title="Агент занят другой анкетой"' : '') + '>' + icon('spark', 14) + '<span>Заполнить с агентом</span><i aria-hidden="true"></i></button>';
+    }
+    const acts = st === 'check' || st === 'need'
+      ? '<div class="ah-act-do"><button type="button" class="ah-btn primary ah-go" data-ah-form-open="' + url + '">Проверить и отправить ' + icon('arrow', 13) + '</button><button type="button" class="ah-btn ghost" data-ah-form-mark="gone" data-link="' + url + '">' + icon('check', 13) + ' Отправил</button></div>'
+      : st === 'fail' ? '<div class="ah-act-do"><button type="button" class="ah-btn outline" data-ah-form-run="' + key + '">' + icon('refresh', 13) + ' Ещё раз</button></div>' : '';
+    return '<button type="button" class="ah-act-head" data-ah-act-toggle aria-expanded="' + a.open + '"><span class="ah-act-ic">' + ic + '</span>' +
+      '<span class="ah-act-t"><b' + (st === 'fill' ? ' class="ah-shimmer"' : '') + '>' + esc(T[0]) + '</b><small>' + (st === 'fill' ? esc(a.steps[a.steps.length - 1] || '') : esc(T[1])) + '</small></span>' +
+      (st === 'fill' ? time : ring) + '<span class="ah-act-chev">' + icon('chev', 14) + '</span></button>' +
+      '<div class="ah-act-body"><div>' + (steps ? '<ol class="ah-act-steps">' + steps + '</ol>' : '') + (answers ? '<dl class="ah-act-ans">' + answers + '</dl>' : '') +
+      acts + '<a class="ah-act-src" href="' + url + '" target="_blank" rel="noopener noreferrer">' + esc(host) + ' ' + icon('up', 11) + '</a></div></div>';
   }
-  function formStripHtml(c, task) {
-    const f = CH.forms[task.url] || {};
-    const host = new URL(task.url).host;
-    const key = esc(c.platform + ':' + c.id), url = esc(task.url);
-    const open = '<a class="ah-task-icon" href="' + url + '" target="_blank" rel="noopener noreferrer" title="Открыть анкету" aria-label="Открыть анкету">' + icon('up', 13) + '</a>';
-    const wrap = (cls, ic, text, acts) => '<div class="ah-task ' + cls + '" aria-live="polite">' + ic + '<span class="ah-task-t">' + text + '</span>' + (acts || '') + '</div>';
-    const paper = '<span class="ah-task-ic">' + icon('paper', 15) + '</span>';
-    if (!isAgentForm(task.url)) {
-      const tg = task.label === 'Написать';
-      return wrap('', '<span class="ah-task-ic">' + icon(tg ? 'send' : 'paper', 15) + '</span>',
-        '<span><b>' + esc(task.label) + '</b>' + esc(tg ? ' ' + task.note.replace('написать в Telegram ', '') : ' на ' + host) + '</span>' + (tg ? '' : '<small>Агент заполняет только Google и Яндекс Формы</small>'),
-        '<a class="ah-btn outline" href="' + url + '" target="_blank" rel="noopener noreferrer">Открыть ' + icon('up', 12) + '</a>');
-    }
-    const st = CH.formRun === task.url ? 'fill' : f.state;
-    if (st === 'fill' || st === 'queued' && CH.formsRunning) {
-      // мини-форма: строки заполняются одна за другой, перо идёт по ним; подписи — настоящие шаги агента
-      const fx = '<span class="ah-fx-form" aria-hidden="true"><i></i><i></i><i></i><i></i><span class="ah-fx-pen">' + icon('spark', 11) + '</span></span>';
-      return wrap('ah-task-run', fx, '<b>Агент заполняет анкету</b><span class="ah-steps" aria-hidden="true"><span>Открываю форму на ' + esc(host) + '…</span><span>Читаю вопросы…</span><span>Подбираю ответы по резюме…</span><span>Заполняю поля…</span></span><span class="ah-sr">Агент заполняет анкету</span>', '<i class="ah-fx-scan" aria-hidden="true"></i>');
-    }
-    if (st === 'gone') {
-      return wrap('ah-task-gone', '<span class="ah-fx-ok" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-6.5"/></svg><i></i><i></i><i></i><i></i><i></i><i></i></span>',
-        '<b>' + (f.by === 'agent' ? 'Агент отправил анкету' : 'Анкета отправлена') + '</b><small>' + esc(f.note || 'отмечена как отправленная') + '</small>', open);
-    }
-    if (st === 'check' || st === 'need') {
-      const p = Math.max(0, Math.min(100, Math.round(f.confidence || 0)));
-      const ring = p ? '<span class="ah-ring" style="--p:' + p + '" aria-label="Уверенность агента ' + p + '%"><svg viewBox="0 0 36 36"><circle r="15.5" cx="18" cy="18"/><circle class="fg" r="15.5" cx="18" cy="18" pathLength="100"/></svg><b class="mono">' + p + '</b></span>' : paper;
-      return wrap('ah-task-check' + (st === 'need' ? ' need' : ''), ring,
-        '<b>' + (st === 'check' ? 'Анкета заполнена' : 'Агенту нужна ваша помощь') + '</b><small>' + esc(f.note || 'проверьте ответы и отправьте сами') + '</small>',
-        '<button type="button" class="ah-btn primary ah-go" data-ah-form-open="' + url + '">Проверить ' + icon('arrow', 13) + '</button>' +
-        '<button type="button" class="ah-btn ghost" data-ah-form-mark="gone" data-link="' + url + '">' + icon('check', 13) + ' Отправил</button>');
-    }
-    if (st === 'fail') {
-      return wrap('ah-task-fail', paper, '<b>Анкета не ушла</b><small>' + esc(f.note || '') + '</small>',
-        '<button type="button" class="ah-btn outline" data-ah-form-run="' + key + '">' + icon('refresh', 13) + ' Ещё раз</button>' + open);
-    }
-    return wrap('ah-task-new', paper, '<span><b>Анкета</b> на ' + esc(host) + '</span><small>Агент заполнит её по резюме и анкете о себе</small>',
-      '<button type="button" class="ah-btn primary ah-shine" data-ah-form-run="' + key + '"' + (CH.formsRunning ? ' disabled title="Агент занят другой анкетой"' : '') + '>' + icon('spark', 13) + '<span>Заполнить с агентом</span></button>' + open);
+  function clock(ms) { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function paintAct(force) {
+    const box = document.getElementById('ahFormBox');
+    if (!box || !CH.cur) return;
+    const k = actKey(CH.cur.task), a = actOf(CH.cur.task.url), st = actState(CH.cur.task);
+    if (!force && box.dataset.k === k) return; // без смены шага не перерисовываем — анимации не сбиваются
+    const was = box.dataset.st;
+    box.dataset.k = k; box.dataset.st = st;
+    if (was && was !== st && st !== 'new') a.open = st !== 'gone'; // начал работу или закончил — раскрываем ход
+    box.className = 'ah-act s-' + st + (a.open && was ? ' open' : '');
+    box.innerHTML = actHtml(CH.cur.c, CH.cur.task);
+    if (a.open && !box.classList.contains('open')) requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('open')));
   }
+  setInterval(() => document.querySelectorAll('[data-ah-t0]').forEach(n => { n.textContent = clock(Date.now() - +n.dataset.ahT0); }), 1000);
   async function runForm(c, task) {
+    const a = actOf(task.url); a.steps = []; a.seenS = a.seenA = 0; a.t0 = Date.now();
     CH.formRun = task.url; renderChats();
     try {
       await post('/api/forms/run', { link: task.url, company: c.platform === 'telegram' ? c.title : (c.company || c.title), title: c.title, chat_id: String(c.id), platform: c.platform });
@@ -516,8 +532,11 @@
   // площадку показывает полупрозрачный знак справа на карточке; в шапке чата и «Нужно действие» — значок на логотипе
   function avatar(c, size, plain) {
     const logo = typeof coLogo === 'function' ? coLogo(c.platform === 'telegram' ? c.title.replace(/^@/, '') : c.company || c.title, '', size, c.logo) : '';
-    if (plain) return '<span class="ah-ava" style="--s:' + size + 'px">' + logo + '</span>';
-    return '<span class="ah-ava" style="--s:' + size + 'px">' + logo + '<span class="ah-ava-plat" title="' + esc(sourceLabel(c.platform)) + '">' + brand(c.platform, Math.round(size * .42)) + '</span></span>';
+    const name = c.platform === 'telegram' ? c.title : c.company || c.title || '';
+    let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360; // цвет буквы, если нет фото
+    const open = '<span class="ah-ava' + (c.platform === 'telegram' ? ' is-photo' : '') + '" style="--s:' + size + 'px;--h:' + h + '">';
+    if (plain) return open + logo + '</span>';
+    return open + logo + '<span class="ah-ava-plat" title="' + esc(sourceLabel(c.platform)) + '">' + brand(c.platform, Math.round(size * .42)) + '</span></span>';
   }
   function shortTime(t) {
     const d = t ? new Date(t) : null;
@@ -625,11 +644,7 @@
   function renderChats() {
     const box = document.getElementById('ahChats');
     if (box) { box.innerHTML = chatsListHtml(); markOpenRow(); }
-    const fb = document.getElementById('ahFormBox');
-    if (fb && CH.cur) { // ход агента в открытом чате; не перерисовываем без смены шага — анимации не сбиваются
-      const k = formStateKey(CH.cur.task);
-      if (fb.dataset.k !== k) { fb.dataset.k = k; fb.innerHTML = formStripHtml(CH.cur.c, CH.cur.task); }
-    }
+    paintAct(false);
     const btn = document.getElementById('ahNeedBtn');
     if (btn) btn.outerHTML = needButtonHtml();
     const need = document.getElementById('ahNeed');
@@ -664,10 +679,9 @@
     const entry0 = c.external_id ? findEntry(c.platform, c.external_id) : null;
     const st = chatStatus(c);
     const stamp = '<span class="ah-st ah-st-' + st.cls + '">' + esc(st.label) + '</span>';
-    const task = st.url ? chatTaskOf(c) : null;
+    const task = st.url && isAgentForm(st.url) ? chatTaskOf(c) : null;
     CH.cur = task ? { c: c, task: task } : null;
-    const banner = task ? '<div class="ah-chat-form" id="ahFormBox">' + formStripHtml(c, task) + '</div>'
-      : st.note ? '<div class="ah-chat-banner ah-st-' + st.cls + '">' + icon(st.cls === 'invitation' || st.cls === 'offer' ? 'inv' : st.cls === 'rejected' ? 'reject' : 'spark', 16) + '<span>' + esc(st.note) + '</span>' +
+    const banner = task ? '' : st.note ? '<div class="ah-chat-banner ah-st-' + st.cls + '">' + icon(st.cls === 'invitation' || st.cls === 'offer' ? 'inv' : st.cls === 'rejected' ? 'reject' : 'spark', 16) + '<span>' + esc(st.note) + '</span>' +
       (st.url ? '<a class="ah-btn outline" href="' + esc(st.url) + '" target="_blank" rel="noopener noreferrer">Открыть ' + icon('up', 12) + '</a>' : '') + '</div>' : '';
     const logo = avatar(c, 42);
     const sub = (c.link ? '<a class="sub ah-chat-link" href="' + esc(c.link) + '" target="_blank" rel="noopener noreferrer">' + esc(c.platform === 'telegram' ? 'Открыть в Telegram' : c.company) + ' ' + icon('up', 11) + '</a>' : '<span class="sub">' + esc(c.company) + '</span>') +
@@ -786,6 +800,13 @@
         (c.platform === 'headhunter' ? '<button type="button" class="ah-link ah-chat-leave" data-ah-chat-leave>Выйти из чата</button>' : '') + '</div>';
       bar.hidden = !d.writable;
       box.removeAttribute('aria-busy');
+      if (task) {
+        const host = new URL(task.url).host;
+        const at = [...box.querySelectorAll('.bw')].reverse().find(n => n.textContent.includes(host)) || tail().previousElementSibling;
+        const el = '<div class="ah-act" id="ahFormBox" role="group" aria-label="Анкета"></div>';
+        if (at) at.insertAdjacentHTML('afterend', el); else tail().insertAdjacentHTML('beforebegin', el);
+        paintAct(true);
+      }
       const bws = box.querySelectorAll('.bw, .c-opts .chip');
       bws.forEach((n, i) => n.style.setProperty('--d', Math.max(0, i - bws.length + 8) * 45 + 'ms')); // каскадом — только последние
       scroll();
@@ -1085,6 +1106,7 @@
       openChat(c);
     })) return;
     if (pick('[data-ah-action="pane-close"]', closePane)) return;
+    if (pick('[data-ah-act-toggle]', n => { const box = n.closest('.ah-act'), a = CH.cur && actOf(CH.cur.task.url); if (!a) return; a.open = !a.open; box.classList.toggle('open', a.open); n.setAttribute('aria-expanded', a.open); })) return;
     if (pick('[data-ah-form-run]', n => { const c = chatByKey(n.dataset.ahFormRun), t = c && chatTaskOf(c); if (t) runForm(c, t); })) return;
     if (pick('[data-ah-form-open]', n => { post('/api/forms/open', { link: n.dataset.ahFormOpen }).then(() => toast('Открыл заполненную анкету в окне Chrome — проверьте и нажмите «Отправить»')).catch(e => toast(e.message)); })) return;
     if (pick('[data-ah-form-mark]', n => { post('/api/forms/mark', { link: n.dataset.link, state: n.dataset.ahFormMark }).then(loadForms).catch(e => toast(e.message)); })) return;

@@ -191,3 +191,12 @@ def test_chat_forms_collected_from_employer_messages(tmp_path):
     assert fa.collect_chat_forms(chats, store) == 1
     assert list(store.all()) == ["https://forms.yandex.ru/u/6acc"]
     assert store.all()["https://forms.yandex.ru/u/6acc"]["chat_id"] == "1"
+
+
+def test_fill_reports_progress_and_answers_as_it_goes():
+    notes, log = [], {}
+    q = [{"i": 0, "label": "Имя", "required": True}, {"i": 1, "label": "Опыт", "required": True}]
+    fa.fill_pages(FakeDriver(q, [q[0]]), lambda qs: {x["i"]: ("ответ", 90) for x in qs}, log,
+                  lambda note: notes.append((note, len(log))))
+    assert notes == [("Подбираю ответы на 2 вопр.", 0), ("Заполнил ответов: 2", 2),
+                     ("Подбираю ответы на 1 вопр. · страница 2", 2), ("Заполнил ответов: 2", 2)]

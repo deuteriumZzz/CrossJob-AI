@@ -325,13 +325,16 @@ _SUBMIT_NOTES = {
 }
 
 
-def fill_pages(driver, answer: Callable[[list[dict]], dict[int, tuple[str, int]]], log: dict[str, str]) -> tuple[int, list[int]]:
+def fill_pages(driver, answer: Callable[[list[dict]], dict[int, tuple[str, int]]], log: dict[str, str],
+               progress: Callable[[str], None] = lambda note: None) -> tuple[int, list[int]]:
     """Заполняет страницу за страницей до последней (с «Отправить»).
     Возвращает (сколько обязательных без ответа, уверенности ответов);
-    ответы пишет в log: подпись вопроса → ответ."""
+    ответы пишет в log: подпись вопроса → ответ; progress — текущий шаг."""
     missing, confidences = 0, []
-    for _ in range(MAX_PAGES):
+    for page in range(MAX_PAGES):
         questions = driver.execute_script(_QUESTIONS_JS) or []
+        if questions:
+            progress(f"Подбираю ответы на {len(questions)} вопр." + (f" · страница {page + 1}" if page else ""))
         answers = answer(questions) if questions else {}
         for q in questions:
             value, conf = answers.get(q["i"], ("", 0))
@@ -340,6 +343,7 @@ def fill_pages(driver, answer: Callable[[list[dict]], dict[int, tuple[str, int]]
                 log[q["label"]] = value
             elif q.get("required", True):
                 missing += 1
+        progress(f"Заполнил ответов: {len(log)}")
         if missing or not _click(driver, _NEXT_RE):
             break
     return missing, confidences
@@ -358,6 +362,7 @@ def process(
     """Одна анкета: заполнить, решить, при необходимости отправить."""
     link = item["link"]
     base = {"company": item["company"], "title": item["title"]}
+    store.set(link, note="Открываю форму")
     if not prefill(driver, link):
         return store.set(link, **base, state="need", note="Форма не распознана — откройте сами")
     if any(h in (driver.current_url or "") for h in _LOGIN_HOSTS):
@@ -370,7 +375,9 @@ def process(
             return {}
 
     log: dict[str, str] = {}
-    missing, confidences = fill_pages(driver, by_ai, log)
+    store.set(link, note="Читаю вопросы", answers={})
+    # шаг и ответы пишем по ходу — чат показывает их вживую
+    missing, confidences = fill_pages(driver, by_ai, log, lambda note: store.set(link, note=note, answers=dict(log)))
     confidence = min(confidences, default=100)
     base["answers"] = log  # для «Проверьте»: окно откроется уже с этими ответами
     verdict = decide(prefs, missing, confidences, site_of(link) in store.known_sites())
