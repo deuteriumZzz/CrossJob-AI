@@ -8,11 +8,7 @@ from src.job_sources.filters import (
     getmatch_period,
     getmatch_seniority,
 )
-from src.job_sources.filters import remote_only as remote_only_filter
-from src.job_sources.filters import (
-    work_formats,
-)
-from src.job_sources.getmatch.client import EXPERIENCE_LEVELS, GetMatchClient
+from src.job_sources.getmatch.client import GetMatchClient
 from src.job_sources.preferences import effective_list
 from src.logging import logger
 
@@ -72,20 +68,9 @@ class GetMatchSource:
         gm_preferences = preferences.get("getmatch") or {}
         specializations = gm_preferences.get("specializations") or []
         locations = getmatch_locations(preferences)
-        # «Удалённо» теперь входит в locations; свой remote_only площадки
-        # действует, только если общие форматы не выбраны.
-        remote_only = (
-            False
-            if work_formats(preferences) or "search_locations" in gm_preferences
-            else remote_only_filter(preferences, "getmatch")
-        )
+        # «Удалённо» входит в locations (l=remote) — отдельный флаг не нужен.
         period = getmatch_period(preferences)
         experience_levels = getmatch_seniority(preferences)
-        if not experience_levels and "filter_levels" not in gm_preferences and "seniority" not in gm_preferences:
-            experience_levels = [
-                level for level in gm_preferences.get("experience_level") or []
-                if level in EXPERIENCE_LEVELS
-            ]
         # ponytail: с specializations сайт уже фильтрует сам через
         # sp= (чекбоксы "Сфера" на живой странице) — точнее и дешевле,
         # чем тащить весь общий список и грепать по словам (см.
@@ -110,7 +95,6 @@ class GetMatchSource:
                 options = {
                     "page": page,
                     "specializations": specializations,
-                    "remote_only": remote_only,
                     "experience_levels": experience_levels,
                     "locations": locations,
                     "period": period,

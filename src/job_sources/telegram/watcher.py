@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Callable, Coroutine, Optional, Sequence
 
 from src.job_sources.contact_book import ContactBook, contacts_from_text
-from src.job_sources.filters import work_formats
+from src.job_sources.filters import levels, work_formats
 from src.job_sources.hr_replies import _looks_russian, generate_first_message
 from src.job_sources.preferences import effective_list
 from src.job_sources.resume_routing import resolve_resume
@@ -162,6 +162,8 @@ _VACANCY_CLASSIFIER_PROMPT = (
     "есть удалёнка («удалённо или гибрид») — REMOTE. "
     "Не угадывай: если формат не указан, UNKNOWN.\n"
     "Разрешённые форматы пользователя: {formats}\n"
+    "LEVEL: INTERN, JUNIOR, MIDDLE, SENIOR, LEAD или UNKNOWN — уровень, "
+    "на который ищут. Не угадывай: если уровень не указан, UNKNOWN.\n"
     "Если целевые должности не заданы, ответь ROLE: ДА.\n\nПост:\n{text}"
 )
 # Старый вызов без критериев роли оставлен для совместимости внутренних
@@ -211,6 +213,7 @@ def _llm_check_post(
     target_roles: Optional[Sequence[str]] = None,
     role_bonus: str = "",
     allowed_formats: Optional[Sequence[str]] = None,
+    allowed_levels: Sequence[str] = (),
 ) -> Optional[tuple[bool, bool, bool, str] | tuple[bool, bool, str] | tuple[bool, str]]:
     """Короткий LLM-классификатор поверх стоп-слов (telegram.
     llm_vacancy_filter) — вызывается только для
@@ -279,6 +282,10 @@ def _llm_check_post(
             role_matches = role.group(1) == "да"
             detected_format = work_format.group(1)
             formats_match = not allowed or detected_format in allowed
+            # уровень из общих «Уровней»: не указан в посте — не отсеиваем
+            level = re.search(r"\blevel\s*:\s*(intern|junior|middle|senior|lead)\b", content)
+            if allowed_levels and level and level.group(1) not in allowed_levels:
+                role_matches = False
             apply_email = (
                 _apply_email(text, emails)
                 if is_vacancy and role_matches and formats_match
@@ -826,7 +833,8 @@ class TelegramWatcher(threading.Thread):
         # поста, а автоматическое действие — только по проверенному.
         unverified = False
         selected_formats = work_formats(self.parameters)
-        if tg_prefs.get("llm_vacancy_filter", True) or selected_formats:
+        selected_levels = levels(self.parameters)
+        if tg_prefs.get("llm_vacancy_filter", True) or selected_formats or selected_levels:
             verdict = await asyncio.get_event_loop().run_in_executor(
                 None,
                 _llm_check_post,
@@ -836,6 +844,7 @@ class TelegramWatcher(threading.Thread):
                 effective_list(self.parameters, "telegram", "positions"),
                 tg_prefs.get("role_bonus", ""),
                 selected_formats,
+                selected_levels,
             )
             if verdict is None:
                 if selected_formats:

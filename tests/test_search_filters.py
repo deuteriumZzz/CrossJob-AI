@@ -16,16 +16,11 @@ def test_work_formats_come_from_common_toggles():
 
 def test_common_formats_drive_every_platform():
     remote = {"remote": True, "hybrid": False, "onsite": False}
-    for source in ("getmatch", "habr_career", "avito"):
-        assert remote_only(remote, source) is True
-        # свой флаг площадки не перебивает общий выбор
-        assert remote_only({**remote, source: {"remote_only": False}}, source) is True
-        assert remote_only({**remote, "hybrid": True}, source) is False
-
-
-def test_platform_remote_only_used_only_when_no_common_format():
-    assert remote_only({"getmatch": {"remote_only": True}}, "getmatch") is True
-    assert remote_only({}, "avito") is False
+    assert remote_only(remote) is True
+    # старый свой флаг площадки больше ничего не решает
+    assert remote_only({"getmatch": {"remote_only": True}}) is False
+    assert remote_only({**remote, "hybrid": True}) is False
+    assert remote_only({}) is False
 
 
 def test_linkedin_without_chosen_format_does_not_restrict_it():
@@ -95,7 +90,7 @@ def test_employment_and_period_adapters():
         "employment_types": ["part", "internship"],
         "posted_within_days": 7,
     }
-    assert hh_employment(prefs) == (["PART"], True)
+    assert hh_employment(prefs) == ["part", "probation"]
     assert single_employment(prefs) == "part_time"
     assert single_employment({"employment_types": ["full", "part"]}) is None
     assert posted_within_days({"posted_within_days": 5}) == 0

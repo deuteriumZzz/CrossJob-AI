@@ -31,14 +31,8 @@ class HabrCareerSource:
     @platform_search("habr_career")
     def search(self, preferences: dict) -> list[Job]:
         hc_preferences = preferences.get("habr_career") or {}
-        remote_only = remote_only_filter(preferences, "habr_career")
-        qualification = (
-            None if "filter_levels" in hc_preferences
-            else hc_preferences.get("qualification") or None
-        )
+        remote_only = remote_only_filter(preferences)
         employment_type = single_employment(preferences)
-        if not employment_type and "filter_employment_types" not in hc_preferences:
-            employment_type = hc_preferences.get("employment_type") or None
 
         seen_ids: set = set()
         already_seen = seen_ids_for(preferences, "habr_career")
@@ -47,11 +41,8 @@ class HabrCareerSource:
         jobs: list[Job] = []
 
         # Общие «Уровни» («Что ищу»): Habr принимает один уровень за запрос —
-        # ищем по каждому выбранному (дешёвый HTTP). Не выбраны — своя
-        # настройка площадки.
-        qualifications: list[Optional[str]] = [*habr_qualifications(preferences)] or [
-            qualification
-        ]
+        # ищем по каждому выбранному (дешёвый HTTP). Не выбраны — любой.
+        qualifications: list[Optional[str]] = [*habr_qualifications(preferences)] or [None]
         city_ids = hc_preferences.get("location_ids") or []
         if not isinstance(city_ids, list):
             city_ids = []

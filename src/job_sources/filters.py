@@ -50,7 +50,7 @@ FILTER_SUPPORT: dict[str, dict] = {
     "avito": {
         "formats": "single",
         "salary": False,
-        "levels": False,
+        "levels": True,
         "employment": "single",
         "period": False,
     },
@@ -61,6 +61,15 @@ FILTER_SUPPORT: dict[str, dict] = {
         "salary": True,
         "levels": False,
         "employment": "single",
+        "period": True,
+    },
+    # Telegram: у постов нет полей — формат и уровень определяет ИИ по
+    # тексту, зарплату ищем в тексте, свежесть — по дате поста.
+    "telegram": {
+        "formats": True,
+        "salary": True,
+        "levels": True,
+        "employment": False,
         "period": True,
     },
 }
@@ -151,16 +160,26 @@ def single_employment(preferences: dict) -> Optional[str]:
     return "full_time" if chosen[0] == "full" else "part_time"
 
 
-_HH_EMPLOYMENT = {"full": "FULL", "part": "PART", "project": "PROJECT"}
+# employment у hh-applicant-tool (--employment): старые коды hh, стажировка — probation.
+_HH_EMPLOYMENT = {"full": "full", "part": "part", "project": "project", "internship": "probation"}
 
 
-def hh_employment(preferences: dict) -> tuple[list[str], bool]:
-    """(employment_form повторяемый, internship) для HH."""
-    chosen = employment_types(preferences)
-    return (
-        [_HH_EMPLOYMENT[e] for e in chosen if e in _HH_EMPLOYMENT],
-        "internship" in chosen,
-    )
+def hh_employment(preferences: dict) -> list[str]:
+    return [_HH_EMPLOYMENT[e] for e in employment_types(preferences)]
+
+
+def hh_general(preferences: dict) -> dict:
+    """Общие фильтры («Что ищу») на языке hh: должности, формат, стаж,
+    занятость, свежесть, «только с зарплатой». Воркер ставит их поверх
+    сохранённых параметров hh — своих копий этих пунктов у hh больше нет."""
+    return {
+        "positions": [str(p).strip() for p in preferences.get("positions") or [] if str(p).strip()],
+        "fmt": work_formats(preferences),
+        "experiences": hh_experience(preferences),
+        "employment_values": hh_employment(preferences),
+        "period": posted_within_days(preferences),
+        "only_with_salary": bool(preferences.get("only_with_salary")),
+    }
 
 
 # LinkedIn f_JT: F полная, P частичная, C контракт, T временная, I стажировка.
@@ -225,9 +244,6 @@ def hh_experience(preferences: dict) -> list[str]:
 
 
 def getmatch_seniority(preferences: dict) -> list[str]:
-    own = preferences.get("getmatch") or {}
-    if "seniority" in own:
-        return [v for v in own["seniority"] or [] if v in _GETMATCH_SENIORITY]
     return _mapped(_GETMATCH_SENIORITY, levels(preferences))
 
 
@@ -249,9 +265,6 @@ def getmatch_locations(preferences: dict) -> list[str]:
     """l= GetMatch из общих форматов. Офис и гибрид у сайта — один пункт
     «Офис или гибрид в …» (по городам), поэтому они идут вместе. Все
     форматы выбраны или ни одного — без фильтра."""
-    own = preferences.get("getmatch") or {}
-    if "search_locations" in own:
-        return [v for v in own["search_locations"] or [] if v in ["remote", *_GETMATCH_OFFICE_PLACES]]
     formats = work_formats(preferences)
     places: list[str] = []
     if "remote" in formats:
@@ -265,6 +278,27 @@ def getmatch_locations(preferences: dict) -> list[str]:
 
 def getmatch_period(preferences: dict) -> str:
     return _GETMATCH_PERIOD.get(posted_within_days(preferences), "")
+
+
+# Avito «Опыт работы» — один выбор, это требуемый стаж вакансии. Берём
+# самый младший из выбранных уровней: так не отрезаем подходящие вакансии.
+_AVITO_EXPERIENCE = {
+    "intern": "no_experience",
+    "junior": "under_1_year",
+    "middle": "over_1_year",
+    "senior": "over_3_years",
+    "lead": "over_5_years",
+}
+
+
+def avito_experience(preferences: dict) -> str:
+    """Свой выбор «Опыт работы» на вкладке Avito точнее общего уровня и
+    главнее его; иначе — из общих «Уровней»."""
+    own = (preferences.get("avito") or {}).get("qualification")
+    if own:
+        return own
+    chosen = levels(preferences)
+    return _AVITO_EXPERIENCE[chosen[0]] if chosen else ""
 
 
 def avito_click_format(preferences: dict) -> str:
@@ -282,16 +316,10 @@ def avito_click_format(preferences: dict) -> str:
     return ""
 
 
-def remote_only(preferences: dict, source: str) -> bool:
-    """«Только удалённые» для площадок, у которых фильтр двоичный. Общий
-    выбор из «Что ищу» главнее: пока в нём включён хоть один формат, один
-    тумблер управляет всеми площадками (включён только «Удалённо» — только
-    удалённые, иначе фильтра нет). Свой remote_only площадки действует,
-    лишь если общие форматы не выбраны вовсе."""
-    formats = work_formats(preferences)
-    if formats:
-        return formats == ["remote"]
-    return bool((preferences.get(source) or {}).get("remote_only"))
+def remote_only(preferences: dict) -> bool:
+    """«Только удалённые» для площадок с двоичным фильтром: в «Общих»
+    выбран ровно один формат — «Удалённо»."""
+    return work_formats(preferences) == ["remote"]
 
 
 def linkedin_search_params(preferences: dict) -> dict:
@@ -314,12 +342,6 @@ def linkedin_search_params(preferences: dict) -> dict:
     if days:
         params["f_TPR"] = _LINKEDIN_PERIOD[days]
     own = preferences.get("linkedin") or {}
-    for key, param in (("work_types", "f_WT"), ("experience_codes", "f_E"), ("job_types", "f_JT")):
-        if key in own:
-            if own[key]:
-                params[param] = ",".join(own[key])
-            else:
-                params.pop(param, None)
     # отрасли (f_I) и функции (f_F) гостевой поиск LinkedIn не учитывает — только компании
     if own.get("company_ids"):
         params["f_C"] = ",".join(own["company_ids"])

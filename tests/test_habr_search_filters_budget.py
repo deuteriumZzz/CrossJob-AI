@@ -36,11 +36,8 @@ def test_habr_budget_and_cleared_site_filters():
     client.search_html.return_value = ""
     preferences = {
         "positions": ["Python", "Go", "Java"],
-        "levels": ["senior"],
-        "employment_types": ["full"],
         "habr_career": {
-            "max_new_per_run": 2, "filter_levels": [],
-            "filter_employment_types": [], "qualification": "senior",
+            "max_new_per_run": 2, "qualification": "senior",
             "employment_type": "full_time",
         },
     }

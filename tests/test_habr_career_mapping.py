@@ -94,12 +94,10 @@ def test_source_search_passes_remote_only_and_qualification_filters():
 
     source.search(
         {
-            "habr_career": {
-                "positions": ["python"],
-                "remote_only": True,
-                "qualification": "senior",
-                "employment_type": "full_time",
-            }
+            "remote": True,
+            "levels": ["senior"],
+            "employment_types": ["full"],
+            "habr_career": {"positions": ["python"]},
         }
     )
 

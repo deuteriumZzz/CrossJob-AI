@@ -2532,3 +2532,21 @@ body.sh-dragging #set .sh-drop.near {
   #set .sh-drop, #set .sh-drop-doc, #set .sh-drop-ring path, #set .sh-drop-scan, #set .sh-ai-read, #set .sh-tag { animation: none !important; transition: none !important; }
   #set .sh-drop.done .sh-drop-ring path { stroke-dashoffset: 0; }
 }
+
+/* M1: общие фильтры на вкладке площадки — «из Общих» + что умеет сайт */
+#set .sh-gf-note { display: grid; gap: 8px; padding: 10px 12px; margin-bottom: 4px; border-radius: 12px; background: var(--sh-bg-soft); border: 1px solid var(--sh-line); }
+#set .sh-gf-note .sh-hint-line { margin-top: 0; }
+#set .sh-link { all: unset; cursor: pointer; color: var(--sh-accent); font-weight: 600; border-bottom: 1px dashed currentColor; }
+#set .sh-link:hover { border-bottom-style: solid; }
+#set .sh-link:focus-visible { outline: 2px solid var(--sh-accent); outline-offset: 2px; border-radius: 3px; }
+#set .sh-gf-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+#set .sh-gf { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 10.5px; border: 1px solid var(--sh-line); color: var(--sh-text-3); cursor: help;
+  animation: shChipIn .32s var(--sh-spring) both; }
+#set .sh-gf:nth-child(2) { animation-delay: .04s; }
+#set .sh-gf:nth-child(3) { animation-delay: .08s; }
+#set .sh-gf:nth-child(4) { animation-delay: .12s; }
+#set .sh-gf:nth-child(5) { animation-delay: .16s; }
+#set .sh-gf.on { color: #22C55E; border-color: rgba(34, 197, 94, .35); background: rgba(34, 197, 94, .08); }
+#set .sh-gf.part { color: #F59E0B; border-color: rgba(245, 158, 11, .35); background: rgba(245, 158, 11, .07); }
+#set .sh-gf.off { opacity: .55; text-decoration: line-through; text-decoration-color: rgba(127, 127, 127, .5); }
+@media (prefers-reduced-motion: reduce) { #set .sh-gf { animation: none; } }

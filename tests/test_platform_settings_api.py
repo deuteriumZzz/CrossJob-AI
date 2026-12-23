@@ -18,7 +18,6 @@ def test_platform_settings_round_trip_isolated(tmp_path, monkeypatch):
     monkeypatch.setitem(api.app.dependency_overrides, api.get_ctx, lambda: ctx)
     client = TestClient(api.app)
     response = client.post("/api/settings/platform-search/geekjob", json={"values": {
-        "filter_remote": False, "filter_onsite": True,
         "search_positions": ["Python"], "search_tags": "308,299",
     }})
     assert response.status_code == 200

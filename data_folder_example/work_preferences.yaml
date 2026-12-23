@@ -1,36 +1,14 @@
-# "Формат работы" на hh.ru (только HeadHunter) — три независимых
-# чекбокса, можно включить несколько сразу, каждый добавляет свой
-# work_format=REMOTE/HYBRID/ON_SITE к поиску. Редактируется в
-# дашборде: Настройки → Что ищу → «Формат работы».
+# «Что ищу» — общие фильтры для всех площадок: каждая переводит их в
+# параметры своего сайта (src/job_sources/filters.py), чего сайт не
+# умеет — отсеивается по тексту или ИИ. Редактируется в дашборде:
+# Настройки → Общие → «Отбор вакансий».
 remote: true
 hybrid: true
 onsite: true
-# "Указан доход" на hh.ru (только HeadHunter) — скрывает вакансии без
-# указанной зарплаты.
 only_with_salary: false
-
-experience_level:
-  internship: false
-  entry: true
-  associate: true
-  mid_senior_level: true
-  director: false
-  executive: false
-
-job_types:
-  full_time: true
-  contract: false
-  part_time: false
-  temporary: true
-  internship: false
-  other: false
-  volunteer: true
-
-date:
-  all_time: false
-  month: false
-  week: false
-  24_hours: true
+levels: []            # intern, junior, middle, senior, lead; пусто — любой
+employment_types: []  # full, part, project, internship; пусто — любая
+posted_within_days: 0 # 1, 3, 7 или 30; 0 — за любой срок
 
 # Leave empty ("positions: []") to auto-infer 2-4 positions from
 # data_folder/resume.pdf via LLM instead of listing them by hand.
@@ -135,15 +113,6 @@ getmatch:
   # specializations:
   #   - python
 
-  # "Регион и формат работы" -> Удалённо, and "Уровень вакансии"
-  # checkboxes on the same page — confirmed live 2026-09-29 by
-  # clicking them and reading the resulting URL (`l=remote`,
-  # `se=junior|middle|senior|lead`). Both default to off/unset — the
-  # unfiltered list, same as specializations above.
-  remote_only: false
-  # experience_level:
-  #   - junior
-  #   - middle
 
 # Optional: only needed for the "Search & Apply on geekjob.ru" action.
 # Logs in only via OAuth (Google, VK, Mail.Ru, etc.) — no password is
@@ -161,18 +130,16 @@ geekjob:
 # открывшемся окне браузера, как у HH. Keep auto_apply: false until
 # you've reviewed a dry run — the apply button on the vacancy page is
 # unverified against a live account (see src/job_sources/avito/apply.py).
-# remote_only: true фильтрует только "Удалённо" на самом avito.ru
-# (отдельный URL-путь с фильтрами сайта, а не наш собственный фильтр).
+# Формат, уровень и занятость — из «Что ищу» вверху файла.
 avito:
   auto_apply: false
-  remote_only: false
   # "Опыт работы" (одиночный выбор, как на avito.ru): no_experience |
   # under_1_year | over_1_year | over_3_years | over_5_years |
-  # over_10_years. Применяется кликом по живой странице, не URL — см.
-  # src/job_sources/avito/search.py.
+  # over_10_years. Пусто — по общим «Уровням». Применяется кликом по
+  # живой странице, не URL — см. src/job_sources/avito/search.py.
   # qualification: over_3_years
-  # "Занятость": full_time | part_time | temporary.
-  # employment_type: full_time
+  # Временная работа (полная/частичная — из «Что ищу»).
+  # employment_type: temporary
 
 # Какой PDF прикладывать автоматически к русским/английским вакансиям
 # Telegram-парсера и компаниям из email-рассылки. Пути считаются от
@@ -264,14 +231,9 @@ linkedin:
 habr_career:
   auto_apply: false
 
-  # /vacancies filter sidebar — confirmed live 2026-09-29: "Можно
-  # удалённо" checkbox, "Квалификация" and "Тип занятости" dropdowns
-  # (opened the sidebar, picked each option, read the resulting URL:
-  # remote=true, qid=<1|3|4|5|6>, employment_type=full_time|part_time).
-  # All unset/empty by default — the unfiltered list.
-  remote_only: false
-  # qualification: senior  # intern | junior | middle | senior | lead
-  # employment_type: full_time  # full_time | part_time
+  # «Можно удалённо», «Квалификация» и «Тип занятости» (проверено
+  # вживую 2026-09-29: remote=true, qid=, employment_type=) ставятся из
+  # «Что ищу» вверху файла — своих копий у площадки нет.
 
 # сообщение рекрутеру с сопроводительным письмом через браузер с вашим
 # входом (вход вручную один раз). Оставьте auto_apply: false, пока не

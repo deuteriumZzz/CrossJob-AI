@@ -563,7 +563,7 @@ def test_general_audit_brief_uses_search_preferences():
     brief = main.general_audit_brief(
         {
             "positions": ["Python Developer", "Backend Engineer"],
-            "experience_level": {"associate": True, "mid_senior_level": True},
+            "levels": ["middle", "senior"],
             "remote": True,
         }
     )

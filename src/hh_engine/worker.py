@@ -16,6 +16,7 @@ import json
 import smtplib
 import logging
 import os
+import itertools
 import re
 import sys
 from email.message import EmailMessage
@@ -130,7 +131,7 @@ def login(
     emit(done=True, resumes=resumes)
 
 
-_WORK_FORMATS = {"remote": "REMOTE", "office": "ON_SITE", "hybrid": "HYBRID", "travel": "FIELD_WORK"}
+_WORK_FORMATS = {"remote": "REMOTE", "office": "ON_SITE", "onsite": "ON_SITE", "hybrid": "HYBRID", "travel": "FIELD_WORK"}
 _GEO_FIELDS = ("top_lat", "bottom_lat", "left_lng", "right_lng", "sort_point_lat", "sort_point_lng")
 
 
@@ -160,6 +161,31 @@ def _area_ids(tree: list[dict[str, Any]]) -> dict[str, str]:
         ids.setdefault(area["name"].lower(), area["id"])
         queue.extend(area.get("areas") or [])
     return ids
+
+
+def _with_general(params: dict[str, Any]) -> dict[str, Any]:
+    """Общие фильтры («Что ищу», см. filters.hh_general) поверх сохранённых
+    параметров hh: формат, стаж, занятость, свежесть и «только с зарплатой»
+    задаются один раз на все площадки. Должности из «Общих» идут первыми
+    запросами, свои запросы hh — после них (без повторов)."""
+    general = params.get("general")
+    if not isinstance(general, dict):
+        return params
+    queries: dict[str, str] = {}
+    for q in [*general.get("positions", []), *(params.get("queries") or [])]:
+        if str(q).strip():
+            queries.setdefault(str(q).strip().lower(), str(q).strip())
+    return {
+        **params,
+        "queries": list(queries.values()),
+        "fmt": general.get("fmt") or [],
+        "experiences": general.get("experiences") or [],
+        "experience": "",
+        "employment_values": general.get("employment_values") or [],
+        "emp": "",
+        "period": general.get("period") or 0,
+        "only_with_salary": bool(general.get("only_with_salary")),
+    }
 
 
 def _passes(
@@ -562,6 +588,7 @@ def search(
     ai_config.set_notify(lambda text: emit(event={"notice": text}))
     send = params.get("send") is True
     left = int(params.get("limit") or 10) if send else 0
+    params = _with_general(params)
     passes = _passes(params, ask, emit, config_dir, tool_cls)
     ai_config.set_letters(Path(config_dir), params)
     has_ai = ai_config.set_rules(
@@ -599,10 +626,13 @@ def search(
         flags_email = []
     try:
         for query in params.get("queries") or [""]:  # "" — рекомендованные
-            for area, fmt in passes:
+            # стаж у hh — одно значение за запрос: по каждому выбранному
+            for (area, fmt), experience in itertools.product(
+                passes, params.get("experiences") or [params.get("experience") or ""]
+            ):
                 if send and left <= 0:
                     break
-                one = {**params, "area": area, "fmt": fmt, "limit": left}
+                one = {**params, "area": area, "fmt": fmt, "experience": experience, "limit": left}
                 argv = _search_argv(one, query) + flags_email
                 _, error = _run(flags + argv, ask, tool_cls)
                 if error:
@@ -649,6 +679,7 @@ def counts(
     tool_cls: type = HHApplicantTool,
 ) -> None:
     """Сколько вакансий сейчас находит каждый запрос с этими фильтрами."""
+    params = _with_general(params)
     passes = _passes(params, ask, lambda **_: None, config_dir, tool_cls)
     area, fmt = passes[0]
     api = _open(config_dir, ask, tool_cls).api_client
@@ -668,18 +699,21 @@ def counts(
         query_params["only_with_salary"] = "true"
     if not params.get("employment_values") and params.get("emp") in ("full", "part"):
         query_params["employment"] = params["emp"]
-    if params.get("experience"):
-        query_params["experience"] = params["experience"]
     if params.get("period") and not (params.get("date_from") or params.get("date_to")):
         query_params["period"] = int(params["period"])
     if params.get("title_only") and not params.get("search_fields"):
         query_params["search_field"] = "name"
     if params.get("labels"):
         query_params["label"] = params["labels"]
+    # стаж — одно значение за запрос; корзины стажа не пересекаются, сумма точная
+    experiences = params.get("experiences") or [params.get("experience") or ""]
     emit(
         done=True,
         result={
-            q: api.get("/vacancies", {**query_params, "text": q})["found"]
+            q: sum(
+                api.get("/vacancies", {**query_params, "text": q, **({"experience": e} if e else {})})["found"]
+                for e in experiences
+            )
             for q in params.get("queries") or []
         },
     )

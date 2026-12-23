@@ -1,6 +1,8 @@
+import re
 from datetime import datetime, timedelta, timezone
 
 from src.job import Job
+from src.job_sources.filters import posted_within_days
 from src.job_sources.preferences import effective_list
 from src.job_sources.telegram.client import (
     TelegramSourceClient,
@@ -22,6 +24,13 @@ MESSAGES_PER_CHANNEL_DEFAULT = 100
 # (закрыта). limit по количеству сообщений остаётся (не листать канал
 # целиком), но каждый пост дополнительно проверяется по дате.
 MAX_POST_AGE_DAYS_DEFAULT = 7
+
+
+# «Только с зарплатой»: в посте есть сумма — число рядом с валютой или «к»
+_SALARY = re.compile(
+    r"\d[\d\s.,]*\s*(?:k|к|тыс|000|₽|руб|rub|\$|usd|€|eur|usdt)|(?:\$|€|₽)\s*\d",
+    re.I,
+)
 
 
 def _matches_any(text_lower: str, terms: list) -> bool:
@@ -52,6 +61,9 @@ def _passes_telegram_filters(text: str, preferences: dict) -> bool:
     if _matches_any(text_lower, preferences.get("location_blacklist", [])):
         return False
 
+    if preferences.get("only_with_salary") and not _SALARY.search(text):
+        return False
+
     locations = effective_list(preferences, "telegram", "locations")
     if locations and not _matches_any(text_lower, locations):
         return False
@@ -76,7 +88,8 @@ class TelegramSource:
         limit = telegram_preferences.get(
             "messages_per_channel", MESSAGES_PER_CHANNEL_DEFAULT
         )
-        max_age_days = telegram_preferences.get(
+        # «Опубликовано за» из «Общих» главнее своего срока Telegram
+        max_age_days = posted_within_days(preferences) or telegram_preferences.get(
             "max_post_age_days", MAX_POST_AGE_DAYS_DEFAULT
         )
         oldest_allowed = datetime.now(timezone.utc) - timedelta(days=max_age_days)

@@ -32,9 +32,8 @@ def test_linkedin_native_filters_are_isolated_and_relevance_omitted():
         validate_platform_settings("linkedin", {"company_ids": ["bad&f_AL=false"]})
 
 
-def test_linkedin_accepts_volunteer_and_other_job_types():
-    clean = validate_platform_settings("linkedin", {"job_types": ["V", "O"]})
-    assert linkedin_search_params({"linkedin": clean})["f_JT"] == "V,O"
+def test_linkedin_job_types_come_from_general_employment():
+    assert linkedin_search_params({"employment_types": ["internship", "part"]})["f_JT"] == "I,P"
 
 
 def test_avito_native_filters_validate_ranges_and_options():

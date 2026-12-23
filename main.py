@@ -233,9 +233,6 @@ class ConfigValidator:
     )
     REQUIRED_CONFIG_KEYS = {
         "remote": bool,
-        "experience_level": dict,
-        "job_types": dict,
-        "date": dict,
         "positions": list,
         "locations": list,
         "location_blacklist": list,
@@ -243,24 +240,6 @@ class ConfigValidator:
         "company_blacklist": list,
         "title_blacklist": list,
     }
-    EXPERIENCE_LEVELS = [
-        "internship",
-        "entry",
-        "associate",
-        "mid_senior_level",
-        "director",
-        "executive",
-    ]
-    JOB_TYPES = [
-        "full_time",
-        "contract",
-        "part_time",
-        "temporary",
-        "internship",
-        "other",
-        "volunteer",
-    ]
-    DATE_FILTERS = ["all_time", "month", "week", "24_hours"]
     APPROVED_DISTANCES = {0, 5, 10, 25, 50, 100}
 
     @staticmethod
@@ -323,52 +302,12 @@ class ConfigValidator:
                         f"{config_yaml_path}. Expected "
                         f"{expected_type.__name__}."
                     )
-        cls._validate_experience_levels(
-            parameters["experience_level"], config_yaml_path
-        )
-        cls._validate_job_types(parameters["job_types"], config_yaml_path)
-        cls._validate_date_filters(parameters["date"], config_yaml_path)
         cls._validate_list_of_strings(
             parameters, ["positions", "locations"], config_yaml_path
         )
         cls._validate_distance(parameters["distance"], config_yaml_path)
         cls._validate_blacklists(parameters, config_yaml_path)
         return parameters
-
-    @classmethod
-    def _validate_experience_levels(
-        cls, experience_levels: dict, config_path: Path
-    ):
-        """Чтобы отсутствующее или небулево значение ("yes", 1) было
-        явной ошибкой конфигурации, а не тихо проигнорированным
-        фильтром."""
-        for level in cls.EXPERIENCE_LEVELS:
-            if not isinstance(experience_levels.get(level), bool):
-                raise ConfigError(
-                    f"Experience level '{level}' must be a boolean "
-                    f"in {config_path}"
-                )
-
-    @classmethod
-    def _validate_job_types(cls, job_types: dict, config_path: Path):
-        """Та же защита, что и для experience_level — небулево
-        значение должно падать явной ошибкой, а не молча пройти
-        мимо фильтра."""
-        for job_type in cls.JOB_TYPES:
-            if not isinstance(job_types.get(job_type), bool):
-                raise ConfigError(
-                    f"Job type '{job_type}' must be a boolean in {config_path}"
-                )
-
-    @classmethod
-    def _validate_date_filters(cls, date_filters: dict, config_path: Path):
-        """Та же защита, что и для experience_level/job_types."""
-        for date_filter in cls.DATE_FILTERS:
-            if not isinstance(date_filters.get(date_filter), bool):
-                raise ConfigError(
-                    f"Date filter '{date_filter}' must be a boolean "
-                    f"in {config_path}"
-                )
 
     @classmethod
     def _validate_list_of_strings(
@@ -826,18 +765,10 @@ def general_audit_brief(parameters: dict) -> str:
     from src.job_sources.reply_answerer import build_preferences_summary
 
     positions = [str(p) for p in parameters.get("positions") or [] if p]
-    levels = [
-        name
-        for key, name in (
-            ("internship", "стажировка"),
-            ("entry", "junior"),
-            ("associate", "middle"),
-            ("mid_senior_level", "senior"),
-            ("director", "руководитель"),
-            ("executive", "топ-менеджмент"),
-        )
-        if (parameters.get("experience_level") or {}).get(key)
-    ]
+    from src.job_sources.filters import levels as chosen_levels
+
+    names = {"intern": "стажёр", "lead": "тимлид"}
+    levels = [names.get(level, level) for level in chosen_levels(parameters)]
     return (
         "Общая проверка — конкретной вакансии нет. Оцени резюме как "
         "рекрутер, который нанимает на такие позиции: "

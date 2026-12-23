@@ -111,23 +111,19 @@
   const LEVELS = [['intern', 'Стажёр'], ['junior', 'Junior'], ['middle', 'Middle'], ['senior', 'Senior'], ['lead', 'Lead']];
   const EMPLOYMENT = [['full', 'Полная'], ['part', 'Частичная'], ['project', 'Проект'], ['internship', 'Стажировка']];
   const FORMATS = [['remote', 'Удалённо'], ['hybrid', 'Гибрид'], ['onsite', 'Офис']];
-  const WORK_TYPES = [['1', 'На месте'], ['2', 'Удалённо'], ['3', 'Гибрид']];
-  const LI_EXPERIENCE = [['1', 'Стажировка'], ['2', 'Начальный'], ['3', 'Ассоциированный'], ['4', 'Средний и старший'], ['5', 'Директор'], ['6', 'Топ-менеджмент']];
-  const LI_JOB_TYPES = [['F', 'Полная'], ['P', 'Частичная'], ['C', 'Контракт'], ['T', 'Временная'], ['I', 'Стажировка'], ['V', 'Волонтёрство'], ['O', 'Другая']];
-  const HH_FMT = { remote: 'Удалённо', hybrid: 'Гибрид', onsite: 'Офис', any: 'Любой' };
-  const HH_EMP = { full: 'Полная', part: 'Частичная', project: 'Проект', probation: 'Стажировка', volunteer: 'Волонтёрство' };
   const HH_SCHEDULE = [['', 'Любой график'], ['fullDay', 'Полный день'], ['shift', 'Сменный'], ['flexible', 'Гибкий'], ['remote', 'Удалённый'], ['flyInFlyOut', 'Вахта']];
-  const HH_EXPERIENCE = [['', 'Любой опыт'], ['noExperience', 'Без опыта'], ['between1And3', '1–3 года'], ['between3And6', '3–6 лет'], ['moreThan6', 'Более 6 лет']];
   const HH_ORDER = [['', 'По соответствию'], ['publication_time', 'Сначала новые'], ['salary_desc', 'Зарплата по убыванию'], ['salary_asc', 'Зарплата по возрастанию'], ['distance', 'По расстоянию']];
   const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
   const CHANNEL_OK = /^[A-Za-z0-9_]{5,32}$/;
 
+  // Формат, уровень, занятость, свежесть и «только с зарплатой» — только в Общих:
+  // своих копий у площадок нет (filters.py переводит общие для каждого сайта).
   const PLATFORM_EDITABLE = {
-    habr_career: ['search_positions', 'qualification', 'employment_type', 'specialization_ids', 'skill_ids', 'location_ids', 'company_ids', 'salary_min', 'salary_currency', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days'],
-    linkedin: ['search_positions', 'locations', 'work_types', 'experience_codes', 'job_types', 'company_ids', 'sort_by', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days'],
-    avito: ['search_positions', 'qualification', 'employment_type', 'schedule', 'tags', 'salary_min', 'salary_max', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days'],
-    geekjob: ['search_positions', 'search_tags', 'relocate', 'exclude_agencies', 'min_salary', 'sort', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days'],
-    getmatch: ['search_positions', 'specializations', 'search_locations', 'seniority', 'salary', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days']
+    habr_career: ['search_positions', 'specialization_ids', 'skill_ids', 'location_ids', 'company_ids', 'salary_min', 'salary_currency'],
+    linkedin: ['search_positions', 'locations', 'company_ids', 'sort_by'],
+    avito: ['search_positions', 'qualification', 'employment_type', 'schedule', 'tags', 'salary_min', 'salary_max'],
+    geekjob: ['search_positions', 'search_tags', 'relocate', 'exclude_agencies', 'min_salary', 'sort'],
+    getmatch: ['search_positions', 'specializations', 'salary']
   };
 
   /* ────────────────────────────── state ────────────────────────────── */
@@ -1327,24 +1323,22 @@
   function hhParams() { return HUB.snap.hh.schedule.params || {}; }
   function hhLabelSalary(p) {
     const cur = p.currency || 'RUR';
-    return p.salary > 0 ? 'от ' + shNum(p.salary) + ' ' + curSym(cur) + (p.only_with_salary ? ' · только с вилкой' : '') : (p.only_with_salary ? 'Только с зарплатой' : 'Любая');
+    return p.salary > 0 ? 'от ' + shNum(p.salary) + ' ' + curSym(cur) : 'Любая';
   }
   function hhLabelGeo(p) {
     const parts = [];
     if (p.city_any) parts.push('Все города');
     else if ((p.city || []).length) parts.push(p.city.slice(0, 2).join(', ') + ((p.city || []).length > 2 ? ' +' + (p.city.length - 2) : ''));
-    const fmt = (p.fmt || []).map(f => HH_FMT[f] || f).filter(Boolean);
-    if (fmt.length && !fmt.includes('Любой')) parts.push(fmt.join(', '));
+    if ((p.reloc || []).length) parts.push('переезд: ' + p.reloc.length);
     return parts.join(' · ') || 'Любая география';
   }
   function hhLabelConditions(p) {
     const parts = [];
-    const emp = (p.employment_values || []).map(v => HH_EMP[v] || v);
-    if (emp.length) parts.push(emp.join(', '));
     if (p.schedule) parts.push((HH_SCHEDULE.find(s => s[0] === p.schedule) || [])[1] || p.schedule);
-    if (p.experience) parts.push((HH_EXPERIENCE.find(s => s[0] === p.experience) || [])[1] || p.experience);
-    if (Number(p.period) > 0) parts.push('за ' + p.period + ' дн.');
-    return parts.join(' · ') || 'Любая занятость';
+    if (p.skip_tests) parts.push('без тестов');
+    if (p.title_only) parts.push('только в названии');
+    if (p.accr) parts.push('аккредитованные IT');
+    return parts.join(' · ') || 'Любой график';
   }
   function hhQueriesBody() {
     const queries = hhParams().queries || [];
@@ -1380,7 +1374,9 @@
     const queries = hhParams().queries || [];
     const counts = HUB.hhCounts;
     const total = counts ? Object.values(counts).reduce((n, v) => n + (Number(v) || 0), 0) : null;
-    return '<div data-sh-region="hh-queries">' + hhQueriesBody() + '</div>' +
+    const base = (HUB.snap.search && HUB.snap.search.positions) || [];
+    return (base.length ? hintLine('tag', 'Сначала ищем по должностям из <button type="button" class="sh-link" data-sh-action="goto-general-filters">Общих</button>: ' + h(base.join(', ')) + '. Запросы ниже — дополнительно.') : '') +
+      '<div data-sh-region="hh-queries">' + hhQueriesBody() + '</div>' +
       '<div class="sh-inline-note"><span>Суммарно по запросам: <b class="mono" id="shQueriesTotal">' + (total == null ? '—' : shNum(total)) + '</b> вакансий</span>' +
       '<button type="button" class="sh-mini-link" data-sh-action="hh-refresh-counts">' + shUI('refresh', 12) + ' обновить счётчики</button></div>';
   }
@@ -1920,10 +1916,11 @@
     return platformShell('hh', {
       search: [{ anchor: 'hh-queries', icon: 'tag', color: '#F59E0B', title: 'Запросы', sub: 'По каждому запросу — живой счётчик вакансий на hh.ru', badge: (p.queries || []).length + ' активных', body: hhQueriesCardBody(), search: 'ключевые запросы hh python backend fastapi добавить запрос счётчики' }],
       filters: [
+        '<div class="sh-col-12">' + generalFiltersNote('headhunter') + '</div>' +
         '<div class="sh-hh-filters sh-col-12">' +
-        shFilterCard({ drawer: 'hh-salary', anchor: 'hh-salary', icon: 'wallet', color: '#22C55E', title: 'Зарплата', sub: 'Минимум, валюта и вилка', value: hhLabelSalary(p), index: 2 }) +
+        shFilterCard({ drawer: 'hh-salary', anchor: 'hh-salary', icon: 'wallet', color: '#22C55E', title: 'Зарплата', sub: 'Минимум и валюта', value: hhLabelSalary(p), index: 2 }) +
         shFilterCard({ drawer: 'hh-geo', anchor: 'hh-geo', icon: 'geo', color: '#06B6D4', title: 'Где', sub: 'Город, переезд, удалёнка', value: hhLabelGeo(p), index: 3 }) +
-        shFilterCard({ drawer: 'hh-conditions', anchor: 'hh-conditions', icon: 'briefcase', color: '#0EA5E9', title: 'Опыт и занятость', sub: 'Занятость, опыт, свежесть, тесты', value: hhLabelConditions(p), index: 4 }) +
+        shFilterCard({ drawer: 'hh-conditions', anchor: 'hh-conditions', icon: 'briefcase', color: '#0EA5E9', title: 'График и выдача', sub: 'График, тесты, поиск в названии, сортировка', value: hhLabelConditions(p), index: 4 }) +
         '</div>'
       ],
       resume: [{ anchor: 'hh-account', icon: 'resume', color: '#8FA3BF', title: 'Резюме с hh.ru', sub: 'С каким резюме откликаться', body: hhAccountBody(), search: 'hh.ru резюме поднимать' }],
@@ -2007,57 +2004,25 @@
   }
 
   /* ────────────────────────────── Platform filters (общие для площадок) ────────────────────────────── */
-  const PLATFORM_FILTER_SUPPORT = {
-    headhunter: { formats: true, salary: true, levels: true, employment: true, period: true },
-    linkedin: { formats: true, salary: false, levels: true, employment: true, period: true },
-    getmatch: { formats: true, salary: true, employment: false, levels: true, period: true },
-    habr_career: { formats: 'remote', salary: true, levels: true, employment: 'single', period: true },
-    avito: { formats: 'single', salary: false, levels: false, employment: 'single', period: false },
-    geekjob: { formats: 'single', salary: true, levels: false, employment: 'single', period: true }
-  };
   const CATALOG_META = {
     habr_career: { catalog: 'habr', field: 'specialization_ids', title: 'Специализации', hint: 'Каталог Хабр Карьеры: выберите направления — поиск пойдёт по каждому.', fallback: 174 },
     geekjob: { catalog: 'geekjob', field: 'search_tags', title: 'Специализации и технологии', hint: 'Теги GeekJob сохраняются как ID через запятую; выберите нужные в каталоге.', fallback: 436 },
     getmatch: { catalog: 'getmatch', field: 'specializations', title: 'Специализации', hint: 'Коды специализаций GetMatch из каталога.', fallback: 49 }
   };
-  function pfToggle(source, key, title, sub, on) {
-    return toggleRow('platform.' + source + '.filter_' + key, title, sub, !!on);
-  }
-  function platformFiltersBody(source, p) {
-    const sup = PLATFORM_FILTER_SUPPORT[source] || {};
-    const parts = [];
-    const toggles = [];
-    const nativeFormats = ['linkedin', 'getmatch'].includes(source);
-    if (sup.formats && !nativeFormats) {
-      if (sup.formats === 'remote') {
-        toggles.push(pfToggle(source, 'remote', 'Только удалённо', 'Формат площадки: удалённая работа', p.filter_remote));
-      } else if (sup.formats === 'single') {
-        toggles.push(pfToggle(source, 'remote', 'Удалённо', 'Формат работы площадки', p.filter_remote));
-        if (source === 'avito') toggles.push(pfToggle(source, 'hybrid', 'Гибрид', 'Формат работы площадки', p.filter_hybrid));
-        toggles.push(pfToggle(source, 'onsite', 'Офис', 'Формат работы площадки', p.filter_onsite));
-      } else {
-        toggles.push(pfToggle(source, 'remote', 'Удалённо', 'Формат работы', p.filter_remote));
-        toggles.push(pfToggle(source, 'hybrid', 'Гибрид', 'Формат работы', p.filter_hybrid));
-        toggles.push(pfToggle(source, 'onsite', 'Офис', 'Формат работы', p.filter_onsite));
-      }
-    }
-    if (sup.salary) {
-      toggles.push(pfToggle(source, 'only_with_salary', 'Только с зарплатой', 'Выключено — откликаемся и там, где зарплата не указана', p.filter_only_with_salary));
-    }
-    if (toggles.length) parts.push('<div class="sh-split">' + toggles.join('') + '</div>');
-    if (sup.levels && !['linkedin', 'getmatch'].includes(source)) {
-      parts.push('<div class="sh-field">' + fieldLabel('Уровень вакансии', '<span class="sh-field-hint">свой фильтр площадки</span>') +
-        pills('platform.' + source + '.filter_levels', LEVELS, p.filter_levels || [], true) + '</div>');
-    }
-    if (sup.employment && !['avito', 'linkedin'].includes(source)) {
-      const empOpts = sup.employment === 'single' ? EMPLOYMENT.filter(e => e[0] === 'full' || e[0] === 'part') : EMPLOYMENT;
-      parts.push('<div class="sh-field">' + fieldLabel('Тип занятости', '<span class="sh-field-hint">свой фильтр площадки</span>') +
-        pills('platform.' + source + '.filter_employment_types', empOpts, p.filter_employment_types || [], true) + '</div>');
-    }
-    if (sup.period) {
-      parts.push(selectField('platform.' + source + '.filter_posted_within_days', [[0, 'Любой срок'], [1, 'Сутки'], [3, '3 дня'], [7, 'Неделя'], [30, 'Месяц']], p.filter_posted_within_days || 0, 'Опубликовано за'));
-    }
-    return parts.join('');
+  // Что из Общих сайт фильтрует сам, что частично, чего на сайте нет.
+  // Источник — FILTER_SUPPORT в src/job_sources/filters.py (через снимок).
+  const GENERAL_FILTERS = [['formats', 'Формат'], ['levels', 'Уровень'], ['employment', 'Занятость'], ['period', 'Свежесть'], ['salary', 'С зарплатой']];
+  const SUPPORT_TIP = { remote: 'только «Удалённо»', single: 'один вариант за раз' };
+  function generalFiltersNote(source) {
+    const sup = ((HUB.snap && HUB.snap.filter_support) || {})[source] || {};
+    const chips = GENERAL_FILTERS.map(([key, label]) => {
+      const v = sup[key];
+      const tone = v === true ? 'on' : v ? 'part' : 'off';
+      const tip = v === true ? 'сайт фильтрует сам' : v ? 'частично: ' + (SUPPORT_TIP[v] || v) : 'на этом сайте такого фильтра нет';
+      return '<span class="sh-gf ' + tone + '" title="' + h(tip) + '">' + (tone === 'on' ? shUI('check', 11) : '') + h(label) + '</span>';
+    }).join('');
+    return '<div class="sh-gf-note">' + hintLine('filter', 'Формат, уровень, занятость, свежесть и «только с зарплатой» — из <button type="button" class="sh-link" data-sh-action="goto-general-filters">Общих</button>, одни на все площадки.') +
+      '<div class="sh-gf-chips">' + chips + '</div></div>';
   }
   function platformCatalogIds(source, p) {
     const meta = CATALOG_META[source];
@@ -2087,7 +2052,6 @@
   }
 
   const AVITO_TAGS = [['daily_pay', 'Ежедневные выплаты'], ['until_17', 'До 17:00'], ['no_heavy_lifting', 'Без тяжёлых нагрузок'], ['start_tomorrow', 'Начать завтра']];
-  const GETMATCH_LOCATIONS = [['remote', 'Удалённо'], ['moscow', 'Москва'], ['saints_p', 'Санкт-Петербург'], ['regions_ru', 'Регионы России'], ['relocate', 'Релокация']];
 
   /* ────────────────────────────── Habr tab ────────────────────────────── */
   function renderHabr() {
@@ -2096,16 +2060,12 @@
     return platformShell('habr', {
       resume: [{ anchor: 'habr-resume', icon: 'resume', color: '#F59E0B', title: 'По чему ИИ пишет письма', sub: 'Резюме для писем и оценки вакансий', body: resumeInfo('habr'), search: 'резюме pdf письма оценка' }],
       search: [{ anchor: 'habr-search', icon: 'code', color: '#38BDF8', title: 'Должности и специализации', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('habr_career', p) + platformCatalogBody('habr_career'), search: 'хабр ключевые слова специализации каталог' }],
-      filters: [{ anchor: 'habr-filters', icon: 'filter', color: '#F59E0B', title: 'Фильтры Хабра', sub: 'Опыт, занятость, зарплата и свежесть',
-        body: '<div class="sh-split">' +
-          selectField('platform.habr_career.qualification', [['', 'Любой'], ['intern', 'Стажёр'], ['junior', 'Junior'], ['middle', 'Middle'], ['senior', 'Senior'], ['lead', 'Lead']], p.qualification || '', 'Опыт') +
-          selectField('platform.habr_career.employment_type', [['', 'Любая'], ['full_time', 'Полная'], ['part_time', 'Частичная']], p.employment_type || '', 'Занятость') +
-          '</div>' +
+      filters: [{ anchor: 'habr-filters', icon: 'filter', color: '#F59E0B', title: 'Фильтры Хабра', sub: 'Зарплата, навыки, города и компании',
+        body: generalFiltersNote('habr_career') +
           '<div class="sh-split">' +
           inputField('platform.habr_career.salary_min', p.salary_min, { type: 'number', min: 0, max: 10000000, step: 10000, labelTop: 'Зарплата от', suffix: '₽', mono: true }) +
           selectField('platform.habr_career.salary_currency', [['RUR', '₽ Рубль'], ['EUR', '€ Евро'], ['USD', '$ Доллар'], ['KZT', '₸ Тенге'], ['UAH', '₴ Гривна']], p.salary_currency || 'RUR', 'Валюта') +
           '</div>' +
-          platformFiltersBody('habr_career', p) +
           '<div class="sh-split">' +
           suggestField('platform.habr_career.skill_ids', 'habr_skill', 'Навыки', 'Например, Redis') +
           suggestField('platform.habr_career.location_ids', 'habr_city', 'Города', 'Например, Москва', { tone: 'amber' }) +
@@ -2122,12 +2082,9 @@
     return platformShell('linkedin', {
       resume: [{ anchor: 'li-resume', icon: 'resume', color: '#0A66C2', title: 'Резюме для LinkedIn', sub: 'PDF для Easy Apply и писем на LinkedIn', body: resumeSlot('linkedin') + linkedinRead(), search: 'linkedin резюме pdf easy apply английское' }],
       search: [{ anchor: 'li-search', icon: 'search', color: '#0A66C2', title: 'Должности', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('linkedin', p), search: 'linkedin должности ключевые слова' }],
-      filters: [{ anchor: 'li-filters', icon: 'filter', color: '#38BDF8', title: 'Фильтры LinkedIn', sub: 'Где, формат, опыт, занятость и свежесть',
-        body: suggestField('platform.linkedin.locations', 'li_geo', 'Страны и города', 'Например, Berlin', { tone: 'amber' }) +
-          '<div class="sh-field">' + fieldLabel('Формат работы') + pills('platform.linkedin.work_types', WORK_TYPES, p.work_types || [], true) + '</div>' +
-          '<div class="sh-field">' + fieldLabel('Опыт') + pills('platform.linkedin.experience_codes', LI_EXPERIENCE, p.experience_codes || [], true) + '</div>' +
-          '<div class="sh-field">' + fieldLabel('Занятость') + pills('platform.linkedin.job_types', LI_JOB_TYPES, p.job_types || [], true) + '</div>' +
-          platformFiltersBody('linkedin', p) +
+      filters: [{ anchor: 'li-filters', icon: 'filter', color: '#38BDF8', title: 'Фильтры LinkedIn', sub: 'Где, сортировка и компании',
+        body: generalFiltersNote('linkedin') +
+          suggestField('platform.linkedin.locations', 'li_geo', 'Страны и города', 'Например, Berlin', { tone: 'amber' }) +
           selectField('platform.linkedin.sort_by', [['', 'По соответствию'], ['DD', 'Сначала новые']], p.sort_by || '', 'Сортировка') +
           suggestField('platform.linkedin.company_ids', 'li_company', 'Только эти компании', 'Название компании, например Revolut'),
         search: 'linkedin страны города формат опыт занятость сортировка компании свежесть' }]
@@ -2141,13 +2098,13 @@
     return platformShell('avito', {
       resume: [{ anchor: 'av-resume', icon: 'resume', color: '#00AAFF', title: 'По чему ИИ пишет письма', sub: 'Резюме для писем и оценки вакансий', body: resumeInfo('avito'), search: 'резюме pdf письма оценка' }],
       search: [{ anchor: 'av-search', icon: 'search', color: '#00AAFF', title: 'Должности', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('avito', p), search: 'авито ключевые слова должности' }],
-      filters: [{ anchor: 'av-filters', icon: 'filter', color: '#10B981', title: 'Фильтры Авито', sub: 'Опыт, занятость, график, формат, зарплата',
-        body: '<div class="sh-mini-grid sh-mini-grid-3">' +
-          selectField('platform.avito.qualification', [['', 'Любой опыт'], ['no_experience', 'Без опыта'], ['under_1_year', 'До года'], ['over_1_year', 'От года'], ['over_3_years', 'От 3 лет'], ['over_5_years', 'От 5 лет']], p.qualification || '', 'Опыт') +
-          selectField('platform.avito.employment_type', [['', 'Любая'], ['full_time', 'Полная'], ['part_time', 'Частичная'], ['temporary', 'Временная']], p.employment_type || '', 'Занятость') +
+      filters: [{ anchor: 'av-filters', icon: 'filter', color: '#10B981', title: 'Фильтры Авито', sub: 'Точный опыт, график, зарплата и особенности',
+        body: generalFiltersNote('avito') +
+          '<div class="sh-mini-grid sh-mini-grid-3">' +
+          selectField('platform.avito.qualification', [['', 'По уровню из Общих'], ['no_experience', 'Без опыта'], ['under_1_year', 'До года'], ['over_1_year', 'От года'], ['over_3_years', 'От 3 лет'], ['over_5_years', 'От 5 лет']], p.qualification || '', 'Опыт') +
+          selectField('platform.avito.employment_type', [['', 'Как в Общих'], ['temporary', 'Временная']], p.employment_type || '', 'Занятость') +
           selectField('platform.avito.schedule', [['', 'Любой график'], ['fixed', 'Фиксированный'], ['flexible', 'Гибкий'], ['shift', 'Сменный'], ['rotation', 'Вахта']], p.schedule || '', 'График') +
           '</div>' +
-          platformFiltersBody('avito', p) +
           '<div class="sh-split">' +
           inputField('platform.avito.salary_min', p.salary_min, { type: 'number', min: 0, max: 10000000, step: 10000, labelTop: 'Зарплата от', suffix: '₽', mono: true }) +
           inputField('platform.avito.salary_max', p.salary_max, { type: 'number', min: 0, max: 10000000, step: 10000, labelTop: 'Зарплата до', suffix: '₽', mono: true }) +
@@ -2164,8 +2121,8 @@
     return platformShell('geekjob', {
       resume: [{ anchor: 'geekjob-resume', icon: 'resume', color: '#65B762', title: 'По чему ИИ пишет письма', sub: 'Резюме для писем и оценки вакансий', body: resumeInfo('geekjob'), search: 'резюме pdf письма оценка' }],
       search: [{ anchor: 'geekjob-search', icon: 'code', color: '#65B762', title: 'Должности и специализации', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('geekjob', p) + platformCatalogBody('geekjob'), search: 'geekjob ключевые слова специализации теги' }],
-      filters: [{ anchor: 'geekjob-filters', icon: 'filter', color: '#65B762', title: 'Фильтры GeekJob', sub: 'Формат, занятость, зарплата и свежесть',
-        body: platformFiltersBody('geekjob', p) +
+      filters: [{ anchor: 'geekjob-filters', icon: 'filter', color: '#65B762', title: 'Фильтры GeekJob', sub: 'Зарплата, сортировка, переезд и агентства',
+        body: generalFiltersNote('geekjob') +
           '<div class="sh-split">' +
           inputField('platform.geekjob.min_salary', p.min_salary, { type: 'number', min: 0, max: 10000000, step: 10000, labelTop: 'Зарплата от', suffix: '₽', mono: true }) +
           selectField('platform.geekjob.sort', [[0, 'По соответствию'], [1, 'По дате'], [2, 'По зарплате']], String(p.sort || 0), 'Сортировка') +
@@ -2185,11 +2142,9 @@
     return platformShell('getmatch', {
       resume: [{ anchor: 'getmatch-resume', icon: 'resume', color: '#8B5CF6', title: 'По чему ИИ пишет письма', sub: 'Резюме для писем и оценки вакансий', body: resumeInfo('getmatch'), search: 'резюме pdf письма оценка' }],
       search: [{ anchor: 'getmatch-search', icon: 'search', color: '#8B5CF6', title: 'Должности и специализации', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('getmatch', p) + platformCatalogBody('getmatch'), search: 'getmatch ключевые слова специализации' }],
-      filters: [{ anchor: 'getmatch-filters', icon: 'filter', color: '#8B5CF6', title: 'Фильтры GetMatch', sub: 'Где, опыт, зарплата и свежесть',
-        body: '<div class="sh-field">' + fieldLabel('Где и формат') + pills('platform.getmatch.search_locations', GETMATCH_LOCATIONS, p.search_locations || [], true) + '</div>' +
-          '<div class="sh-field">' + fieldLabel('Опыт') + pills('platform.getmatch.seniority', [['junior', 'Junior'], ['middle', 'Middle'], ['senior', 'Senior'], ['lead', 'Lead']], p.seniority || [], true) + '</div>' +
-          inputField('platform.getmatch.salary', p.salary || '', { type: 'number', min: 0, max: 10000000, step: 10000, labelTop: 'Зарплата от', suffix: '₽', mono: true }) +
-          platformFiltersBody('getmatch', p),
+      filters: [{ anchor: 'getmatch-filters', icon: 'filter', color: '#8B5CF6', title: 'Фильтры GetMatch', sub: 'Зарплата от',
+        body: generalFiltersNote('getmatch') +
+          inputField('platform.getmatch.salary', p.salary || '', { type: 'number', min: 0, max: 10000000, step: 10000, labelTop: 'Зарплата от', suffix: '₽', mono: true }),
         search: 'getmatch регион формат опыт уровень зарплата свежесть' }]
     });
   }
@@ -2228,18 +2183,17 @@
   }
   const DRAWERS = {
     'hh-salary': {
-      icon: 'wallet', color: '#22C55E', title: 'Зарплата', sub: 'Минимальная зарплата, валюта и вилка',
+      icon: 'wallet', color: '#22C55E', title: 'Зарплата', sub: 'Минимальная зарплата и валюта — «только с зарплатой» в Общих',
       render() {
         const d = HUB.ui.drawerDraft || {};
         return draftRange('salary', 'Минимальная зарплата', 0, 600000, 10000, '', v => v > 0 ? shNum(v) + ' ' + curSym(d.currency || 'RUR') : 'Любая') +
           '<div class="sh-field"><div class="sh-field-label"><span>Валюта</span></div>' + draftPills('currency', [['RUR', '₽ Рубль'], ['USD', '$ Доллар'], ['EUR', '€ Евро']], 'currency', false, d.currency || 'RUR') + '</div>' +
-          draftToggle('only_with_salary', 'Только с указанной зарплатой', 'Скрывать вакансии без вилки') +
           '<p class="sh-draft-hint">Порог применяется ко всем запросам hh.ru; 0 — без ограничения.</p>';
       },
-      apply() { return ['salary', 'currency', 'only_with_salary']; }
+      apply() { return ['salary', 'currency']; }
     },
     'hh-geo': {
-      icon: 'geo', color: '#06B6D4', title: 'География и формат', sub: 'Город, переезд и формат работы',
+      icon: 'geo', color: '#06B6D4', title: 'География', sub: 'Город и переезд — формат работы в Общих',
       render() {
         const d = HUB.ui.drawerDraft || {};
         const areas = (typeof D !== 'undefined' && Array.isArray(D.areas)) ? D.areas : [];
@@ -2247,29 +2201,23 @@
           draftChipBox('city', d.city || [], 'info', 'Начните вводить город…', { list: 'shAreasList' }) +
           '<datalist id="shAreasList">' + areas.map(a => '<option value="' + h(a) + '"></option>').join('') + '</datalist></div>' +
           draftToggle('city_any', 'Удалёнка из любых городов', 'Удалённые вакансии — без привязки к списку городов') +
-          '<div class="sh-field">' + fieldLabel('Города для переезда') + draftChipBox('reloc', d.reloc || [], 'amber', 'Например, Москва…') + '</div>' +
-          '<div class="sh-field">' + fieldLabel('Формат работы', '<span class="sh-field-hint">ничего — любой</span>') + draftPills('fmt', [['remote', 'Удалённо'], ['hybrid', 'Гибрид'], ['onsite', 'Офис']], 'fmt', true, d.fmt || []) + '</div>';
+          '<div class="sh-field">' + fieldLabel('Города для переезда') + draftChipBox('reloc', d.reloc || [], 'amber', 'Например, Москва…') + '</div>';
       },
-      apply() { return ['city', 'city_any', 'reloc', 'fmt']; }
+      apply() { return ['city', 'city_any', 'reloc']; }
     },
     'hh-conditions': {
-      icon: 'briefcase', color: '#0EA5E9', title: 'Условия и график', sub: 'Занятость, опыт, свежесть и сортировка',
+      icon: 'briefcase', color: '#0EA5E9', title: 'График и выдача', sub: 'Занятость, опыт и свежесть — в Общих',
       render() {
         const d = HUB.ui.drawerDraft || {};
-        return '<div class="sh-field">' + fieldLabel('Занятость') + draftPills('employment_values', [['full', 'Полная'], ['part', 'Частичная'], ['project', 'Проект'], ['probation', 'Стажировка'], ['volunteer', 'Волонтёрство']], 'employment_values', true, d.employment_values || []) + '</div>' +
-          '<div class="sh-split">' +
+        return '<div class="sh-split">' +
           selectField('draft:schedule', HH_SCHEDULE, d.schedule || '', 'График', { attrs: ' data-sh-draft-select="schedule"' }) +
-          selectField('draft:experience', HH_EXPERIENCE, d.experience || '', 'Опыт', { attrs: ' data-sh-draft-select="experience"' }) +
-          '</div>' +
-          '<div class="sh-split">' +
-          selectField('draft:period', [[0, 'Любой срок'], [1, 'Сутки'], [3, '3 дня'], [7, 'Неделя'], [30, 'Месяц']], String(d.period || 0), 'Опубликовано за', { attrs: ' data-sh-draft-select="period"' }) +
           selectField('draft:order_by', HH_ORDER, d.order_by || '', 'Сортировка', { attrs: ' data-sh-draft-select="order_by"' }) +
           '</div>' +
           draftToggle('skip_tests', 'Пропускать вакансии с тестом', 'Не тратить отклики на тестовые') +
           draftToggle('title_only', 'Искать только в названии', 'Не искать по описанию вакансии') +
           draftToggle('accr', 'Только аккредитованные IT-компании', 'Фильтр hh.ru');
       },
-      apply() { return ['employment_values', 'schedule', 'experience', 'period', 'order_by', 'skip_tests', 'title_only', 'accr']; }
+      apply() { return ['schedule', 'order_by', 'skip_tests', 'title_only', 'accr']; }
     }
   };
   function openDrawer(type) {
@@ -2491,9 +2439,9 @@
     { tab: 'hh', anchor: 'hh-head', color: '#10B981', icon: 'speedometer', title: 'hh.ru: площадка работает и лимит', sub: 'Включить, сегодня N из M, выйти', keys: 'hh.ru лимит в день площадка работает выйти' },
     { tab: 'hh', anchor: 'hh-account', color: '#8FA3BF', icon: 'resume', title: 'Резюме с hh.ru', sub: 'С каким резюме откликаться, поднимать резюме', keys: 'hh.ru резюме поднимать' },
     { tab: 'hh', anchor: 'hh-queries', color: '#F59E0B', icon: 'tag', title: 'Ключевые запросы hh', sub: 'Запросы и живые счётчики вакансий', keys: 'hh ключевые запросы python backend счётчики' },
-    { tab: 'hh', anchor: 'hh-salary', drawer: 'hh-salary', color: '#22C55E', icon: 'wallet', title: 'Зарплата на hh', sub: 'Минимум, валюта, вилка', keys: 'hh зарплата вилка валюта' },
-    { tab: 'hh', anchor: 'hh-geo', drawer: 'hh-geo', color: '#06B6D4', icon: 'geo', title: 'География и формат hh', sub: 'Город, переезд, удалёнка', keys: 'hh география город удалёнка переезд формат' },
-    { tab: 'hh', anchor: 'hh-conditions', drawer: 'hh-conditions', color: '#0EA5E9', icon: 'briefcase', title: 'Условия и график hh', sub: 'Занятость, опыт, свежесть', keys: 'hh условия график занятость опыт свежесть' },
+    { tab: 'hh', anchor: 'hh-salary', drawer: 'hh-salary', color: '#22C55E', icon: 'wallet', title: 'Зарплата на hh', sub: 'Минимум и валюта', keys: 'hh зарплата валюта' },
+    { tab: 'hh', anchor: 'hh-geo', drawer: 'hh-geo', color: '#06B6D4', icon: 'geo', title: 'География hh', sub: 'Город, переезд, удалёнка', keys: 'hh география город удалёнка переезд' },
+    { tab: 'hh', anchor: 'hh-conditions', drawer: 'hh-conditions', color: '#0EA5E9', icon: 'briefcase', title: 'График и выдача hh', sub: 'График, тесты, сортировка', keys: 'hh график тесты сортировка аккредитованные' },
     { tab: 'hh', anchor: 'hh-schedule', color: '#F97316', icon: 'calendar', title: 'Когда откликаться на hh', sub: 'Дни и часы заходов', keys: 'hh расписание дни часы заходы' },
     { tab: 'hh', anchor: 'hh-chat', color: '#F97316', icon: 'letter', title: 'Чат с работодателем hh', sub: 'Автоответ ботам и уведомления', keys: 'hh чат автоответ боты уведомления прощание напоминание' },
     { tab: 'hh', anchor: 'hh-near', color: '#10B981', icon: 'geo', title: 'Искать рядом', sub: 'Точка на карте, метро или адрес и радиус', keys: 'hh рядом карта радиус метро адрес расстояние' },
@@ -2507,12 +2455,12 @@
     { tab: 'habr', anchor: 'habr-search', color: '#38BDF8', icon: 'code', title: 'Поиск и фильтры Хабр Карьеры', sub: 'Ключевые слова, уровень, зарплата', keys: 'хабр поиск фильтры ключевые слова уровень зарплата' },
     
     { tab: 'linkedin', anchor: 'li-search', color: '#0A66C2', icon: 'search', title: 'Поиск LinkedIn', sub: 'Ключевые слова, страны и города', keys: 'linkedin поиск ключевые слова страны города' },
-    { tab: 'linkedin', anchor: 'li-filters', color: '#38BDF8', icon: 'filter', title: 'Фильтры LinkedIn', sub: 'Формат, опыт, занятость', keys: 'linkedin фильтры формат опыт занятость' },
+    { tab: 'linkedin', anchor: 'li-filters', color: '#38BDF8', icon: 'filter', title: 'Фильтры LinkedIn', sub: 'Где, сортировка и компании', keys: 'linkedin фильтры страны города сортировка компании' },
     
     { tab: 'avito', anchor: 'av-search', color: '#00AAFF', icon: 'search', title: 'Поиск Авито', sub: 'Ключевые слова, опыт, занятость, график', keys: 'авито avito поиск ключевые слова опыт занятость график' },
     { tab: 'avito', anchor: 'av-filters', color: '#10B981', icon: 'filter', title: 'Зарплата и особенности Авито', sub: 'Вилка и теги вакансий', keys: 'авито avito зарплата вилка особенности теги' },
     { tab: 'geekjob', anchor: 'geekjob-search', color: '#65B762', icon: 'code', title: 'Поиск и специализации GeekJob', sub: 'Ключевые слова, теги, зарплата и сортировка', keys: 'geekjob гикджоб поиск специализации теги зарплата сортировка' },
-    { tab: 'geekjob', anchor: 'geekjob-filters', color: '#65B762', icon: 'filter', title: 'Фильтры GeekJob', sub: 'Формат, занятость, зарплата и свежесть', keys: 'geekjob фильтры формат занятость зарплата свежесть' },
+    { tab: 'geekjob', anchor: 'geekjob-filters', color: '#65B762', icon: 'filter', title: 'Фильтры GeekJob', sub: 'Зарплата, сортировка, переезд и агентства', keys: 'geekjob фильтры формат занятость зарплата свежесть' },
     { tab: 'getmatch', anchor: 'getmatch-search', color: '#8B5CF6', icon: 'search', title: 'Поиск и специализации GetMatch', sub: 'Ключевые слова, регион, уровень и зарплата', keys: 'getmatch гетматч поиск специализации регион уровень зарплата' },
     { tab: 'getmatch', anchor: 'getmatch-filters', color: '#8B5CF6', icon: 'filter', title: 'Фильтры GetMatch', sub: 'Зарплата и свежесть', keys: 'getmatch фильтры зарплата свежесть' }
   ];
@@ -3098,6 +3046,7 @@
     if (action === 'resume-view') { resumeView(button.dataset.kind); return; }
     if (action === 'resume-delete') { resumeDelete(button.dataset.kind); return; }
     if (action === 'resume-extra-delete') { resumeExtraDelete(button); return; }
+    if (action === 'goto-general-filters') { openSearchResult(SEARCH_INDEX.findIndex(x => x.anchor === 'card-selection')); return; }
     if (action === 'goto-resume') { openSearchResult(SEARCH_INDEX.findIndex(x => x.anchor === 'card-resume')); return; }
     if (action === 'strict-preset') { setStrictness(Number(button.dataset.v), true); return; }
     if (action === 'toggle-total-limit') {

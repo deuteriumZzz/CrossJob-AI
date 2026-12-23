@@ -119,8 +119,9 @@ from src.job_sources.filters import (
     PERIOD_DAYS,
     posted_within_days,
 )
-from src.job_sources.filters import remote_only as remote_only_filter
 from src.job_sources.filters import (
+    hh_general,
+    support_matrix,
     work_formats,
 )
 from src.job_sources.platform_settings import (
@@ -396,6 +397,7 @@ def _hh_common_lists() -> dict:
         "common_stop": list(config.get("title_blacklist") or []),
         "common_excl": list(config.get("company_blacklist") or []),
         "common_rules": (config.get("limits") or {}).get("selection_rules") or "",
+        "general": hh_general(config),
     }
 
 
@@ -711,20 +713,6 @@ def get_status(ctx: AppContext = Depends(get_ctx)) -> dict:
                 # в дашборде (см. effective_list).
                 "positions_override": source_config.get("positions") or [],
                 "locations_override": source_config.get("locations") or [],
-                # Площадко-специфичные фильтры сайта (Avito —
-                # src/job_sources/avito/search.py, GetMatch —
-                # src/job_sources/getmatch/client.py, Habr Career —
-                # src/job_sources/habr_career/client.py) — для
-                # остальных площадок просто останутся false/пусто,
-                # безвредно.
-                # Общий выбор «Формат работы» («Что ищу») главнее своего
-                # флага площадки: см. src/job_sources/filters.py.
-                "remote_only": remote_only_filter(ctx.config, name),
-                "remote_only_managed": bool(work_formats(ctx.config)),
-                "levels_managed": bool(ctx.config.get("levels")),
-                "experience_level": source_config.get("experience_level") or [],
-                "qualification": source_config.get("qualification") or "",
-                "employment_type": source_config.get("employment_type") or "",
                 "effective_positions": effective_list(ctx.config, name, "positions"),
                 "effective_locations": effective_list(ctx.config, name, "locations"),
                 "last_run": entry.get("last_run"),
@@ -3508,11 +3496,6 @@ class SourceSettingsUpdate(BaseModel):
     # у resume_id для нерелевантных источников.
     auto_reply: Optional[bool] = None
     auto_bump_resume: Optional[bool] = None
-    # Общий "только удалённые вакансии" флаг — Avito/GetMatch/Habr
-    # Career сейчас читают его (см. соответствующие source.py), для
-    # остальных площадок игнорируется тем же паттерном, что auto_reply
-    # у HH.
-    remote_only: Optional[bool] = None
     reminder_follow_up_days: Optional[int] = None
     auto_reminder: Optional[bool] = None
     schedule_enabled: Optional[bool] = None
@@ -3530,16 +3513,6 @@ class SourceSettingsUpdate(BaseModel):
     # означает "используй общие из панели Поиск" (см. effective_list).
     positions: Optional[list[str]] = None
     locations: Optional[list[str]] = None
-    # GetMatch-специфичный список ("Уровень вакансии" — junior/middle/
-    # senior/lead, см. src/job_sources/getmatch/client.py). Для
-    # остальных площадок игнорируется тем же паттерном, что positions.
-    experience_level: Optional[list[str]] = None
-    # Habr Career-специфичные фильтры сайдбара /vacancies ("Квалификация"
-    # — одиночный выбор, не список, в отличие от GetMatch; "Тип
-    # занятости"), см. src/job_sources/habr_career/client.py. Для
-    # остальных площадок игнорируется тем же паттерном, что auto_reply.
-    qualification: Optional[str] = None
-    employment_type: Optional[str] = None
 
 
 @app.post("/api/sources/{source}/resume")
@@ -3572,9 +3545,6 @@ def post_settings(
         "auto_apply",
         "auto_reply",
         "auto_bump_resume",
-        "remote_only",
-        "qualification",
-        "employment_type",
         "reminder_follow_up_days",
         "auto_reminder",
         "schedule_enabled",
@@ -3625,13 +3595,6 @@ def post_settings(
         set_source_list_field(ctx.config_file, body.source, "positions", body.positions)
     if body.locations is not None:
         set_source_list_field(ctx.config_file, body.source, "locations", body.locations)
-    if body.experience_level is not None:
-        set_source_list_field(
-            ctx.config_file,
-            body.source,
-            "experience_level",
-            body.experience_level,
-        )
     ctx.reload_config()
     return {"source": body.source, "updated": True}
 
@@ -7162,6 +7125,7 @@ def _settings_hub_snapshot(ctx: AppContext) -> dict:
         "limits": limits,
         "search": _search_snapshot(ctx),
         "platform": platform_settings(ctx.config),
+        "filter_support": support_matrix(),
         "sources": sources,
         "sources_order": list(_HUB_PLATFORM_SOURCES),
         "continuous_cycle_sources": sorted(CONTINUOUS_CYCLE_SOURCES),
