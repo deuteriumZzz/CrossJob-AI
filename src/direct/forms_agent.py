@@ -163,9 +163,10 @@ ANSWER_PROMPT = (
     "confidence — от 0 до 100, насколько ответ подтверждён фактами. Если "
     "фактов нет, value — пустая строка и confidence 0. Добавь source: "
     "«resume» — ответ прямо из резюме, «profile» — из анкеты кандидата, "
+    "«learned» — кандидат сам отвечал на такой вопрос раньше, "
     "«inferred» — вывел из фактов, сказано не прямо."
 )
-SOURCES = ("resume", "profile", "inferred")
+SOURCES = ("resume", "profile", "learned", "inferred")
 
 
 def settings(config: dict) -> dict:
@@ -435,7 +436,10 @@ def set_answer(store: FormStore, link: str, label: str, value: str) -> dict:
     if not value:
         answers.pop(label, None)
     fields = [{**f, "value": value, "conf": 100, "src": "you"} if f.get("label") == label else f for f in rec.get("fields") or []]
-    return store.set(link, answers=answers, fields=fields)
+    extra = {}
+    if rec.get("state") == "need" and fields and not any(f.get("required", True) and not f.get("value") for f in fields):
+        extra = {"state": "check", "note": "Все ответы есть — проверьте и отправьте"}  # человек ответил на всё
+    return store.set(link, answers=answers, fields=fields, **extra)
 
 
 def fill_saved(driver, link: str, answers: dict[str, str]) -> None:

@@ -225,3 +225,4 @@ def test_live_form_copy_has_questions_sources_and_edits(tmp_path):
     rec = fa.set_answer(store, LINK, "Переезд", "Нет")
     assert rec["answers"] == {"Имя": "Дмитрий", "Переезд": "Нет"}
     assert rec["fields"][1] == {**rec["fields"][1], "value": "Нет", "src": "you", "conf": 100}
+    assert rec["state"] == "check"  # на всё обязательное ответ есть

@@ -706,12 +706,43 @@ def load_profile(config_dir: Path) -> dict[str, str]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+LEARNED_MAX = 200
+
+
+def load_learned(config_dir: Path) -> dict[str, str]:
+    """Ответы, которые кандидат сам дал в анкетах работодателей: вопрос → ответ."""
+    path = config_dir / "learned_answers.json"
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def learn(config_dir: Path, question: str, answer: str) -> bool:
+    """Запоминает ответ кандидата (пустой — забывает) и обновляет промпты.
+    True — если что-то поменялось."""
+    question, answer = " ".join(question.split())[:400], answer.strip()[:500]
+    learned = load_learned(config_dir)
+    if not question or learned.get(question, "") == answer:
+        return False
+    learned.pop(question, None)  # свежий ответ — в конец, старые уходят первыми
+    if answer:
+        learned[question] = answer
+    learned = dict(list(learned.items())[-LEARNED_MAX:])
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "learned_answers.json").write_text(json.dumps(learned, ensure_ascii=False), encoding="utf-8")
+    save_profile(config_dir, load_profile(config_dir))  # промпты ответов в чатах тоже знают новое
+    return True
+
+
 def profile_text(config_dir: Path) -> str:
     saved = load_profile(config_dir)
-    lines = [f"- {PROFILE[k]}: {v}" for k, v in saved.items() if v]
-    if not lines:
-        return ""
-    return "\n\nАнкета кандидата, отвечай по ней:\n" + "\n".join(lines)
+    lines = [f"- {PROFILE[k]}: {v}" for k, v in saved.items() if v and k in PROFILE]
+    text = "\n\nАнкета кандидата, отвечай по ней:\n" + "\n".join(lines) if lines else ""
+    learned = load_learned(config_dir)
+    if learned:
+        text += "\n\nКандидат сам отвечал на такие вопросы анкет (source «learned»):\n" + "\n".join(
+            f"- {q}: {a}" for q, a in learned.items())
+    return text
 
 
 def save_profile(config_dir: Path, profile: dict[str, str]) -> None:

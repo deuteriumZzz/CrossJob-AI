@@ -3384,11 +3384,18 @@ def post_forms_answer(body: FormAnswer, ctx: AppContext = Depends(get_ctx)) -> d
     from src.direct import forms_agent
 
     store = forms_agent.FormStore(ctx.config["outputFileDirectory"])
+    from src.hh_engine import ai_config
+
+    value = body.value.strip()
     try:
-        rec = forms_agent.set_answer(store, body.link, body.label, body.value.strip())
+        rec = forms_agent.set_answer(store, body.link, body.label, value)
     except KeyError:
         raise HTTPException(404, "Анкета не найдена") from None
-    return {"link": body.link, **rec}
+    # Кейс учится: ответ человека запоминается — в следующей анкете агент возьмёт его сам
+    if value and ai_config.learn(_data_folder / "hh", body.label, value):
+        agent_journal.note(ctx.config["outputFileDirectory"], "learn", f"Запомнил ответ · {body.label}",
+                           why=f"«{value}» — в следующих анкетах отвечу так же", link=body.link)
+    return {"link": body.link, **rec, "learned": len(ai_config.load_learned(_data_folder / "hh"))}
 
 
 @app.post("/api/direct/prefill")

@@ -113,3 +113,33 @@ def test_form_answer_edit_saves_and_404s_unknown(client):
     d = client.post("/api/forms/answer", json={"link": link, "label": "Город", "value": " Москва "}).json()
     assert d["answers"] == {"Город": "Москва"} and d["fields"][0]["src"] == "you"
     assert client.post("/api/forms/answer", json={"link": "https://x/", "label": "a", "value": "b"}).status_code == 404
+
+
+def test_form_answer_is_learned_for_next_forms(client):
+    from src.direct import forms_agent
+    from src.hh_engine import ai_config
+    from src.webui import api
+
+    link = "https://forms.yandex.ru/u/2/"
+    forms_agent.FormStore(api.get_ctx().config["outputFileDirectory"]).set(link, state="need", fields=[])
+    d = client.post("/api/forms/answer", json={"link": link, "label": "Готовы к переезду?", "value": "Нет"}).json()
+    assert d["learned"] == 1
+    hh = api._data_folder / "hh"
+    assert "Готовы к переезду?: Нет" in ai_config.profile_text(hh)
+    ev = client.get("/api/agent/journal").json()["events"]
+    assert ev[-1]["kind"] == "learn" and "переезду" in ev[-1]["text"]
+    # тот же ответ ещё раз — без второй записи в журнале
+    client.post("/api/forms/answer", json={"link": link, "label": "Готовы к переезду?", "value": "Нет"})
+    assert len(client.get("/api/agent/journal").json()["events"]) == len(ev)
+
+
+def test_learn_keeps_latest_and_forgets_empty(tmp_path):
+    from src.hh_engine import ai_config
+
+    assert ai_config.learn(tmp_path, "  Город  ", "Москва")
+    assert not ai_config.learn(tmp_path, "Город", "Москва")
+    ai_config.learn(tmp_path, "Зарплата", "200000")
+    ai_config.learn(tmp_path, "Город", "Казань")
+    assert list(ai_config.load_learned(tmp_path).items()) == [("Зарплата", "200000"), ("Город", "Казань")]
+    ai_config.learn(tmp_path, "Город", "")
+    assert ai_config.load_learned(tmp_path) == {"Зарплата": "200000"}

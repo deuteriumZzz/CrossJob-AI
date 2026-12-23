@@ -477,18 +477,33 @@
       acts + '<a class="ah-act-src" href="' + url + '" target="_blank" rel="noopener noreferrer">' + esc(host) + ' ' + icon('up', 11) + '</a></div></div>';
   }
   // живая копия анкеты: вопрос → ответ печатается, рядом откуда он взят; пустые — «ваш ответ»
-  const SRC = { resume: 'из резюме', profile: 'из анкеты о себе', inferred: 'вывел сам', you: 'вы' };
+  const SRC = { resume: 'из резюме', profile: 'из анкеты о себе', learned: 'вы отвечали раньше', inferred: 'вывел сам', you: 'вы' };
   function formCopyHtml(fields, a, edit) {
     let n = 0;
     return fields.map((x, i) => {
       const filled = !!x.value, isNew = filled && n++ >= a.seenA;
       const low = filled && x.src !== 'you' && x.conf < 70;
-      const tag = filled ? '<span class="ah-fq-src' + (x.src === 'you' ? ' you' : low ? ' low' : '') + '">' + esc(SRC[x.src] || 'по резюме') + (x.src !== 'you' && x.conf ? ' · ' + x.conf + '%' : '') + '</span>'
+      const tag = filled ? '<span class="ah-fq-src' + (x.src === 'you' ? ' you' : x.src === 'learned' ? ' learned' : low ? ' low' : '') + '">' + esc(SRC[x.src] || 'по резюме') + (x.src !== 'you' && x.conf ? ' · ' + x.conf + '%' : '') + '</span>'
         : x.required ? '<span class="ah-fq-src need">нужен ваш ответ</span>' : '<span class="ah-fq-src">необязательный</span>';
       const val = filled ? '<span class="ah-fq-v' + (isNew ? ' typing' : '') + '"' + (isNew ? ' style="--n:' + Math.min(60, x.value.length) + ';--d:' + (n - 1 - a.seenA) * 260 + 'ms"' : '') + '>' + esc(x.value) + '</span>' : '<span class="ah-fq-v blank">—</span>';
       const pen = edit ? '<button type="button" class="ah-fq-edit" data-ah-fq="' + i + '" aria-label="Изменить ответ">' + icon('edit', 12) + '</button>' : '';
-      return '<div class="ah-fq' + (filled ? '' : ' is-empty') + (x.required && !filled ? ' is-need' : '') + '"><dt>' + esc(x.label) + (x.required ? '<i aria-label="обязательный">*</i>' : '') + '</dt><dd>' + val + tag + pen + '</dd></div>';
-    }).join('');
+      // нет ответа, но есть варианты — Кейс спрашивает кнопками
+      const opts = x.kind === 'check' ? ['да', 'нет'] : x.options || [];
+      const ask = edit && !filled && (x.kind === 'one' || x.kind === 'select' || x.kind === 'check') && opts.length && opts.length <= 6
+        ? '<div class="ah-fq-ask">' + kase('think') + opts.map(o => '<button type="button" class="chip" data-ah-fqa="' + i + '" data-v="' + esc(o) + '">' + esc(o) + '</button>').join('') + '</div>' : '';
+      return '<div class="ah-fq' + (filled ? '' : ' is-empty') + (x.required && !filled ? ' is-need' : '') + '"><dt>' + esc(x.label) + (x.required ? '<i aria-label="обязательный">*</i>' : '') + '</dt><dd>' + (ask ? tag + pen : val + tag + pen) + '</dd>' + ask + '</div>';
+    }).join('') + (edit ? '<p class="ah-fq-learn">' + icon('spark', 11) + 'Ваши ответы Кейс запомнит — в следующих анкетах ответит сам' + (CH.learned ? ' · уже знает ' + plural(CH.learned, 'ответ', 'ответа', 'ответов') : '') + '</p>' : '');
+  }
+  async function saveAnswer(i, value) {
+    const task = CH.cur && CH.cur.task, f = task && CH.forms[task.url], x = f && (f.fields || [])[i];
+    if (!x) return;
+    try {
+      const rec = await post('/api/forms/answer', { link: task.url, label: x.label, value: value });
+      CH.forms[task.url] = rec; CH.learned = rec.learned || CH.learned;
+      if (value.trim() && x.value !== value.trim()) toast('Кейс запомнил ответ — в следующий раз ответит сам');
+      loadAgent();
+    } catch (e) { toast(e.message); }
+    paintAct(true);
   }
   function editAnswer(btn) {
     const task = CH.cur && CH.cur.task, f = task && CH.forms[task.url], x = f && (f.fields || [])[+btn.dataset.ahFq];
@@ -500,14 +515,7 @@
     dd.innerHTML = '<form class="ah-fq-form">' + ctl + '<button class="ah-btn primary sq" aria-label="Сохранить">' + icon('check', 13) + '</button></form>';
     const form = dd.firstChild, input = form.firstChild;
     input.focus();
-    const save = async () => {
-      if (form.dataset.busy) return; form.dataset.busy = 1;
-      try {
-        const rec = await post('/api/forms/answer', { link: task.url, label: x.label, value: input.value });
-        CH.forms[task.url] = rec;
-      } catch (e) { toast(e.message); }
-      paintAct(true);
-    };
+    const save = () => { if (!form.dataset.busy) { form.dataset.busy = 1; saveAnswer(+btn.dataset.ahFq, input.value); } };
     form.onsubmit = e => { e.preventDefault(); save(); };
     input.onkeydown = e => { if (e.key === 'Escape') paintAct(true); };
     if (input.tagName === 'SELECT') input.onchange = save;
@@ -590,7 +598,7 @@
     if (slot) AG.timer = setTimeout(loadAgent, document.hidden ? 20000 : AG.now ? 3000 : 8000);
   }
   function openJournal() {
-    const ic = { form: 'paper', draft: 'chat' };
+    const ic = { form: 'paper', draft: 'chat', learn: 'edit' };
     const rows = AG.events.slice().reverse().map(e => '<li class="ah-j-row"><span class="ah-j-ic">' + icon(ic[e.kind] || 'spark', 15) + '</span><span class="ah-j-t"><b>' + esc(e.text) + '</b>' +
       (e.why ? '<span class="ah-j-why">' + icon('spark', 11) + esc(e.why) + '</span>' : '') + '<small>' + esc(chatTime(e.at)) + (e.conf != null ? ' · уверенность ' + e.conf + '%' : '') + '</small></span>' +
       (journalChat(e) ? '<button type="button" class="ah-btn ghost sq" data-ah-jopen="' + esc(String(e.id)) + '" aria-label="Открыть чат">' + icon('up', 13) + '</button>' : '') + '</li>').join('');
@@ -1223,6 +1231,7 @@
     if (pick('[data-ah-journal]', () => openJournal())) return;
     if (pick('[data-ah-jopen]', n => { const e = AG.events.find(x => String(x.id) === n.dataset.ahJopen), c = e && journalChat(e); if (c) { if (typeof close === 'function') close(); openChat(c); } })) return;
     if (pick('[data-ah-fq]', editAnswer)) return;
+    if (pick('[data-ah-fqa]', n => { n.closest('.ah-fq-ask').classList.add('busy'); saveAnswer(+n.dataset.ahFqa, n.dataset.v); })) return;
     if (pick('[data-ah-act-toggle]', n => { const box = n.closest('.ah-act'), a = CH.cur && actOf(CH.cur.task.url); if (!a) return; a.open = !a.open; box.classList.toggle('open', a.open); n.setAttribute('aria-expanded', a.open); })) return;
     if (pick('[data-ah-form-run]', n => { const c = chatByKey(n.dataset.ahFormRun), t = c && chatTaskOf(c); if (t) runForm(c, t); })) return;
     if (pick('[data-ah-form-open]', n => { post('/api/forms/open', { link: n.dataset.ahFormOpen }).then(() => toast('Открыл заполненную анкету в окне Chrome — проверьте и нажмите «Отправить»')).catch(e => toast(e.message)); })) return;
