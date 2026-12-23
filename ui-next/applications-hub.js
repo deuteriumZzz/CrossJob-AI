@@ -274,7 +274,7 @@
   // «Переписка»: диалоги всех площадок; на компьютере чат открывается справа от списка
   function shellHtml() {
     return '<div class="wrap ah ah-inbox">' +
-      '<header class="ah-top"><h1>Переписка</h1><span class="grow"></span>' + needButtonHtml() +
+      '<header class="ah-top"><h1>Переписка</h1><span class="ah-now-slot" id="ahNow">' + nowHtml() + '</span><span class="grow"></span>' + needButtonHtml() +
       '<button type="button" class="ah-btn outline ah-an-btn" data-act="analytics">' + icon('chart', 15) + '<span>Аналитика</span></button></header>' +
       '<div class="ah-split"><div class="ah-split-list">' + chatsHtml() + '</div>' +
       '<div class="ah-pane" id="ahPane" aria-live="polite">' + paneEmptyHtml() + '</div></div></div>';
@@ -458,7 +458,7 @@
       gone: [f.by === 'agent' ? 'Агент отправил анкету' : 'Анкета отправлена', ans.length ? plural(ans.length, 'ответ', 'ответа', 'ответов') : ''],
       fail: ['Анкета не ушла', f.note || ''],
     }[st] || ['Анкета на ' + host, ''];
-    const ic = st === 'gone' ? '<span class="ah-fx-ok"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-6.5"/></svg><i></i><i></i><i></i><i></i><i></i><i></i></span>' : icon(st === 'check' ? 'check' : st === 'need' || st === 'fail' ? 'paper' : 'spark', 15);
+    const ic = st !== 'gone' ? kase({ new: 'idle', fill: 'pen', check: 'done', need: 'oops', fail: 'oops' }[st] || 'idle') : '<span class="ah-fx-ok"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-6.5"/></svg><i></i><i></i><i></i><i></i><i></i><i></i></span>';
     if (st === 'new') {
       return '<div class="ah-act-head"><span class="ah-act-ic">' + ic + '</span><span class="ah-act-t"><b>' + esc(T[0]) + '</b><small>' + esc(T[1]) + '</small></span>' +
         '<a class="ah-act-link" href="' + url + '" target="_blank" rel="noopener noreferrer" title="Открыть анкету" aria-label="Открыть анкету">' + icon('up', 13) + '</a></div>' +
@@ -495,7 +495,7 @@
       toast('Агент заполняет анкету — отправит только по вашему режиму в Анкетах');
     } catch (e) { toast(e.message); }
     CH.formRun = '';
-    loadForms();
+    loadForms(); loadAgent();
   }
   async function loadChats() {
     if (CH.loading) return;
@@ -522,6 +522,46 @@
     CH.loading = false;
     renderChats();
     loadForms();
+    loadAgent();
+  }
+  // журнал агента: «что Кейс делает сейчас» в шапке и лента «что делал и почему»
+  const AG = { events: [], now: null, since: 0, timer: 0, key: '' };
+  function nowHtml() {
+    const last = AG.events[AG.events.length - 1];
+    const fresh = last && Date.now() - new Date(last.at) < 15 * 60e3;
+    const mood = AG.now ? (AG.now.kind === 'form' ? 'pen' : 'think') : fresh && /^(Нужна|Не смог|Не узнал|Форма просит)/.test(last.text) ? 'oops' : 'idle';
+    const t = AG.now ? AG.now.text : fresh ? last.text : 'Кейс на месте';
+    const sub = AG.now ? AG.now.step || 'работает…' : fresh ? (last.why || chatTime(last.at)) : AG.events.length ? 'что делал и почему' : 'всё, что делает агент, видно здесь';
+    return '<button type="button" class="ah-now' + (AG.now ? ' is-busy' : '') + '" data-ah-journal title="Что делает агент">' + kase(mood) + '<span><b>' + esc(t) + '</b><small>' + esc(sub) + '</small></span></button>';
+  }
+  async function loadAgent() {
+    clearTimeout(AG.timer);
+    try {
+      const r = await fetch('/api/agent/journal?since=' + AG.since, { headers: { Accept: 'application/json' } });
+      if (r.ok) {
+        const d = await r.json();
+        AG.events = AG.events.concat(d.events || []).slice(-80);
+        if (AG.events.length) AG.since = AG.events[AG.events.length - 1].id;
+        AG.now = d.now || null;
+      }
+    } catch (e) { /* без журнала Кейс просто «на месте» */ }
+    const slot = document.getElementById('ahNow');
+    const key = JSON.stringify([AG.now, AG.since]);
+    if (slot && key !== AG.key) { AG.key = key; slot.innerHTML = nowHtml(); }
+    if (slot) AG.timer = setTimeout(loadAgent, document.hidden ? 20000 : AG.now ? 3000 : 8000);
+  }
+  function openJournal() {
+    const ic = { form: 'paper', draft: 'chat' };
+    const rows = AG.events.slice().reverse().map(e => '<li class="ah-j-row"><span class="ah-j-ic">' + icon(ic[e.kind] || 'spark', 15) + '</span><span class="ah-j-t"><b>' + esc(e.text) + '</b>' +
+      (e.why ? '<span class="ah-j-why">' + icon('spark', 11) + esc(e.why) + '</span>' : '') + '<small>' + esc(chatTime(e.at)) + (e.conf != null ? ' · уверенность ' + e.conf + '%' : '') + '</small></span>' +
+      (journalChat(e) ? '<button type="button" class="ah-btn ghost sq" data-ah-jopen="' + esc(String(e.id)) + '" aria-label="Открыть чат">' + icon('up', 13) + '</button>' : '') + '</li>').join('');
+    const now = AG.now ? '<div class="ah-j-now">' + kase('pen') + '<span><b>' + esc(AG.now.text) + '</b><small>' + esc(AG.now.step || '') + '</small></span></div>' : '';
+    window.open('<div class="sh-head"><span class="ah-j-head">' + kase(AG.now ? 'pen' : 'idle') + '</span><div class="grow"><h3>Что делает агент</h3><span class="sub">каждое решение и почему так</span></div><button type="button" class="sq" data-close aria-label="Закрыть">' + icon('close', 18) + '</button></div>' +
+      '<div class="sh-body">' + now + (rows ? '<ol class="ah-j">' + rows + '</ol>' : '<div class="ah-empty"><b>Пока тихо</b><p>Попросите Кейса ответить в чате или заполнить анкету — здесь появится, что он сделал и почему.</p></div>') + '</div>', { cls: 'tall', label: 'Что делает агент' });
+  }
+  function journalChat(e) {
+    if (e.chat && e.chat.includes(':')) return chatByKey(e.chat);
+    return e.link ? CH.items.find(c => (chatTaskOf(c) || {}).url === e.link) : null;
   }
   function chatTime(t) {
     if (!t) return '';
@@ -666,22 +706,32 @@
   }
   // L3: отклик открывается как чат — сверху вакансия и статус, первым — наше
   // письмо, внизу поле ввода; этап и оценка отклика — прямо здесь
-  // агент-талисман: сидит на самолётике; моргает, следит глазами, думает — подпрыгивает, готово — щурится
-  const BOT = '<svg class="ah-bot-svg" viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="ahBotG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF7A5C"/><stop offset="1" stop-color="#F0A030"/></linearGradient></defs>' +
-    '<g class="ah-bot-thought"><circle cx="31" cy="6" r="1.6"/><circle cx="35" cy="3.5" r="2"/><circle cx="39" cy="1.5" r="1.2"/></g>' +
-    '<g class="ah-bot-body"><path class="ah-bot-ant" d="M20 9V4" stroke="#F0A030" stroke-width="1.6" stroke-linecap="round"/><path class="ah-bot-spark" d="M20 0.2l1.1 2.4 2.4 1.1-2.4 1.1L20 7.2l-1.1-2.4-2.4-1.1 2.4-1.1z" fill="#FFD36B"/>' +
-    '<rect x="6" y="9" width="28" height="24" rx="11" fill="url(#ahBotG)"/><ellipse cx="20" cy="32.5" rx="9" ry="1.6" fill="rgba(0,0,0,.18)"/>' +
-    '<g class="ah-bot-eyes"><ellipse class="ah-bot-eye" cx="14.5" cy="20" rx="3.6" ry="4.2" fill="#fff"/><ellipse class="ah-bot-eye" cx="25.5" cy="20" rx="3.6" ry="4.2" fill="#fff"/>' +
-    '<g class="ah-bot-pupils"><circle cx="15" cy="20.5" r="1.9" fill="#1B1712"/><circle cx="26" cy="20.5" r="1.9" fill="#1B1712"/></g>' +
-    '<path class="ah-bot-happy" d="M11.5 21q3-3.4 6 0M22.5 21q3-3.4 6 0" stroke="#1B1712" stroke-width="1.8" fill="none" stroke-linecap="round"/></g>' +
-    '<circle cx="10.5" cy="26" r="1.8" fill="#FF4F6D" opacity=".45"/><circle cx="29.5" cy="26" r="1.8" fill="#FF4F6D" opacity=".45"/>' +
-    '<path class="ah-bot-mouth" d="M18 27.2q2 1.6 4 0" stroke="#1B1712" stroke-width="1.4" fill="none" stroke-linecap="round"/></g></svg>';
+  // Кейс — лицо агента, одинаковый везде. Поза = что агент делает: idle на месте, think пишет ответ,
+  // pen заполняет анкету, done готово, oops не вышло / нужны вы, sleep здесь агент не пишет
+  function kase(mood, label) {
+    return '<span class="kase" data-mood="' + (mood || 'idle') + '"' + (label ? ' role="img" aria-label="' + esc(label) + '"' : ' aria-hidden="true"') + '>' +
+      '<svg viewBox="0 0 44 44"><defs><linearGradient id="kaseG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F0734F"/><stop offset="1" stop-color="#C9472A"/></linearGradient></defs>' +
+      '<g class="k-z"><text x="33" y="9">z</text><text x="38" y="4">z</text></g>' +
+'<g class="k-all"><path d="M16 11V8.2A3.2 3.2 0 0 1 19.2 5h5.6A3.2 3.2 0 0 1 28 8.2V11" fill="none" stroke="#7A2E17" stroke-width="2.4"/>' +
+      '<rect x="4" y="11" width="36" height="29" rx="8" fill="url(#kaseG)"/>' +
+      '<g class="k-papers"><rect x="10" y="9" width="12" height="14" rx="1.5" fill="#F6F4EE" transform="rotate(-8 16 16)"/><rect x="20" y="8" width="12" height="14" rx="1.5" fill="#fff" transform="rotate(7 26 15)"/><path d="M22.5 11.5h6M22.5 14h6M22.5 16.5h4" stroke="#B4B2A9" stroke-width="1" transform="rotate(7 26 15)"/></g>' +
+            '<g class="k-lid"><path d="M4 19V18.8C4 14.5 7.5 11 11.8 11h20.4C36.5 11 40 14.5 40 18.8V19z" fill="#F38A63"/><path d="M4 19h36" stroke="#8E3218" stroke-width="1.4"/><rect x="18.5" y="16" width="7" height="5.6" rx="1.4" fill="#FFC861" stroke="#8E3218" stroke-width=".8"/></g>' +
+      '<g class="k-face"><g class="k-open"><ellipse cx="15.5" cy="28.5" rx="3.6" ry="4.1" fill="#fff"/><ellipse cx="28.5" cy="28.5" rx="3.6" ry="4.1" fill="#fff"/><g class="k-pupils"><circle cx="16" cy="29" r="1.9" fill="#1B1712"/><circle cx="29" cy="29" r="1.9" fill="#1B1712"/></g></g>' +
+      '<path class="k-happy" d="M12.3 29.5q3.2-3.6 6.4 0M25.3 29.5q3.2-3.6 6.4 0" stroke="#1B1712" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
+      '<path class="k-shut" d="M12.5 29h6M25.5 29h6" stroke="#1B1712" stroke-width="1.6" stroke-linecap="round"/>' +
+      '<circle cx="10.5" cy="34" r="1.8" fill="#FF4F6D" opacity=".5"/><circle cx="33.5" cy="34" r="1.8" fill="#FF4F6D" opacity=".5"/>' +
+      '<path class="k-mouth" d="M19.8 35q2.2 1.8 4.4 0" stroke="#1B1712" stroke-width="1.4" fill="none" stroke-linecap="round"/>' +
+      '<path class="k-o" d="M21 35.5a1.4 1.4 0 1 0 2 0" stroke="#1B1712" stroke-width="1.4" fill="none"/></g>' +
+      '<path class="k-sweat" d="M37 22c1.4 2 2 3 2 3.8a2 2 0 0 1-4 0c0-.8.6-1.8 2-3.8z" fill="#8FD0FF"/>' +
+      '<g class="k-pen"><rect x="36" y="22" width="3.4" height="15" rx="1" fill="#FFC861" transform="rotate(28 37.7 29.5)"/><path d="M33.3 35.6l-1.2 3.6 3-2.3z" fill="#1B1712"/></g></g></svg></span>';
+  }
+  function setMood(host, mood) { const k = host && host.querySelector('.kase'); if (k) k.dataset.mood = mood; }
   let botLook = 0;
   document.addEventListener('pointermove', ev => {
     if (REDUCE || botLook) return;
     botLook = requestAnimationFrame(() => {
       botLook = 0;
-      document.querySelectorAll('.ah-bot').forEach(b => {
+      document.querySelectorAll('.kase:not([data-mood="sleep"])').forEach(b => {
         const r = b.getBoundingClientRect(), dx = ev.clientX - (r.left + r.width / 2), dy = ev.clientY - (r.top + r.height / 2), d = Math.hypot(dx, dy) || 1;
         b.style.setProperty('--px', (dx / d * 1.6).toFixed(2) + 'px'); b.style.setProperty('--py', (dy / d * 1.6).toFixed(2) + 'px');
       });
@@ -704,7 +754,7 @@
       '<div class="sh-body chat ah-chat-body' + (c.state === 'rejected' ? ' is-closed' : '') + '" id="ahChatBody" aria-busy="true"><div class="ah-skel" aria-label="Открываю переписку…"><i></i><i class="me"></i><i></i><i class="me s"></i></div></div>' +
       '<div class="ah-ai-bar" id="ahAiBar" hidden></div><form class="sh-foot chatbar ah-compose" id="ahChatBar" hidden>' +
       '<div class="ah-field"><textarea class="field" name="text" rows="1" maxlength="4000" placeholder="Сообщение работодателю" aria-label="Сообщение работодателю"></textarea></div>' +
-      '<span class="ah-send-wrap"><button type="button" class="ah-bot" data-ah-ai title="Агент напишет ответ" aria-label="Агент напишет ответ">' + BOT + '</button>' +
+      '<span class="ah-send-wrap"><button type="button" class="ah-bot" data-ah-ai title="' + (c.state === 'rejected' ? 'После отказа агент сам не пишет — разбудите, если нужно' : 'Кейс напишет ответ') + '" aria-label="Кейс напишет ответ">' + kase(c.state === 'rejected' ? 'sleep' : 'idle') + '</button>' +
       '<button class="send" aria-label="Отправить">' + icon('send', 18) + '</button></span></form>';
     const pane = matchMedia('(min-width:1024px)').matches && document.getElementById('ahPane');
     if (pane) {
@@ -764,21 +814,21 @@
         n = Math.min(words.length, n + 2);
         field.value = words.slice(0, n).join(''); grow();
         if (n < words.length) setTimeout(next, Math.max(14, 900 / words.length));
-        else { bar.classList.add('ai-done'); setTimeout(() => bar.classList.remove('ai-done'), 900); paintAi(); field.focus(); }
+        else { bar.classList.add('ai-done'); setMood(bar, 'done'); setTimeout(() => { bar.classList.remove('ai-done'); setMood(bar, 'idle'); }, 1400); paintAi(); field.focus(); }
       })();
     }
     async function draft() {
       if (bar.classList.contains('ai-busy')) return;
       const keep = field.value;
-      bar.classList.add('ai-busy'); aiBar.hidden = true;
+      bar.classList.add('ai-busy'); aiBar.hidden = true; setMood(bar, 'think');
       field.value = ''; field.placeholder = 'Агент пишет ответ…'; grow();
       try {
         const out = await post(api + '/draft', {});
         if (!out.drafts || !out.drafts.length) throw new Error('Агент не предложил ответа');
         drafts.push.apply(drafts, out.drafts);
-        bar.classList.remove('ai-busy');
+        bar.classList.remove('ai-busy'); setMood(bar, 'think');
         typeIn(out.drafts[0]);
-      } catch (e) { toast(e.message); field.value = keep; grow(); bar.classList.remove('ai-busy'); bar.classList.add('ai-oops'); setTimeout(() => bar.classList.remove('ai-oops'), 900); }
+      } catch (e) { toast(e.message); field.value = keep; grow(); bar.classList.remove('ai-busy'); setMood(bar, 'oops'); setTimeout(() => setMood(bar, 'idle'), 1600); }
       finally { field.placeholder = 'Сообщение работодателю'; }
     }
     field.oninput = () => { typing++; grow(); if (!field.value.trim()) { field.dataset.ai = ''; aiBar.hidden = true; } };
@@ -820,7 +870,7 @@
       const opts = (d.options || []).length ? '<div class="chips c-opts">' + d.options.map(o => '<button type="button" class="chip" data-ah-opt>' + esc(o) + '</button>').join('') + '</div>' : '';
       const app = entry ? '<details class="ah-chat-app"' + (entry.stage ? ' open' : '') + '><summary>' + icon('list', 14) + ' Отклик: этап и оценка</summary><div id="ahDetail" data-compact="1">' + appBlock(entry) + '</div></details>' : '';
       box.innerHTML = letter + msgs.map(m => bubble(m, c)).join('') + opts +
-        '<div class="ah-chat-tail">' + (d.writable ? '' : '<p class="ah-d-stage-hint">В этот чат писать нельзя.</p>') +
+        '<div class="ah-chat-tail">' + (d.writable ? '' : '<p class="ah-d-stage-hint ah-sleep-hint">' + kase('sleep') + '<span>В этот чат писать нельзя — Кейс отдыхает.</span></p>') +
         app +
         (c.platform === 'headhunter' ? '<button type="button" class="ah-link ah-chat-leave" data-ah-chat-leave>Выйти из чата</button>' : '') + '</div>';
       bar.hidden = !d.writable;
@@ -1060,7 +1110,7 @@
   function renderStats() {
     const box = document.getElementById('stats');
     if (!box) return;
-    if (!box.querySelector('.ah-inbox')) { box.innerHTML = shellHtml(); CH.open = ''; }
+    if (!box.querySelector('.ah-inbox')) { box.innerHTML = shellHtml(); CH.open = ''; AG.key = ''; loadAgent(); }
     else renderChats();
     initChats();
     if (!AH.data && !AH.loading) loadData(true);
@@ -1131,6 +1181,8 @@
       openChat(c);
     })) return;
     if (pick('[data-ah-action="pane-close"]', closePane)) return;
+    if (pick('[data-ah-journal]', () => openJournal())) return;
+    if (pick('[data-ah-jopen]', n => { const e = AG.events.find(x => String(x.id) === n.dataset.ahJopen), c = e && journalChat(e); if (c) { if (typeof close === 'function') close(); openChat(c); } })) return;
     if (pick('[data-ah-act-toggle]', n => { const box = n.closest('.ah-act'), a = CH.cur && actOf(CH.cur.task.url); if (!a) return; a.open = !a.open; box.classList.toggle('open', a.open); n.setAttribute('aria-expanded', a.open); })) return;
     if (pick('[data-ah-form-run]', n => { const c = chatByKey(n.dataset.ahFormRun), t = c && chatTaskOf(c); if (t) runForm(c, t); })) return;
     if (pick('[data-ah-form-open]', n => { post('/api/forms/open', { link: n.dataset.ahFormOpen }).then(() => toast('Открыл заполненную анкету в окне Chrome — проверьте и нажмите «Отправить»')).catch(e => toast(e.message)); })) return;

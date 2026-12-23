@@ -75,6 +75,7 @@ from src.config_patch import (
     stage_config_updates,
     unset_source_field,
 )
+from src import agent_journal
 from src.direct import mail_guard
 from src.direct.ats import discover_ats, fetch_jobs
 from src.direct.campaign import (
@@ -7044,9 +7045,30 @@ def post_chat_draft(platform: str, chat_id: str, ctx: AppContext = Depends(get_c
     """Черновик ответа агента: только текст, отправляете вы."""
     if _chat_platform(platform) == "headhunter":
         text = _query_hh("chat", HHChatRequest(action="draft", chat_id=int(chat_id)).model_dump_json())
-        return {"drafts": [text] if text else []}
-    out = post_telegram_suggest(chat_id, ctx)
-    return {"drafts": [s.get("text") for s in out.get("suggestions") or [] if s.get("text")]}
+        drafts = [text] if text else []
+    else:
+        out = post_telegram_suggest(chat_id, ctx)
+        drafts = [s.get("text") for s in out.get("suggestions") or [] if s.get("text")]
+    if drafts:
+        where = "Telegram" if platform == "telegram" else "hh"
+        agent_journal.note(ctx.output_folder, "draft", f"Написал ответ · {where}", "черновик в поле — отправляете вы", chat=f"{platform}:{chat_id}")
+    return {"drafts": drafts}
+
+
+@app.get("/api/agent/journal")
+def get_agent_journal(since: int = 0, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Лента агента для Кейса: события (что, почему, уверенность) и что он
+    делает прямо сейчас."""
+    thread = _FORMS_RUN["thread"]
+    now = None
+    if thread and thread.is_alive():
+        from src.direct import forms_agent
+
+        busy = [{"link": k, **v} for k, v in forms_agent.FormStore(ctx.config["outputFileDirectory"]).all().items() if v.get("state") == "fill"]
+        if busy:
+            now = {"kind": "form", "text": "Заполняет анкету · " + (busy[0].get("company") or forms_agent.site_of(busy[0]["link"])),
+                   "step": busy[0].get("note", ""), "link": busy[0]["link"], "chat": busy[0].get("chat_id", "")}
+    return {"events": agent_journal.recent(ctx.output_folder, since), "now": now}
 
 
 @app.post("/api/chats/{platform}/{chat_id}/leave")

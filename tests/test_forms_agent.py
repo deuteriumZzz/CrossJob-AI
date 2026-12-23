@@ -200,3 +200,14 @@ def test_fill_reports_progress_and_answers_as_it_goes():
                   lambda note: notes.append((note, len(log))))
     assert notes == [("Подбираю ответы на 2 вопр.", 0), ("Заполнил ответов: 2", 2),
                      ("Подбираю ответы на 1 вопр. · страница 2", 2), ("Заполнил ответов: 2", 2)]
+
+
+def test_decisions_go_to_agent_journal_with_reason(tmp_path):
+    from src import agent_journal
+
+    store = fa.FormStore(tmp_path)
+    fa.process(FakeDriver([]), ITEM, prefs("me"), store, filled_ok, None, "", send=never_send)
+    events = agent_journal.recent(tmp_path)
+    assert [e["text"] for e in events] == ["Заполняю анкету · Acme", "Заполнил анкету · Acme"]
+    assert events[-1]["why"] == "режим «только после меня» — отправляете вы"
+    assert agent_journal.recent(tmp_path, since=events[0]["id"]) == events[1:]

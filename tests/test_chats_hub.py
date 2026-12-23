@@ -91,3 +91,13 @@ def test_telegram_avatar_rejects_bad_names_and_404_without_login(client):
     assert client.get("/api/chats/telegram/..%2Fx/avatar").status_code in (400, 404)
     assert client.get("/api/chats/telegram/a!b/avatar").status_code == 400
     assert client.get("/api/chats/telegram/good_name/avatar").status_code == 404
+
+
+def test_agent_journal_endpoint_returns_events(client):
+    from src import agent_journal
+    from src.webui import api
+
+    ctx = api.get_ctx()
+    agent_journal.note(ctx.output_folder, "draft", "Написал ответ · hh", "черновик в поле — отправляете вы")
+    d = client.get("/api/agent/journal").json()
+    assert d["events"][-1]["text"] == "Написал ответ · hh" and d["now"] is None

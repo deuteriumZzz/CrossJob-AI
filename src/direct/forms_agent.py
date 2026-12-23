@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 
+from src import agent_journal
+
 FILLABLE = ("greenhouse.io", "lever.co")
 CHAT_FORMS = ("docs.google.com/forms", "forms.gle", "forms.yandex.ru")
 MODES = ("me", "sure", "agent")
@@ -362,10 +364,18 @@ def process(
     """Одна анкета: заполнить, решить, при необходимости отправить."""
     link = item["link"]
     base = {"company": item["company"], "title": item["title"]}
+    who = item["company"] or site_of(link)
+
+    def said(text: str, why: str = "", conf: Optional[int] = None) -> None:
+        agent_journal.note(store.path.parent, "form", text, why, conf, link=link, chat=item.get("chat_id", ""))
+
+    said(f"Заполняю анкету · {who}")
     store.set(link, note="Открываю форму")
     if not prefill(driver, link):
+        said(f"Не узнал форму · {who}", "это не Google и не Яндекс Форма, или страница не открылась")
         return store.set(link, **base, state="need", note="Форма не распознана — откройте сами")
     if any(h in (driver.current_url or "") for h in _LOGIN_HOSTS):
+        said(f"Форма просит войти · {who}", "входить в ваш аккаунт агент не будет — откройте сами")
         return store.set(link, **base, state="need", note="Форма просит войти в аккаунт — откройте сами")
 
     def by_ai(questions: list[dict]) -> dict[int, tuple[str, int]]:
@@ -383,13 +393,21 @@ def process(
     verdict = decide(prefs, missing, confidences, site_of(link) in store.known_sites())
     if verdict == "need":
         note = f"Без вас не заполнить: вопросов — {missing}"
+        said(f"Нужна ваша помощь · {who}", f"не нашёл ответа на обязательные вопросы: {missing}", confidence)
         return store.set(link, **base, state="need", confidence=confidence, note=note)
     if verdict == "check":
         note = f"Заполнено, уверенность {confidence}% — проверьте и отправьте"
+        why = ("режим «только после меня» — отправляете вы" if prefs["form_mode"] == "me"
+               else "первая анкета на этом сайте — по вашей настройке её проверяете вы"
+               if site_of(link) not in store.known_sites() and not prefs["form_unknown"]
+               else f"уверенность {confidence}% ниже вашего порога {prefs['form_conf']}%")
+        said(f"Заполнил анкету · {who}", why, confidence)
         return store.set(link, **base, state="check", confidence=confidence, note=note)
     result = send(driver)
     if result == "gone":
+        said(f"Отправил анкету · {who}", f"уверенность {confidence}% и ваш режим разрешает отправлять самому", confidence)
         return store.set(link, **base, state="gone", by="agent", confidence=confidence, note="Агент отправил сам")
+    said(f"Не смог отправить · {who}", _SUBMIT_NOTES[result], confidence)
     return store.set(link, **base, state="need", confidence=confidence, note=_SUBMIT_NOTES[result])
 
 
