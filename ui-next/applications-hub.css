@@ -1291,3 +1291,4 @@ div.ah-act-head { cursor: default; }
 @keyframes twAttach { 0% { opacity: 0; transform: translateY(-70px) rotate(-8deg) scale(.85); } 60% { opacity: 1; transform: translateY(4px) rotate(1deg); } 100% { transform: none; } }
 @keyframes twClip { 0% { transform: rotate(0); } 25% { transform: rotate(-10deg); } 55% { transform: rotate(6deg); } 100% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .tw-step, .tw-step::before, .tw-file.in, .tw-file.in .tw-clip, .tw-pick { animation: none; } }
+.ah-ai-bar.is-tpl .ah-ai-tag { color: #E7A23A; }

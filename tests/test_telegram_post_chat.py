@@ -718,3 +718,34 @@ def test_remove_post_locally_survives_resync_and_cancels_pending_send(
         == 409
     )
 
+
+
+def test_draft_is_written_from_the_resume_chosen_in_the_window(
+    client, monkeypatch  # noqa: F811
+):
+    """Сменили резюме в окне — ИИ пишет по нему, и черновик хранит его же;
+    чужой путь не принимается."""
+    ctx = api.get_ctx()
+    (ctx.config["dataFolder"] / "cv_en.pdf").write_bytes(b"%PDF-1.4")
+    post_id = _post(ctx)
+    monkeypatch.setattr(ctx, "llm_api_key", "test-key")
+    used = []
+
+    def generated(resume_path, *args, **kwargs):
+        used.append(Path(resume_path).name)
+        return {"subject": "", "text": "Письмо по английскому резюме"}
+
+    monkeypatch.setattr(api, "generate_first_message", generated)
+    response = client.post(
+        f"/api/telegram/posts/{post_id}/draft",
+        json={"contact": "anna_hr", "rewrite": True, "resume": "cv_en.pdf"},
+    )
+    assert response.status_code == 200, response.text
+    assert used == ["cv_en.pdf"]
+    assert response.json()["source"] == "ai"
+
+    bad = client.post(
+        f"/api/telegram/posts/{post_id}/draft",
+        json={"contact": "anna_hr", "resume": "../../etc/passwd"},
+    )
+    assert bad.status_code == 400

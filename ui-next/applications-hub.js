@@ -1020,7 +1020,7 @@
       const on = cur >= 0 && field.value.trim() && field.dataset.ai === '1';
       aiBar.hidden = !on;
       if (!on) return;
-      aiBar.innerHTML = '<span class="ah-ai-tag">' + icon('spark', 12) + (pre.text && !(pre.viaPost && pre.viaPost.done) ? 'Первое сообщение агента — поправьте или отправьте' : 'Ответ агента — поправьте или отправьте') + '</span>' +
+      aiBar.innerHTML = '<span class="ah-ai-tag">' + icon('spark', 12) + (pre.template && cur === 0 ? 'Шаблон из настроек — ИИ не ответил, нажмите «Другой»' : pre.text && !(pre.viaPost && pre.viaPost.done) ? 'Первое сообщение агента — поправьте или отправьте' : 'Ответ агента — поправьте или отправьте') + '</span>' +
         (drafts.length > 1 ? '<span class="ah-ai-nav"><button type="button" data-ah-ai-go="-1" aria-label="Предыдущий вариант">‹</button><b class="mono">' + (cur + 1) + '/' + drafts.length + '</b><button type="button" data-ah-ai-go="1" aria-label="Следующий вариант">›</button></span>' : '') +
         '<button type="button" class="ah-ai-more" data-ah-ai>' + icon('refresh', 12) + 'Другой</button><button type="button" class="ah-ai-x" data-ah-ai-clear aria-label="Убрать ответ">' + icon('close', 12) + '</button>';
     }

@@ -4829,6 +4829,7 @@ def get_telegram_posts(
 class PostDraftRequest(BaseModel):
     contact: str = ""  # пусто — только если адресат однозначен
     rewrite: bool = False  # явная перегенерация: только результат ИИ
+    resume: str = ""  # резюме, которое выбрали в окне: письмо пишется по нему
 
 
 class PostContactRequest(BaseModel):
@@ -4916,6 +4917,10 @@ def post_telegram_post_draft(
     russian = _looks_russian(post.get("text") or post.get("title", ""))
     is_email = contact["kind"] == "email"
     resume = resolve_resume(ctx.config, "email" if is_email else "telegram", russian)
+    if body and body.resume:
+        resume = resolve_resume_name(ctx.config, body.resume)
+        if resume is None or not resume.exists():
+            raise HTTPException(400, "Резюме не найдено — загрузите в «Мои резюме»")
     text, subject, source = "", "", "template"
     if not is_email:
         template = tg.get("intro_message_template") or TELEGRAM_INTRO_TEMPLATE_DEFAULT

@@ -396,14 +396,14 @@ async function tgWrite(p) {
   const top = $('#deck')?.lastElementChild, btn = $('#tgmain');
   top?.classList.add('writing'); if (btn) { btn.disabled = true; btn.innerHTML = `${ic('spark', 16)} Агент пишет…`; }
   try {
-    const d = await tgApi(path + '/draft', { contact: c.value, rewrite: false });
     const pick = pickResume(p), resume = pick ? pick.r.name : '';
+    const d = await tgApi(path + '/draft', { contact: c.value, rewrite: false, resume });
     const chat = { platform: 'telegram', id: nick, title: '@' + nick, company: p.channel ? '@' + String(p.channel).replace(/^@/, '') : 'Telegram', link: 'https://t.me/' + nick };
     if (tgDirect()) {
       await tgApi(path + '/send', { contact: c.value, text: d.text, resume });
       p.status = 'sent'; toast('Агент отправил первое сообщение @' + nick);
       CJAppsHub.openChatWith(chat);
-    } else CJAppsHub.openChatWith(chat, { text: d.text, viaPost: { id: p.id, contact: c.value, resume, file: pick && resumeChip(pick.r, 'выбрал агент · ' + pick.why).replace(/<button[^>]*>сменить<\/button>/, ''), done: false, onSent: () => { p.status = 'sent'; } } });
+    } else CJAppsHub.openChatWith(chat, { text: d.text, template: d.source === 'template', viaPost: { id: p.id, contact: c.value, resume, file: pick && resumeChip(pick.r, 'выбрал агент · ' + pick.why).replace(/<button[^>]*>сменить<\/button>/, ''), done: false, onSent: () => { p.status = 'sent'; } } });
   } catch (e) {
     toast(e.message); top?.classList.remove('writing'); renderDeck();
   }
@@ -449,7 +449,7 @@ function tgReply(p) {
   const grow = () => { field.style.height = 'auto'; field.style.height = Math.min(field.scrollHeight, 220) + 'px'; };
   const step = (html, cls = '') => { const li = el(`<li class="tw-step ${cls}">${html}</li>`); log.append(li); body.scrollTo({ top: body.scrollHeight, behavior: REDUCE ? 'auto' : 'smooth' }); return li; };
   const finish = (li, html) => { li.classList.add('done'); if (html) li.innerHTML = html; };
-  let resume = null, contact = null, code = '', typing = 0, drafts = [];
+  let resume = null, contact = null, code = '', typing = 0, drafts = [], tpl = false;
 
   function attach(r, how) {
     resume = r;
@@ -464,6 +464,9 @@ function tgReply(p) {
       const r = list[+b.dataset.twR]; att.onclick = null;
       attach(r, 'выбрали вы');
       step(r ? `Вы прикрепили <b>${esc(r.label || r.name)}</b>` : 'Вы убрали резюме — письмо уйдёт без файла', 'you done');
+      if (!r || !contact || bar.classList.contains('ai-busy')) return;
+      if (field.dataset.ai === '1' || !field.value.trim()) draft(true, 'Переписываю письмо под это резюме…');
+      else step('Письмо вы правили сами — <button type="button" class="lnk" data-tw="ai">переписать под это резюме</button>', 'you done');
     };
   }
   // кому: известный контакт — берём, нет — агент спрашивает прямо в ленте
@@ -491,20 +494,25 @@ function tgReply(p) {
   }
   function paint() {
     aiBar.hidden = !(field.dataset.ai === '1' && field.value.trim());
-    aiBar.innerHTML = `<span class="ah-ai-tag">${ic('spark', 12)}Письмо агента — поправьте или отправьте</span><button type="button" class="ah-ai-more" data-tw="ai">${ic('refresh', 12)}Другой</button>`;
+    aiBar.classList.toggle('is-tpl', tpl);
+    aiBar.innerHTML = tpl
+      ? `<span class="ah-ai-tag">${ic('doc', 12)}Шаблон из настроек — ИИ не ответил</span><button type="button" class="ah-ai-more" data-tw="ai">${ic('refresh', 12)}Попробовать ещё раз</button>`
+      : `<span class="ah-ai-tag">${ic('spark', 12)}Письмо агента — поправьте или отправьте</span><button type="button" class="ah-ai-more" data-tw="ai">${ic('refresh', 12)}Другой</button>`;
   }
-  async function draft(rewrite) {
+  async function draft(rewrite, what) {
     if (bar.classList.contains('ai-busy')) return;
+    const keep = field.value;
     bar.classList.add('ai-busy'); aiBar.hidden = true; mood('think');
-    const li = step('Пишу письмо под эту вакансию…', 'busy');
+    const li = step(what || 'Пишу письмо под эту вакансию…', 'busy');
     field.value = ''; field.placeholder = 'Агент пишет письмо…'; grow();
     try {
       const c = await recipient();
-      const d = await tgApi(path + '/draft', { contact: c.value, rewrite });
-      code = d.code; drafts.push(d.text);
-      finish(li, rewrite ? 'Написал другой вариант' : 'Написал письмо — проверьте и отправьте');
+      const d = await tgApi(path + '/draft', { contact: c.value, rewrite, resume: resume ? resume.name : '' });
+      const was = tpl; code = d.code; drafts.push(d.text); tpl = d.source === 'template';
+      if (tpl) { li.classList.add('warn'); finish(li, 'ИИ не ответил — подставил ваш шаблон из настроек. Можно попробовать ещё раз'); }
+      else finish(li, what ? `Переписал письмо под <b>${esc(resume ? resume.label || resume.name : 'резюме')}</b>` : was ? 'ИИ ответил — написал письмо по вакансии и вашему резюме' : rewrite ? 'Написал другой вариант' : 'Написал письмо по вакансии и вашему резюме — проверьте и отправьте');
       bar.classList.remove('ai-busy'); typeIn(d.text || '');
-    } catch (e) { li.remove(); bar.classList.remove('ai-busy'); mood('oops'); setTimeout(() => mood('idle'), 1600); toast(e.message); }
+    } catch (e) { li.remove(); field.value = keep; grow(); bar.classList.remove('ai-busy'); mood('oops'); setTimeout(() => mood('idle'), 1600); toast(e.message); }
     finally { field.placeholder = 'Письмо работодателю'; }
   }
 
@@ -513,7 +521,7 @@ function tgReply(p) {
     mood('think');
     const read = step('Читаю вакансию…', 'busy'); await wait(650);
     const pick = pickResume(p);
-    finish(read, pick && pick.hits.length ? `Прочитал. Совпадает с вашим резюме: <b>${pick.hits.map(esc).join(', ')}</b>` : 'Прочитал вакансию');
+    finish(read, pick && pick.hits.length ? `Прочитал. В вакансии есть то, что в названии вашего резюме: <b>${pick.hits.map(esc).join(', ')}</b>` : 'Прочитал вакансию');
     await wait(350);
     if (pick) { const s = step('Выбираю резюме…', 'busy'); await wait(550); finish(s, `Резюме: ${esc(pick.why)}`); attach(pick.r, 'выбрал агент'); }
     else step('Резюме для Telegram не загружены — письмо уйдёт без файла', 'done warn');
