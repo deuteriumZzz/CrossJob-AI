@@ -615,7 +615,32 @@
   }
   function paintTrees() {
     document.querySelectorAll('[data-ag-tree]').forEach(box => { box.innerHTML = treeHtml(box.dataset.agTree === 'big'); });
+    paintSide();
   }
+  /* Агенты в левом меню: та же ветка, только вертикальная. Огонёк горит, пока агент правда работает; Кейс сидит
+     у агента, где сейчас дело, и перепрыгивает к следующему. Клик по агенту — туда, где он работает; по шапке — журнал. */
+  const SIDE_HEAD = 34, SIDE_ROW = 44;
+  const sideY = () => { const i = AG.branches.findIndex(x => x.key === AG.seat); return i < 0 ? 0 : SIDE_HEAD + i * SIDE_ROW; };
+  function sideHtml() {
+    const on = AG.branches.filter(x => x.state === 'on').length;
+    const head = '<button type="button" class="sag-head" data-ah-journal title="Что делает агент — каждое решение и почему"><span class="cap">Агенты</span>' +
+      '<span class="sag-n' + (on ? ' is-on' : '') + '">' + (on ? 'работают · ' + on : 'на паузе') + '</span></button>';
+    const rows = AG.branches.map(x => '<button type="button" class="sag-row b-' + x.key + ' s-' + x.state + (x.key === AG.seat ? ' is-seat' : '') + '" data-sag="' + x.key +
+      '" title="' + esc(x.label + ' — ' + x.text) + '"><span class="sag-node"><i class="ag-light"></i>' + icon(BR_IC[x.key] || 'spark', 11) + '</span>' +
+      '<span class="sag-t"><b>' + esc(x.label) + '</b><small>' + esc(x.text) + '</small></span></button>').join('');
+    return head + '<div class="sag-list">' + rows + '</div><span class="sag-kase" style="transform:translateY(' + sideY() + 'px)">' + kase(seatMood(AG.seat)) + '</span>';
+  }
+  function paintSide() {
+    const box = document.getElementById('sideAgents');
+    if (!box || !AG.branches.length) return;
+    const was = box.querySelector('.sag-kase'), y0 = was ? +was.dataset.y : null, y = sideY();
+    box.innerHTML = sideHtml(); box.hidden = false;
+    const k = box.querySelector('.sag-kase'); k.dataset.y = y;
+    if (REDUCE || y0 == null || Math.abs(y0 - y) < 2) return;
+    k.animate([{ transform: 'translateY(' + y0 + 'px)' }, { transform: 'translate(-9px, ' + ((y0 + y) / 2 - 6) + 'px) rotate(' + (y > y0 ? 12 : -12) + 'deg)', offset: .45 },
+      { transform: 'translate(0, ' + (y + 2) + 'px) scale(1.08, .9)', offset: .85 }, { transform: 'translateY(' + y + 'px)' }], { duration: 640, easing: 'cubic-bezier(.3, .7, .4, 1)' });
+  }
+  const SIDE_GO = { bot: () => window.show('stats'), search: () => window.show('home'), form: () => ACT.forms(), mail: () => ACT.forms() };
   function nowHtml() {
     const last = AG.events[AG.events.length - 1];
     const fresh = last && Date.now() - new Date(last.at) < 15 * 60e3;
@@ -624,8 +649,7 @@
     const sub = AG.now ? AG.now.step || 'работает…' : fresh ? (last.why || chatTime(last.at)) : AG.events.length ? 'что делал и почему' : 'всё, что делает агент, видно здесь';
     const seat = AG.branches.find(x => x.key === AG.seat);
     const head = seat && seat.state === 'on' && !AG.now ? seat.text : t;
-    const tree = AG.branches.length ? '<span class="ah-now-tree" data-ag-tree="mini">' + treeHtml(false) + '</span>' : kase(mood);
-    return '<button type="button" class="ah-now' + (AG.now ? ' is-busy' : '') + '" data-ah-journal title="Что делает агент">' + tree + '<span><b>' + esc(head) + '</b><small>' + esc(sub) + '</small></span></button>';
+    return '<button type="button" class="ah-now' + (AG.now ? ' is-busy' : '') + '" data-ah-journal title="Что делает агент">' + kase(mood) + '<span><b>' + esc(head) + '</b><small>' + esc(sub) + '</small></span></button>';
   }
   async function loadAgent() {
     clearTimeout(AG.timer);
@@ -650,7 +674,8 @@
       if (had && from !== AG.seat) hop(old);
     }
     const busy = AG.now || AG.branches.some(x => x.state === 'on');
-    if (slot || document.querySelector('[data-ag-tree]')) AG.timer = setTimeout(loadAgent, document.hidden ? 20000 : busy ? 3000 : 8000);
+    clearTimeout(AG.timer); // два обновления разом не должны заводить два опроса
+    if (slot || document.querySelector('[data-ag-tree], #sideAgents')) AG.timer = setTimeout(loadAgent, document.hidden ? 20000 : busy ? 3000 : 8000);
   }
   function openJournal() {
     const ic = { form: 'paper', draft: 'chat', learn: 'edit', bot: 'reply' };
@@ -1233,6 +1258,7 @@
     })) return;
     if (pick('[data-ah-action="pane-close"]', closePane)) return;
     if (pick('[data-ah-journal]', () => openJournal())) return;
+    if (pick('[data-sag]', n => { const go = SIDE_GO[n.dataset.sag]; if (go && typeof ACT !== 'undefined') go(); })) return;
     if (pick('[data-ah-jopen]', n => { const e = AG.events.find(x => String(x.id) === n.dataset.ahJopen), c = e && journalChat(e); if (c) { if (typeof close === 'function') close(); openChat(c); } })) return;
     if (pick('[data-ah-fq]', editAnswer)) return;
     if (pick('[data-ah-fqa]', n => { n.closest('.ah-fq-ask').classList.add('busy'); saveAnswer(+n.dataset.ahFqa, n.dataset.v); })) return;
@@ -1296,6 +1322,7 @@
     document.addEventListener('focusin', anTip);
     bindActs();
     window.addEventListener('cj:live-ready', () => { bindActs(); loadData(false); loadChats(); });
+    if (document.getElementById('sideAgents')) loadAgent();
     setInterval(poll, POLL_MS);
     renderStats();
     window.CJAppsHub = { refresh: () => loadData(false), openArchive: openLayer, openAnalytics: openLayer, render: renderStats, openNeed: openNeed, kase: kase,

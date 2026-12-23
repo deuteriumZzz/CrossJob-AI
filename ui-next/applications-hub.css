@@ -960,3 +960,36 @@ div.ah-act-head { cursor: default; }
 @keyframes agGlow { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 60%, transparent); } 100% { box-shadow: 0 0 0 7px transparent; } }
 @container (max-width: 520px) { .ag-cap small { display: none; } }
 @media (prefers-reduced-motion: reduce) { .ag-tip.s-on .ag-light { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 45%, transparent); } }
+
+/* ── Агенты в левом меню: вертикальная ветка, Кейс прыгает к работающему агенту ── */
+#tabs .sag[hidden] { display: none; }
+.sag { --ks: 24px; position: relative; flex-direction: column; margin: 14px 0 0; padding: 4px 6px 6px; border-radius: 16px; border: 1px solid rgba(255, 255, 255, .07); background: rgba(255, 255, 255, .025); }
+/* ствол: от шапки вниз через все ветки */
+.sag::before { content: ''; position: absolute; left: 23px; top: 30px; bottom: 26px; width: 2px; border-radius: 2px; background: linear-gradient(#6B5747, #3A3F4B); opacity: .8; }
+.sag-head { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 6px 0 34px; border-radius: 10px; cursor: pointer; }
+.sag-head .cap { font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--t3); flex: 1; }
+.sag-n { font: 600 10.5px/1 Inter, system-ui, sans-serif; color: #6F7584; padding: 4px 7px; border-radius: 999px; background: rgba(255, 255, 255, .04); white-space: nowrap; }
+.sag-n.is-on { color: #7FE3C8; background: rgba(0, 168, 136, .14); }
+.sag-head:hover .cap { color: var(--t1); }
+.sag-list { display: flex; flex-direction: column; }
+.sag-row { all: unset; box-sizing: border-box; position: relative; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 6px 0 9px; border-radius: 10px; cursor: pointer; transition: background .2s; }
+.sag-row:hover { background: rgba(255, 255, 255, .05); }
+.sag-head:focus-visible, .sag-row:focus-visible { outline: 2px solid #FF7A6E; outline-offset: -2px; }
+.sag-row.b-bot { --c: #338ced; } .sag-row.b-search { --c: #00a888; } .sag-row.b-form { --c: #9887ef; } .sag-row.b-mail { --c: #e76624; }
+.sag-node { position: relative; z-index: 1; flex: none; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: #171A21; border: 1.5px solid #2E333D; color: #5E6473; transition: color .3s, border-color .3s, background .3s, opacity .2s, transform .2s; }
+.sag-node svg { width: 11px; height: 11px; }
+.sag-row.s-armed .sag-node { color: #9BA1AF; border-color: color-mix(in srgb, var(--c) 45%, #2E333D); }
+.sag-row.s-on .sag-node { color: #fff; border-color: var(--c); background: color-mix(in srgb, var(--c) 28%, #171A21); }
+.sag-row.s-on .ag-light { box-shadow: 0 0 0 0 var(--c); animation: agGlow 1.6s ease-out infinite; }
+.sag-row.s-armed .ag-light::after { content: ''; position: absolute; right: 1px; top: 1px; width: 5px; height: 5px; border-radius: 50%; background: var(--c); opacity: .55; }
+.sag-row.is-seat .sag-node { opacity: 0; transform: scale(.6); }
+.sag-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sag-t b { font: 600 12px/1.2 Inter, system-ui, sans-serif; color: #9BA1AF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sag-t small { font-size: 10.5px; line-height: 1.25; color: #5E6473; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sag-row.s-on .sag-t b { color: #F4F5F7; } .sag-row.s-on .sag-t small { color: color-mix(in srgb, var(--c) 55%, #C9CDD6); }
+.sag-row.s-armed .sag-t b { color: #C9CDD6; }
+/* Кейс: сидит на ветке работающего агента, в тишине — у шапки */
+.sag-kase { position: absolute; left: 12px; top: 9px; width: var(--ks); height: var(--ks); pointer-events: none; z-index: 2; transition: transform .01s; }
+@media (prefers-reduced-motion: reduce) { .sag-row.s-on .ag-light { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 35%, transparent); } }
+/* шапка «Общения» на компьютере больше не показывает агента — он в меню */
+@media (min-width: 1024px) { .ah-now-slot:has(.ah-now) { display: none; } }
