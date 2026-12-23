@@ -751,3 +751,4 @@ div.ah-act-head { cursor: default; }
 .ah-fq-learn { display: flex; align-items: center; gap: 6px; margin: 4px 2px 0; color: #8A90A0; font-size: 11.5px; }
 .ah-fq-learn svg { color: #FBBF24; flex: none; }
 .ah-fq-src.learned { color: #A5B4FC; background: rgba(129, 140, 248, .12); }
+

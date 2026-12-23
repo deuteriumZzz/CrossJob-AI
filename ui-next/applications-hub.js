@@ -382,7 +382,10 @@
     if (c.state === 'hired') return { cls: 'offer', label: 'Приняли', note: 'Работодатель отметил, что вас приняли' };
     if (c.state === 'invited') return { cls: 'invitation', label: c.state_label === 'собеседование' ? 'Собеседование' : 'Приглашение', note: 'Работодатель пригласил — договоритесь о времени собеседования' };
     if (c.state === 'rejected') return { cls: 'rejected', label: 'Отказ', note: 'Работодатель отказал — писать сюда больше не нужно' };
-    const task = chatTaskOf(c);
+    const task = chatTaskOf(c), fs = task ? formStateOf(task) : '';
+    if (fs === 'gone') return { cls: 'replied', label: 'Анкета отправлена', note: 'Анкета ушла — ждём ответа работодателя', url: task.url };
+    if (fs === 'check') return { cls: 'test', label: 'Анкета заполнена', note: 'проверьте и отправьте', url: task.url };
+    if (fs === 'fill' || fs === 'queued') return { cls: 'test', label: 'Агент заполняет', note: 'анкета на ' + new URL(task.url).host, url: task.url };
     if (task) return { cls: 'test', label: task.label, note: task.note, url: task.url };
     if (c.unread) return { cls: 'sent', label: 'Новое', note: '' };
     if (chatKind(c) === 'wrote') return { cls: 'replied', label: 'Ответили', note: '' };
@@ -397,9 +400,13 @@
     if (nick && c.platform !== 'telegram') return { label: 'Написать', note: 'написать в Telegram @' + nick, url: 'https://t.me/' + nick };
     return null;
   }
+  // состояние анкеты из письма: отправленная (вами или агентом) дел больше не требует
+  function formStateOf(task) { const f = task && CH.forms && CH.forms[task.url]; return CH.formRun === (task && task.url) ? 'fill' : f ? f.state || '' : ''; }
   function chatKind(c) {
     if (c.state === 'rejected') return 'discard';
-    if (chatTaskOf(c) || c.unread || c.state === 'invited') return 'need';
+    const task = chatTaskOf(c), sent = task && formStateOf(task) === 'gone';
+    if ((task && !sent) || c.unread || c.state === 'invited') return 'need';
+    if (sent) return 'silent'; // своё сделали — ждём работодателя
     if (c.mine || !c.last) return 'silent';
     return 'wrote';
   }
@@ -427,6 +434,7 @@
       (d.items || []).forEach(f => { CH.forms[f.link] = f; });
       CH.formsRunning = !!d.running;
     } catch (e) { /* без доски анкет карточка просто ведёт по ссылке */ }
+    syncLive(); // отправленная анкета уходит из «Нужно действие» — и счётчики вместе с ней
     renderChats();
     clearTimeout(CH.formsTimer);
     if (CH.formsRunning) CH.formsTimer = setTimeout(loadForms, 2000); // пока агент работает — следим за ходом
@@ -531,6 +539,8 @@
     if (was && was !== st && st !== 'new') a.open = st !== 'gone'; // начал работу или закончил — раскрываем ход
     box.className = 'ah-act s-' + st + (a.open && was ? ' open' : '');
     box.innerHTML = actHtml(CH.cur.c, CH.cur.task);
+    const pill = document.getElementById('ahChatSt'), cs = chatStatus(CH.cur.c);
+    if (pill && pill.textContent !== cs.label) { pill.className = 'ah-st ah-st-' + cs.cls; pill.textContent = cs.label; }
     if (a.open && !box.classList.contains('open')) requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('open')));
   }
   setInterval(() => document.querySelectorAll('[data-ah-t0]').forEach(n => { n.textContent = clock(Date.now() - +n.dataset.ahT0); }), 1000);
@@ -690,7 +700,7 @@
     return CH.items.filter(c => chatKind(c) === 'need').map(c => {
       const task = chatTaskOf(c);
       const type = task ? task.label : c.state === 'invited' ? 'Собеседование' : 'Ответить';
-      const text = task ? task.note : c.state === 'invited' ? 'договориться о собеседовании' : 'ответить работодателю';
+      const text = task ? chatStatus(c).note : c.state === 'invited' ? 'договориться о собеседовании' : 'ответить работодателю';
       return { c: c, task: task, type: type, text: text, fresh: !!c.unread };
     }).sort((a, b) => String(b.c.time).localeCompare(String(a.c.time)));
   }
@@ -788,7 +798,7 @@
     const api = '/api/chats/' + encodeURIComponent(c.platform) + '/' + encodeURIComponent(c.id);
     const entry0 = c.external_id ? findEntry(c.platform, c.external_id) : null;
     const st = chatStatus(c);
-    const stamp = '<span class="ah-st ah-st-' + st.cls + '">' + esc(st.label) + '</span>';
+    const stamp = '<span class="ah-st ah-st-' + st.cls + '" id="ahChatSt">' + esc(st.label) + '</span>';
     const task = st.url && isAgentForm(st.url) ? chatTaskOf(c) : null;
     CH.cur = task ? { c: c, task: task } : null;
     const banner = task ? '' : st.note ? '<div class="ah-chat-banner ah-st-' + st.cls + '">' + icon(st.cls === 'invitation' || st.cls === 'offer' ? 'inv' : st.cls === 'rejected' ? 'reject' : 'spark', 16) + '<span>' + esc(st.note) + '</span>' +
@@ -933,7 +943,7 @@
       bws.forEach((n, i) => n.style.setProperty('--d', Math.max(0, i - bws.length + 8) * 45 + 'ms')); // каскадом — только последние
       scroll();
       const last = msgs[msgs.length - 1];
-      if (d.writable && last && !last.mine && c.state !== 'rejected' && !field.value) draft(); // работодатель написал последним — агент сразу готовит ответ
+      if (d.writable && last && !last.mine && c.state !== 'rejected' && !field.value && !(task && formStateOf(task) === 'gone')) draft(); // работодатель написал последним — агент сразу готовит ответ
     } catch (e) {
       box.innerHTML = '<div class="ah-empty"><b>Не открылось</b><p>' + esc(e.message) + '</p></div>';
     }
