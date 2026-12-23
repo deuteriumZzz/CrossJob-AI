@@ -111,6 +111,40 @@ def _no_reminders() -> None:
     reply_chats.Operation.is_processable = is_processable
 
 
+def _report_replies(emit: Callable[..., None]) -> None:
+    """Каждый автоответ и выход из чата — событием: сервер пишет их в журнал агента."""
+    from hh_applicant_tool.operations import reply_chats
+
+    op = reply_chats.Operation
+    process, send, leave = op.process_chat, op.send_chat_message, op.leave_chat
+
+    def process_chat(self: Any, chat: Any) -> None:
+        self._cj_chat = chat  # о каком чате и вопросе речь — для журнала
+        try:
+            process(self, chat)
+        finally:
+            self._cj_chat = None
+
+    def about(self: Any, chat_id: int) -> dict[str, str]:
+        chat = getattr(self, "_cj_chat", None)
+        vacancy = getattr(chat, "vacancy", None) or {}
+        company = (vacancy.get("employer") or vacancy.get("company") or {}).get("name") or ""
+        asked = getattr(chat, "last_message_text", "") or ""
+        return {"chat": str(chat_id), "company": company, "vacancy": vacancy.get("name") or "", "asked": asked[:300]}
+
+    def send_chat_message(self: Any, chat_id: int, text: str, refer_url: Any = None) -> dict:
+        result = send(self, chat_id, text, refer_url)
+        emit(event={"agent": "reply", "text": text[:500], **about(self, chat_id)})
+        return result
+
+    def leave_chat(self: Any, chat_id: int, refer_url: Any = None) -> dict:
+        result = leave(self, chat_id, refer_url)
+        emit(event={"agent": "leave", **about(self, chat_id)})
+        return result
+
+    op.process_chat, op.send_chat_message, op.leave_chat = process_chat, send_chat_message, leave_chat
+
+
 def run(
     config_dir: str,
     request: dict[str, Any],
@@ -145,6 +179,7 @@ def run(
         ai_config.save_profile(Path(config_dir), ai_config.load_profile(Path(config_dir)))
         if not request.get("remind"):
             _no_reminders()
+        _report_replies(emit)
     console_input = builtins.input
     builtins.input = lambda prompt="": ask("input", prompt=str(prompt))
     out = _Lines(emit)

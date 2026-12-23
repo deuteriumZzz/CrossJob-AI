@@ -143,3 +143,41 @@ def test_learn_keeps_latest_and_forgets_empty(tmp_path):
     assert list(ai_config.load_learned(tmp_path).items()) == [("Зарплата", "200000"), ("Город", "Казань")]
     ai_config.learn(tmp_path, "Город", "")
     assert ai_config.load_learned(tmp_path) == {"Зарплата": "200000"}
+
+
+def test_network_errors_read_like_people_talk():
+    from src.webui import api
+
+    raw = "('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))"
+    assert api._human_error("hh", raw) == "Связь с hh оборвалась — обычно это ненадолго, нажмите «Повторить» через минуту"
+    assert "капчу" in api._human_error("hh", "Captcha required")
+    assert api._human_error("hh", "Вакансия в архиве") == "Вакансия в архиве"  # своё понятное — без изменений
+
+
+def test_auto_reply_is_reported_and_lands_in_agent_journal(client, monkeypatch):
+    from hh_applicant_tool.operations import reply_chats
+    from src.hh_engine import commands
+    from src.webui import api
+
+    op = reply_chats.Operation
+    sent = []
+    monkeypatch.setattr(op, "process_chat", lambda self, chat: self.send_chat_message(chat.chat_id, "200 000 ₽"))
+    monkeypatch.setattr(op, "send_chat_message", lambda self, chat_id, text, refer_url=None: sent.append(text) or {})
+    monkeypatch.setattr(op, "leave_chat", lambda self, chat_id, refer_url=None: {})
+    events = []
+    commands._report_replies(lambda **m: events.append(m["event"]))
+
+    class Chat:
+        chat_id = 7
+        vacancy = {"name": "Python", "company": {"name": "Ромашка"}}
+        last_message_text = "Какая зарплата?"
+
+    me = object.__new__(op)
+    op.process_chat(me, Chat())
+    assert sent == ["200 000 ₽"]
+    assert events == [{"agent": "reply", "text": "200 000 ₽", "chat": "7", "company": "Ромашка", "vacancy": "Python", "asked": "Какая зарплата?"}]
+
+    api._reply_journal(events[0])
+    ev = client.get("/api/agent/journal").json()["events"][-1]
+    assert ev["kind"] == "bot" and ev["text"] == "Ответил чат-боту · Ромашка"
+    assert "Какая зарплата?" in ev["why"] and ev["chat"] == "headhunter:7"

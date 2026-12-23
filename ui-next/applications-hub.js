@@ -604,11 +604,11 @@
     } catch (e) { /* без журнала Кейс просто «на месте» */ }
     const slot = document.getElementById('ahNow');
     const key = JSON.stringify([AG.now, AG.since]);
-    if (slot && key !== AG.key) { AG.key = key; slot.innerHTML = nowHtml(); }
+    if (slot && key !== AG.key) { const had = !!AG.key; AG.key = key; slot.innerHTML = nowHtml(); if (had || AG.events.some(e => e.kind === 'bot')) renderChats(); }
     if (slot) AG.timer = setTimeout(loadAgent, document.hidden ? 20000 : AG.now ? 3000 : 8000);
   }
   function openJournal() {
-    const ic = { form: 'paper', draft: 'chat', learn: 'edit' };
+    const ic = { form: 'paper', draft: 'chat', learn: 'edit', bot: 'reply' };
     const rows = AG.events.slice().reverse().map(e => '<li class="ah-j-row"><span class="ah-j-ic">' + icon(ic[e.kind] || 'spark', 15) + '</span><span class="ah-j-t"><b>' + esc(e.text) + '</b>' +
       (e.why ? '<span class="ah-j-why">' + icon('spark', 11) + esc(e.why) + '</span>' : '') + '<small>' + esc(chatTime(e.at)) + (e.conf != null ? ' · уверенность ' + e.conf + '%' : '') + '</small></span>' +
       (journalChat(e) ? '<button type="button" class="ah-btn ghost sq" data-ah-jopen="' + esc(String(e.id)) + '" aria-label="Открыть чат">' + icon('up', 13) + '</button>' : '') + '</li>').join('');
@@ -642,6 +642,11 @@
     if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
     return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace('.', '');
   }
+  // последнее «наше» сообщение отправил автоответчик — по журналу агента (± 3 минуты)
+  function byAgent(c) {
+    const key = c.platform + ':' + c.id, t = new Date(c.time).getTime();
+    return !isNaN(t) && AG.events.some(e => e.kind === 'bot' && e.chat === key && Math.abs(new Date(e.at) - t) < 180e3);
+  }
   function chatRowHtml(c, i) {
     const mark = brand(c.platform, 96);
     const logo = avatar(c, 42, !!mark);
@@ -653,7 +658,7 @@
       (mark ? '<span class="ah-wm-clip" aria-hidden="true"><span class="ah-wm">' + mark + '</span></span>' : '') + unread + logo +
       '<span class="ah-chat-t"><b>' + esc(c.title) + '</b><small>' + esc(sub) + '</small>' +
       '<span class="ah-st ah-st-' + st.cls + '">' + esc(st.label) + '</span>' +
-      (c.last ? '<small class="ah-chat-last">' + (c.mine ? 'Вы: ' : '') + esc(c.last.slice(0, 110)) + '</small>' : '') + '</span>' +
+      (c.last ? '<small class="ah-chat-last">' + (c.mine ? (byAgent(c) ? '<span class="ah-by-agent">' + kase('done') + 'Кейс:</span> ' : 'Вы: ') : '') + esc(c.last.slice(0, 110)) + '</small>' : '') + '</span>' +
       '<span class="ah-chat-side"><time class="mono">' + esc(shortTime(c.time)) + '</time></span></button>' +
       '</div>';
   }
@@ -687,7 +692,7 @@
     }
     const kchips = '<div class="ah-status-chips" role="group" aria-label="Что с диалогом">' + CHAT_KINDS.map(k =>
       '<button type="button" class="ah-chip k-' + k[0] + (CH.kind === k[0] ? ' on' : '') + '" data-ah-chat-kind="' + k[0] + '" aria-pressed="' + (CH.kind === k[0]) + '">' + k[1] + ' <span class="mono">' + scoped.filter(k[2]).length + '</span></button>').join('') + '</div>';
-    const errs = Object.keys(CH.errors).filter(k => k !== 'all').map(k => '<div class="ah-d-note"><span>' + esc(sourceLabel(k)) + '</span><b>' + esc(CH.errors[k]) + '</b></div>').join('');
+    const errs = Object.keys(CH.errors).filter(k => k !== 'all').map(k => '<div class="ah-d-note ah-err-note"><span>' + esc(sourceLabel(k)) + '</span><b>' + esc(CH.errors[k]) + '</b><button type="button" class="ah-btn outline" data-ah-action="chats-retry">' + icon('refresh', 13) + ' Повторить</button></div>').join('');
     const remind = CH.kind === 'silent' && typeof dueChats === 'function' && dueChats().length ? '<button type="button" class="ah-btn outline" data-ah-action="remind">' + icon('clock', 14) + '<span>Напомнить молчащим на hh · ' + dueChats().length + '</span></button>' : '';
     const rows = list.length ? list.map(chatRowHtml).join('') : '<div class="ah-empty"><span class="ah-empty-art">' + icon('chat', 30) + '</span><b>' + (CH.items.length ? 'Здесь пусто' : 'Переписок пока нет') + '</b><p>' + (CH.items.length ? 'Смените фильтр.' : 'Когда работодатель напишет на hh или в Telegram, диалог появится здесь.') + '</p></div>';
     return '<div class="ah-feed-tools">' + pchips + kchips +

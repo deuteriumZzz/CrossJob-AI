@@ -106,3 +106,12 @@ def test_bot_replies_run_in_own_process_and_restart_rarely(tmp_path):
     replier.stage = "wait"
     schedule.replies(tmp_path, replier, at(11))
     assert replier.calls[-1] == ("cancel",)
+
+
+def test_bot_replies_start_at_once_after_app_restart(tmp_path):
+    (tmp_path / "resumes.json").write_text("[]")
+    # прошлый запуск приложения стартовал автоответчик 5 минут назад
+    schedule.save(tmp_path, {"reply": True, "reply_started": datetime(2026, 1, 5, 8, 55).isoformat()})
+    fresh = Replier()  # новый процесс сервера — ещё ничего не запускал
+    schedule.replies(tmp_path, fresh, at(9))
+    assert fresh.calls == [("run", "reply-chats")]

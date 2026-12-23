@@ -752,3 +752,10 @@ div.ah-act-head { cursor: default; }
 .ah-fq-learn svg { color: #FBBF24; flex: none; }
 .ah-fq-src.learned { color: #A5B4FC; background: rgba(129, 140, 248, .12); }
 
+.ah-err-note { align-items: center; }
+.ah-err-note b { flex: 1; font-weight: 500; }
+.ah-err-note .ah-btn { flex: none; }
+/* последний ответ в чате отправил автоответчик */
+.ah-by-agent { display: inline-flex; align-items: center; gap: 4px; color: #FBBF24; font-weight: 600; vertical-align: -3px; }
+.ah-by-agent .kase { --ks: 16px; }
+.ah-by-agent .kase svg { filter: none; }

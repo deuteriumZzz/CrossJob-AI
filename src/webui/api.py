@@ -424,7 +424,27 @@ def _hh_continuous() -> tuple[bool, int]:
     )
 
 
-_hh_reply = HHSession(log="reply.log")  # автоответчик чатов hh
+def _reply_journal(event: dict) -> None:
+    """Автоответчик hh отправил что-то сам — в журнал агента, с вопросом бота и чатом."""
+    kind = event.get("agent")
+    if kind not in ("reply", "leave"):
+        return
+    who = event.get("company") or event.get("vacancy") or "hh"
+    asked = " ".join(str(event.get("asked") or "").split())
+    if kind == "reply":
+        text = f"Ответил чат-боту · {who}"
+        why = (f"бот спросил «{asked[:140]}» → «{str(event.get('text') or '')[:140]}»" if asked
+               else f"ответ: «{str(event.get('text') or '')[:200]}»")
+    else:
+        text, why = f"Вышел из чата · {who}", "работодатель отказал — попрощался и вышел"
+    try:
+        agent_journal.note(get_ctx().config["outputFileDirectory"], "bot", text, why=why,
+                           chat=f"headhunter:{event.get('chat')}")
+    except Exception as e:  # noqa: BLE001 — журнал не должен ронять автоответчик
+        logger.warning(f"Журнал агента: {e}")
+
+
+_hh_reply = HHSession(log="reply.log", on_event=_reply_journal)  # автоответчик чатов hh
 
 
 @asynccontextmanager
@@ -6954,7 +6974,7 @@ def get_chats(cursor: str = "", ctx: AppContext = Depends(get_ctx)) -> dict:
         try:
             items += [_tg_dialog(r) for r in get_telegram_conversations(ctx)]
         except Exception as e:  # noqa: BLE001 — Telegram не подключён или не отвечает
-            errors["telegram"] = str(getattr(e, "detail", e))
+            errors["telegram"] = _human_error("Telegram", getattr(e, "detail", e))
         return {"items": items, "next": nxt, "errors": errors, "platforms": _chat_platforms(ctx)}
     return {"items": items, "next": nxt, "errors": errors}
 
@@ -7129,13 +7149,36 @@ def post_hh_search(body: HHSearchRequest) -> dict:
     return get_hh_status(0)
 
 
+_NET_ERRORS = (
+    # (признак в тексте ошибки, что сказать человеку)
+    (("captcha", "капч"), "{w} просит пройти капчу — откройте окно площадки, решите её и нажмите «Повторить»"),
+    (("401", "403", "unauthorized", "forbidden", "token", "войдите"), "Вход в {w} истёк — войдите заново в Настройках"),
+    (("timed out", "timeout", "timeoutexpired"), "{w} отвечает слишком долго — попробуйте через минуту"),
+    (("connection aborted", "remotedisconnected", "connection reset", "connectionerror", "max retries",
+      "name or service not known", "nodename nor servname", "network is unreachable", "server closed the connection"),
+     "Связь с {w} оборвалась — обычно это ненадолго, нажмите «Повторить» через минуту"),
+)
+
+
+def _human_error(where: str, error: Any) -> str:
+    """Техническая ошибка сети → одна понятная фраза; незнакомую оставляем как есть."""
+    text = str(error)
+    low = text.lower()
+    for marks, say in _NET_ERRORS:
+        if any(m in low for m in marks):
+            return say.format(w=where)
+    return text
+
+
 def _query_hh(command: str, value: str = "") -> Any:
     if not (_data_folder / "hh" / "resumes.json").exists():
         raise HTTPException(400, "Сначала подключите hh")
     try:
         return query_worker(_data_folder / "hh", command, value)
-    except (ValueError, subprocess.TimeoutExpired) as e:
-        raise HTTPException(502, str(e)) from e
+    except subprocess.TimeoutExpired as e:
+        raise HTTPException(502, _human_error("hh", "timeout")) from e
+    except ValueError as e:
+        raise HTTPException(502, _human_error("hh", e)) from e
 
 
 @app.get("/api/hh/areas")

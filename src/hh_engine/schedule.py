@@ -176,12 +176,14 @@ def replies(config_dir: Path, replier: Any, now: datetime) -> None:
     if stage == "wait":  # цикл модуля работает
         return
     last = data.get("reply_started")
-    if last and now - datetime.fromisoformat(last) < _REPLY_RETRY:
+    # пауза — только после сбоя в этом запуске приложения; после перезапуска стартуем сразу
+    if getattr(replier, "_cj_started", False) and last and now - datetime.fromisoformat(last) < _REPLY_RETRY:
         if stage != "idle":
             replier.cancel()  # капча или сбой: ждать ответа некому
         return
     data["reply_started"] = now.isoformat()
     save(config_dir, data)
+    replier._cj_started = True
     replier.run(config_dir, {**_REPLY, "remind": bool(data.get("remind"))})
 
 

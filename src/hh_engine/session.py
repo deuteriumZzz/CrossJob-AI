@@ -8,7 +8,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 _ROOT = Path(__file__).resolve().parents[2]
 _USERNAME_RE = re.compile(r"\+?\d{10,15}|[^@\s-][^@\s]*@[^@\s]+\.[^@\s]+")
@@ -43,10 +43,14 @@ class HHSession:
     """stage: idle → wait ⇄ code/captcha → done | error."""
 
     def __init__(
-        self, command: Optional[list[str]] = None, log: str = "worker.log"
+        self,
+        command: Optional[list[str]] = None,
+        log: str = "worker.log",
+        on_event: Optional[Callable[[dict], None]] = None,
     ) -> None:
         self._command = command or _worker_command()
         self._log = log
+        self._on_event = on_event  # каждое событие модуля — ещё и сюда (журнал агента)
         self._lock = threading.Lock()
         self._process: Optional[subprocess.Popen] = None
         self._state: dict[str, Any] = {"stage": "idle"}
@@ -126,6 +130,8 @@ class HHSession:
                     return
                 if "event" in message:
                     self._events.append(message["event"])
+                    if self._on_event:
+                        threading.Thread(target=self._on_event, args=(message["event"],), daemon=True).start()
                     self._state = {"stage": "wait"}
                 elif "ask" in message:
                     self._state = {"stage": message.pop("ask"), **message}
