@@ -272,7 +272,7 @@ function renderHome() {
         <div class="pane" data-pane-src="avito" hidden>${avitoCard()}</div>
         <div class="pane" data-pane-src="geekjob" hidden>${geekjobCard()}</div>
         <div class="pane" data-pane-src="getmatch" hidden>${getmatchCard()}</div>
-        <div class="pane" data-pane-src="tg" hidden><div class="tterm"><div class="tterm-scr"><pre class="tterm-out">&gt; приёмник выключен</pre></div></div></div>
+        <div class="pane" data-pane-src="tg" hidden><div class="npc is-wait"><div class="npc-sheet"><div class="npc-mast"><b>Вестник Telegram</b></div><h3 class="npc-head">Печатаем выпуск…</h3></div></div></div>
       </div>
       <div class="sw" role="tablist" aria-label="Площадки">${SRC.map(swb).join('')}</div>
     </div>
