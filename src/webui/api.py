@@ -351,7 +351,6 @@ def _start_mail_ticker() -> None:
                 _flush_telegram_scheduled(ctx.config)
                 if _reply_check_due(ctx):
                     _start_reply_check(ctx)
-                _auto_forms(ctx)
             except Exception as e:  # noqa: BLE001 — тикер не должен падать
                 logger.warning(f"Рассылка: проверка продолжения не удалась: {e}")
             time.sleep(300)
@@ -3167,6 +3166,7 @@ class FormRun(BaseModel):
 def post_forms_run(body: Optional[FormRun] = None, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Запускает агента анкет в фоне; второй запуск, пока идёт первый, — нет.
     С link — только эта анкета (форма из чата встаёт в очередь, если её там нет)."""
+    from main import run_direct_forms
     from src.direct import forms_agent
 
     thread = _FORMS_RUN["thread"]
@@ -3182,43 +3182,15 @@ def post_forms_run(body: Optional[FormRun] = None, ctx: AppContext = Depends(get
         if (store.all().get(only) or {}).get("state") not in ("queued", "fill"):
             store.set(only, state="queued", note="Заполнить ещё раз")
 
-    _start_forms(ctx, only=only)
-    return get_forms(ctx)
-
-
-def _start_forms(ctx: AppContext, only: str = "", new_only: bool = False) -> None:
-    from main import run_direct_forms
-
     def work() -> None:
         try:
-            _FORMS_RUN["last"] = run_direct_forms(ctx.config, only=only, new_only=new_only)
+            _FORMS_RUN["last"] = run_direct_forms(ctx.config, only=only)
         except Exception as e:  # noqa: BLE001 — показываем на доске
             _FORMS_RUN["last"] = {"error": str(e)[:200]}
 
     _FORMS_RUN["thread"] = threading.Thread(target=work, daemon=True)
     _FORMS_RUN["thread"].start()
-
-
-_FORMS_AUTO_EVERY = 3600  # ponytail: раз в час, чтобы упавший Chrome не открывался каждые 5 минут
-
-
-def _auto_forms(ctx: AppContext, now: Optional[float] = None) -> bool:
-    """Поиск по сайтам нашёл вакансии с анкетой — агент садится за них сам,
-    без кнопки. Только новые анкеты с сайтов; отправлять ли — решает режим
-    direct.form_mode («только после меня» — заполнит и оставит вам)."""
-    from src.direct import forms_agent
-
-    now = time.time() if now is None else now
-    thread = _FORMS_RUN["thread"]
-    if (thread and thread.is_alive()) or now - _FORMS_RUN.get("auto_at", 0) < _FORMS_AUTO_EVERY:
-        return False
-    output = ctx.config["outputFileDirectory"]
-    store = forms_agent.FormStore(output)
-    if not forms_agent.new_site_forms(forms_agent.queue(ContactBook(output).all(), store), store):
-        return False
-    _FORMS_RUN["auto_at"] = now
-    _start_forms(ctx, new_only=True)
-    return True
+    return get_forms(ctx)
 
 
 @app.post("/api/forms/open")

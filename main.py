@@ -2954,19 +2954,18 @@ def open_direct_form(parameters: dict, link: str, cover_letter: str = "") -> lis
     return prefill_application(driver, link, person, resume_pdf, cover_letter)
 
 
-def run_direct_forms(parameters: dict, stop_event=None, only: str = "", new_only: bool = False) -> dict[str, int]:
+def run_direct_forms(parameters: dict, stop_event=None, only: str = "") -> dict[str, int]:
     """Агент анкет: проходит вакансии «Сайтов компаний» из Базы с формой
     на Greenhouse/Lever и по режиму direct.form_mode отправляет сам или
     оставляет человеку (src/direct/forms_agent.py). only — одна анкета
-    (кнопка «Заполнить с агентом» на карточке Переписки). new_only — сам, без
-    кнопки: только анкеты с сайтов, которых агент ещё не касался (чаты hh не трогает)."""
+    (кнопка «Заполнить с агентом» на карточке Переписки)."""
     from src.direct import forms_agent
     from src.hh_engine import ai_config
 
     output_folder: Path = parameters["outputFileDirectory"]
     store = forms_agent.FormStore(output_folder)
     hh_dir = parameters["dataFolder"] / "hh"
-    if (hh_dir / "resumes.json").exists() and not new_only:
+    if (hh_dir / "resumes.json").exists():
         from src.hh_engine.session import query_worker
 
         try:  # формы, которые работодатели прислали в чаты hh
@@ -2975,8 +2974,6 @@ def run_direct_forms(parameters: dict, stop_event=None, only: str = "", new_only
         except Exception as e:  # noqa: BLE001 — без hh остаются анкеты с сайтов
             logger.warning(f"Чаты hh для анкет: {e}")
     items = forms_agent.queue(ContactBook(output_folder).all(), store)
-    if new_only:
-        items = forms_agent.new_site_forms(items, store)
     if only:
         items = [i for i in items if i["link"] == only]
     if not items:
