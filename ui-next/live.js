@@ -224,19 +224,20 @@ function tgIssue(s) {
   const head = s.loading ? 'Печатаем выпуск…' : s.error ? 'Выпуск не напечатан' : off ? 'Выпуск не вышел' : plural(s.wait, 'вакансия ждёт', 'вакансии ждут', 'вакансий ждут') + ' решения';
   const lead = s.loading ? '' : s.error ? esc(s.error) : off ? 'Telegram не подключён — подключите аккаунт, и агент начнёт собирать вакансии из каналов.'
     : `<span><b>${s.day}</b> новых за сутки</span><span><b>${s.contact}</b> с контактом</span><span><b>${s.sent}</b> из ${s.limit} писем сегодня</span>`;
-  return `<div class="npc${off ? ' is-off' : ''}${s.loading ? ' is-wait' : ''}"><div class="npc-sheet">
+  const act = s.loading || s.error ? '' : off ? 'tg-connect' : 'tg-posts';
+  return `<div class="npc${off ? ' is-off' : ''}${s.loading ? ' is-wait' : ''}"${act ? ` role="button" tabindex="0" data-act="${act}" aria-label="${off ? 'Подключить Telegram' : 'Открыть Вестник Telegram'}"` : ''}><div class="npc-sheet">
       <div class="npc-mast"><span>${esc(date)}</span><b>Вестник Telegram</b><span>${plural(s.channels || TG.channels.length, 'канал', 'канала', 'каналов')}</span></div>
       <div class="npc-rule">выпуск CrossJob · вакансии из ваших каналов</div>
       <h3 class="npc-head">${head}</h3>
       <div class="npc-lead">${lead}</div>
-      <nav class="npc-menu" aria-label="Вестник Telegram">${off ? '<button type="button" class="npc-go" data-act="tg-connect">Подключить Telegram →</button>'
-        : `<button type="button" class="npc-go" data-act="tg-posts" ${s.loading || s.error ? 'disabled' : ''}>Открыть выпуск →</button>`}
-        <button type="button" data-act="tg-channels">Каналы · ${TG.channels.length}</button><button type="button" data-act="tg-settings">Отсев и парсер</button></nav>
+      <nav class="npc-menu" aria-label="Вестник Telegram"><button type="button" data-act="tg-channels">Каналы · ${TG.channels.length}</button><button type="button" data-act="tg-settings">Отсев и парсер</button>
+        ${act ? `<span class="npc-hint" aria-hidden="true">${off ? 'нажмите, чтобы подключить' : 'нажмите, чтобы открыть'} →</span>` : ''}</nav>
     </div></div>`;
 }
 async function tgPane() {
   const box = $('[data-pane-src="tg"]'); if (!box) return;
   box.innerHTML = tgIssue({ loading: true });
+  box.onkeydown = e => { const c = e.target.closest('.npc[role="button"]'); if (c && e.target === c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); c.click(); } };
   try {
     const [settings, page, status] = await Promise.all([tgApi('settings/telegram'), tgApi('telegram/posts?scope=all&limit=200'), tgApi('telegram/status')]);
     Object.assign(TG, { channels: settings.channels, posts: page.posts, resumes: page.resume_options || [], files: page.resumes || [] });
@@ -262,13 +263,11 @@ function deckList() {
   TG.at = 0; TG.undo = [];
   renderDeck();
 }
-// вход: газета разворачивается из карточки во весь экран, сверху — шапка, как у канала
-function tgEnter(from) {
-  if (REDUCE || !from) return tgDeck();
-  const r = from.getBoundingClientRect();
-  const o = el(`<div class="nunf" style="--x:${r.left}px;--y:${r.top}px;--w:${r.width}px;--h:${r.height}px" aria-hidden="true"><i></i></div>`);
-  document.body.append(o);
-  setTimeout(() => { tgDeck(); o.classList.add('out'); setTimeout(() => o.remove(), 420); }, 560);
+// вход: первая полоса перелистывается, как обложка газеты, — прямо в карточке, — и открывается выпуск
+function tgEnter(card) {
+  if (REDUCE || !card || card.classList.contains('is-open')) return tgDeck();
+  card.classList.add('is-open');
+  setTimeout(() => { tgDeck(); setTimeout(() => card.classList.remove('is-open'), 400); }, 480);
 }
 function tgDeck() {
   Object.assign(TG, { q: '', onlySaved: false }); Object.assign(TGS, { seen: 0, wrote: 0, skipped: 0 });

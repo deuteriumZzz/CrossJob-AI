@@ -1148,7 +1148,16 @@ div.ah-act-head { cursor: default; }
 .npc { box-sizing: border-box; height: 338px; border-radius: 26px; overflow: hidden; background: var(--np) radial-gradient(rgba(60, 45, 20, .07) 1px, transparent 1px) 0 0 / 4px 4px; color: var(--ink);
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .06), 0 16px 40px rgba(0, 0, 0, .45); transition: transform .3s cubic-bezier(.22, 1, .36, 1); }
 @media (min-width: 1024px) { .npc { height: 440px; } .npc .npc-head { font-size: 40px; } .npc .npc-sheet { padding: 26px 30px 22px; } } /* как .scene — при переключении площадок ничего не прыгает */
-.npc:hover { transform: translateY(-3px) rotate(-.3deg); }
+.npc[role="button"] { cursor: pointer; }
+.npc[role="button"]:hover { transform: translateY(-3px) rotate(-.3deg); }
+.npc[role="button"]:focus-visible { outline: 2px solid var(--red); outline-offset: 3px; }
+.npc[role="button"]:active { transform: scale(.985); }
+/* открытие: первая полоса перелистывается, как обложка; под ней — разворот с колонками */
+.npc { perspective: 1600px; background-color: #E9E1CF; background-image: linear-gradient(90deg, transparent 49.6%, rgba(30, 25, 18, .25) 49.6% 50.4%, transparent 50.4%), repeating-linear-gradient(180deg, rgba(30, 25, 18, .16) 0 2px, transparent 2px 9px); background-size: 100% 100%, 100% 9px; background-clip: padding-box; }
+.npc-sheet { background: var(--np) radial-gradient(rgba(60, 45, 20, .07) 1px, transparent 1px) 0 0 / 4px 4px; transform-origin: left center; border-radius: 26px; }
+.npc.is-open .npc-sheet { animation: npTurn .48s cubic-bezier(.6, 0, .3, 1) forwards; }
+.npc-hint { margin-left: auto; overflow: hidden; text-overflow: ellipsis; font: italic 13px/1 var(--np-t); color: var(--ink2); transition: transform .2s; }
+.npc[role="button"]:hover .npc-hint { transform: translateX(3px); color: var(--ink); }
 .npc-sheet { position: relative; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 18px 20px 16px; }
 .npc-sheet::after { content: ''; position: absolute; right: 0; bottom: 0; width: 34px; height: 34px; background: linear-gradient(315deg, var(--bg, #0b0b0d) 50%, #D8CDB2 50%); border-radius: 10px 0 0 0; transition: width .25s, height .25s; }
 .npc:hover .npc-sheet::after { width: 56px; height: 56px; }
@@ -1164,18 +1173,9 @@ div.ah-act-head { cursor: default; }
 .npc-lead b { display: block; font: 700 24px/1.1 var(--np-h); color: var(--ink); }
 .npc.is-off .npc-sheet { filter: saturate(.3); }
 .npc.is-off .npc-head::after { content: 'НЕТ СВЯЗИ'; display: inline-block; margin-left: 10px; padding: 2px 8px; border: 3px solid var(--pencil); border-radius: 6px; color: var(--pencil); font: 800 13px/1.4 var(--fd); letter-spacing: .06em; transform: rotate(-8deg); vertical-align: middle; }
-.npc-menu { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--ink); }
+.npc-menu { display: flex; align-items: center; flex-wrap: nowrap; gap: 14px; margin-top: auto; padding: 10px 40px 0 0; white-space: nowrap; border-top: 1px solid var(--ink); }
 .npc-menu button { all: unset; cursor: pointer; font: 600 13px/1 var(--f); color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule); }
 .npc-menu button:hover, .npc-menu button:focus-visible { text-decoration-color: var(--ink); }
-.npc-menu .npc-go { flex: 1; min-width: 170px; text-align: center; padding: 14px 16px; border-radius: 14px; background: var(--red); color: #fff; text-decoration: none; font-size: 15px; box-shadow: 0 6px 16px rgba(255, 46, 61, .3); transition: transform .15s, box-shadow .2s; }
-.npc-menu .npc-go:hover { box-shadow: 0 8px 22px rgba(255, 46, 61, .45); }
-.npc-menu .npc-go:active { transform: scale(.97); }
-.npc-menu .npc-go:disabled { opacity: .5; cursor: default; box-shadow: none; }
-/* вход: газета разворачивается из карточки во весь экран */
-.nunf { position: fixed; z-index: 1000; left: var(--x); top: var(--y); width: var(--w); height: var(--h); border-radius: 26px; background: var(--np); perspective: 1400px;
-  animation: npOpen .56s cubic-bezier(.7, 0, .2, 1) forwards; transition: opacity .4s; }
-.nunf i { position: absolute; left: 0; right: 0; top: 50%; height: 2px; background: rgba(30, 25, 18, .35); box-shadow: 0 0 18px 6px rgba(30, 25, 18, .15); animation: npCrease .56s ease-out forwards; }
-.nunf.out { opacity: 0; }
 /* стопка — шапка, как у канала */
 .tgd.news header.nch { animation: npHead .5s cubic-bezier(.22, 1, .36, 1) both; }
 .nch-ava { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: 50%; background: var(--tgb); color: #fff; animation: npPop .5s .15s cubic-bezier(.3, 1.6, .5, 1) both; }
@@ -1271,10 +1271,9 @@ div.ah-act-head { cursor: default; }
 .tgd-direct { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .tgd-direct input { accent-color: var(--red); }
 @media (max-width: 600px) { .tgd.news header h2 { font-size: 18px; white-space: nowrap; } .tgd.news header .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .tgd.news #tgq { width: 96px; } .post.clip h3 { font-size: 22px; } .nbody { font-size: 15px; } .face { padding: 16px; } .npc-head { font-size: 25px; } .npc-lead b { font-size: 20px; } .npc-lead { font-size: 12.5px; } }
+@keyframes npTurn { 0% { transform: rotateY(0); box-shadow: none; } 60% { box-shadow: 30px 0 40px rgba(0, 0, 0, .25); } 100% { transform: rotateY(-100deg); box-shadow: 40px 0 50px rgba(0, 0, 0, .1); } }
 @keyframes npInk { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 @keyframes npWait { 50% { opacity: .45; } }
-@keyframes npOpen { 0% { transform: rotateX(0); } 35% { transform: rotateX(18deg) scaleY(.92); } 100% { left: 0; top: 0; width: 100vw; height: 100vh; border-radius: 0; transform: none; } }
-@keyframes npCrease { 0% { opacity: 1; transform: scaleX(.3); } 60% { opacity: 1; transform: scaleX(1); } 100% { opacity: 0; } }
 @keyframes npHead { from { opacity: 0; transform: translateY(-18px); } }
 @keyframes npPop { from { transform: scale(0) rotate(-30deg); } }
 @keyframes npDrop { from { opacity: 0; transform: translateY(-22px) rotate(-1.5deg); } }
@@ -1289,5 +1288,5 @@ div.ah-act-head { cursor: default; }
 @keyframes ltEnv { 0% { opacity: 0; transform: scale(.6); } 25% { opacity: 1; transform: scale(1); } 70% { transform: scale(1); opacity: 1; } 100% { opacity: 0; transform: translateX(80vw) rotate(8deg); } }
 @keyframes ltStamp { from { opacity: 0; transform: scale(2.4) rotate(-20deg); } to { opacity: 1; transform: rotate(-10deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .npc-head, .nunf, .nunf i, .tgd.news header.nch, .nch-ava, #deck .post.clip:last-child, .lt-notes li, .lt-file.in, .lt-file.in .lt-clip, .lt-plane, .lt-env, .lt-mark, .post.clip .clip-in { animation: none !important; transition: none; }
+  .npc-head, .npc.is-open .npc-sheet, .tgd.news header.nch, .nch-ava, #deck .post.clip:last-child, .lt-notes li, .lt-file.in, .lt-file.in .lt-clip, .lt-plane, .lt-env, .lt-mark, .post.clip .clip-in { animation: none !important; transition: none; }
 }
