@@ -28,9 +28,8 @@ const coNum = n => Number(n || 0).toLocaleString('ru-RU');
 
 function coHero(o) {
   const f = o.flow.forms, waiting = (f.need || 0) + (f.check || 0);
-  const mood = o.running ? 'pen' : waiting ? 'oops' : 'idle';
-  const line = o.running ? 'Заполняет анкеты прямо сейчас' : waiting ? `Ждёт вас: ${waiting} ${waiting === 1 ? 'анкета' : waiting < 5 ? 'анкеты' : 'анкет'}` : 'На месте — ищет вакансии на сайтах компаний по расписанию';
-  return `<section class="co-hero"><span class="co-kase">${coKase(mood)}</span><div class="grow"><span class="co-cap">АГЕНТ НА САЙТАХ КОМПАНИЙ</span><b>${esc(line)}</b>
+  const line = o.running ? 'Заполняет анкеты прямо сейчас' : waiting ? `Ждёт вас: ${waiting} ${waiting === 1 ? 'анкета' : waiting < 5 ? 'анкеты' : 'анкет'}` : 'Анкет, которые ждут вас, нет';
+  return `<section class="co-hero"><div class="grow"><span class="co-cap">АГЕНТ НА САЙТАХ КОМПАНИЙ</span><b>${esc(line)}</b>
     <button type="button" class="co-mode" data-act="form-mode">${ic('cog', 14)}<span>Отправка: ${esc(formModeLabel())}</span></button></div>
     <button type="button" class="btn red" data-act="form-run" ${o.running ? 'disabled' : ''}>${ic('play', 15)} ${o.running ? 'Работает…' : 'Запустить агента'}</button></section>`;
 }
@@ -92,8 +91,9 @@ async function coLoad() {
 function coPaint(first) {
   const b = $('#coBody'); if (!b) return;
   if (!CO.ov) { b.innerHTML = hint('Нет связи с приложением — запустите CrossJob и откройте раздел снова.'); return; }
-  b.innerHTML = `<div class="co${first ? ' co-in' : ''}">${coHero(CO.ov)}${coReady(CO.ov)}${coFlow(CO.ov)}${coTabs()}<div class="co-pane" id="coPane">${coTabHtml()}</div></div>`;
+  b.innerHTML = `<div class="co${first ? ' co-in' : ''}">${coHero(CO.ov)}${window.CJAppsHub?.tree ? `<section class="co-tree"><div class="co-sec-h"><b>Где сейчас агенты</b><small>огонёк — работает прямо сейчас</small></div>${CJAppsHub.tree()}</section>` : ''}${coReady(CO.ov)}${coFlow(CO.ov)}${coTabs()}<div class="co-pane" id="coPane">${coTabHtml()}</div></div>`;
   coFillTab();
+  window.CJAppsHub?.watchTree?.();
   if (first && !matchMedia('(prefers-reduced-motion: reduce)').matches) $$('.co-flow [data-count]', b).forEach(el => {
     const to = +el.dataset.count; if (to < 2) return;
     const t0 = performance.now(), step = now => { const p = Math.min(1, (now - t0) / 1000); el.textContent = coNum(Math.round(to * (1 - Math.pow(1 - p, 3)))); if (p < 1) requestAnimationFrame(step); };

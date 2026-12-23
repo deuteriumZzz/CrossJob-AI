@@ -573,14 +573,59 @@
     loadAgent();
   }
   // журнал агента: «что Кейс делает сейчас» в шапке и лента «что делал и почему»
-  const AG = { events: [], now: null, since: 0, timer: 0, key: '' };
+  const AG = { events: [], now: null, since: 0, timer: 0, key: '', branches: [], seat: '' };
+  /* P5: дерево агентов. Каждая ветка — агент (чаты, поиск, анкеты, письма); огонёк горит, пока агент правда
+     работает (по серверу: живой процесс, поток, рассылка). Кейс сидит на ветке, где сейчас дело или только что
+     что-то случилось, и перепрыгивает, когда дело переходит на другую ветку. Тишина — Кейс у корня. */
+  const BR_IC = { bot: 'reply', search: 'search', form: 'paper', mail: 'send' };
+  function seatOf() {
+    const t = x => (x.at ? new Date(x.at).getTime() : 0) || 0;
+    const on = AG.branches.filter(x => x.state === 'on');
+    const pool = on.length ? on : AG.branches.filter(x => Date.now() - t(x) < 15 * 60e3);
+    const best = pool.slice().sort((a, b) => t(b) - t(a))[0];
+    return best ? best.key : '';
+  }
+  function seatMood(seat) {
+    const b = AG.branches.find(x => x.key === seat);
+    if (!b) return 'idle';
+    if (/^(Нужна|Не смог|Не узнал|Форма просит|Ждёт вас|Сайт показал)/.test(b.text)) return 'oops';
+    return b.state === 'on' ? (seat === 'form' ? 'pen' : 'think') : 'done';
+  }
+  function treeHtml(big) {
+    const seat = AG.seat, i = AG.branches.findIndex(x => x.key === seat);
+    const tips = AG.branches.map(x => '<span class="ag-tip b-' + x.key + ' s-' + x.state + (x.key === seat ? ' is-seat' : '') + '"' +
+      (big ? '' : ' title="' + esc(x.label + ' — ' + x.text) + '"') + '><span class="ag-node"><i class="ag-light"></i>' + icon(BR_IC[x.key] || 'spark', big ? 15 : 11) + '</span>' +
+      (big ? '<span class="ag-cap"><b>' + esc(x.label) + '</b><small>' + esc(x.text) + '</small></span>' : '') + '</span>').join('');
+    const n = AG.branches.length || 4;
+    const pos = i < 0 ? '0px' : 'calc(var(--root) + (100% - var(--root)) * ' + ((i + .5) / n).toFixed(4) + ' - var(--ks) / 2)';
+    return '<span class="ag-tree' + (big ? ' big' : '') + (i < 0 ? ' at-root' : '') + '" style="--n:' + n + ';--pos:' + pos + '" role="img" aria-label="' +
+      esc(AG.branches.map(x => x.label + ': ' + (x.state === 'on' ? 'работает' : x.state === 'armed' ? 'ждёт' : 'выключен')).join('; ')) + '">' +
+      '<span class="ag-trunk" aria-hidden="true"></span>' + tips + '<span class="ag-kase">' + kase(seatMood(seat)) + '</span></span>';
+  }
+  // Кейс прыгает дугой с того места, где сидел, на новую ветку; без движения — просто пересаживается
+  const kaseX = () => [...document.querySelectorAll('[data-ag-tree] .ag-kase')].map(el => el.getBoundingClientRect().left);
+  function hop(old) {
+    if (REDUCE) return;
+    document.querySelectorAll('[data-ag-tree] .ag-kase').forEach((el, k) => {
+      const dx = old[k] == null ? 0 : old[k] - el.getBoundingClientRect().left;
+      if (Math.abs(dx) < 2) return;
+      el.animate([{ transform: 'translate(' + dx + 'px, 0)' }, { transform: 'translate(' + dx / 2 + 'px, -16px) rotate(' + (dx > 0 ? -10 : 10) + 'deg)', offset: .45 },
+        { transform: 'translate(0, 2px) scale(1.06, .92)', offset: .85 }, { transform: 'none' }], { duration: 620, easing: 'cubic-bezier(.3, .7, .4, 1)' });
+    });
+  }
+  function paintTrees() {
+    document.querySelectorAll('[data-ag-tree]').forEach(box => { box.innerHTML = treeHtml(box.dataset.agTree === 'big'); });
+  }
   function nowHtml() {
     const last = AG.events[AG.events.length - 1];
     const fresh = last && Date.now() - new Date(last.at) < 15 * 60e3;
     const mood = AG.now ? (AG.now.kind === 'form' ? 'pen' : 'think') : fresh && /^(Нужна|Не смог|Не узнал|Форма просит)/.test(last.text) ? 'oops' : 'idle';
     const t = AG.now ? AG.now.text : fresh ? last.text : 'Кейс на месте';
     const sub = AG.now ? AG.now.step || 'работает…' : fresh ? (last.why || chatTime(last.at)) : AG.events.length ? 'что делал и почему' : 'всё, что делает агент, видно здесь';
-    return '<button type="button" class="ah-now' + (AG.now ? ' is-busy' : '') + '" data-ah-journal title="Что делает агент">' + kase(mood) + '<span><b>' + esc(t) + '</b><small>' + esc(sub) + '</small></span></button>';
+    const seat = AG.branches.find(x => x.key === AG.seat);
+    const head = seat && seat.state === 'on' && !AG.now ? seat.text : t;
+    const tree = AG.branches.length ? '<span class="ah-now-tree" data-ag-tree="mini">' + treeHtml(false) + '</span>' : kase(mood);
+    return '<button type="button" class="ah-now' + (AG.now ? ' is-busy' : '') + '" data-ah-journal title="Что делает агент">' + tree + '<span><b>' + esc(head) + '</b><small>' + esc(sub) + '</small></span></button>';
   }
   async function loadAgent() {
     clearTimeout(AG.timer);
@@ -591,12 +636,21 @@
         AG.events = AG.events.concat(d.events || []).slice(-80);
         if (AG.events.length) AG.since = AG.events[AG.events.length - 1].id;
         AG.now = d.now || null;
+        AG.branches = d.branches || [];
       }
     } catch (e) { /* без журнала Кейс просто «на месте» */ }
     const slot = document.getElementById('ahNow');
-    const key = JSON.stringify([AG.now, AG.since]);
-    if (slot && key !== AG.key) { const had = !!AG.key; AG.key = key; slot.innerHTML = nowHtml(); if (had || AG.events.some(e => e.kind === 'bot')) renderChats(); }
-    if (slot) AG.timer = setTimeout(loadAgent, document.hidden ? 20000 : AG.now ? 3000 : 8000);
+    const from = AG.seat;
+    AG.seat = seatOf();
+    const key = JSON.stringify([AG.now, AG.since, AG.branches, AG.seat]);
+    if (key !== AG.key) {
+      const had = !!AG.key, old = kaseX(); AG.key = key;
+      if (slot) { slot.innerHTML = nowHtml(); if (had || AG.events.some(e => e.kind === 'bot')) renderChats(); }
+      paintTrees();
+      if (had && from !== AG.seat) hop(old);
+    }
+    const busy = AG.now || AG.branches.some(x => x.state === 'on');
+    if (slot || document.querySelector('[data-ag-tree]')) AG.timer = setTimeout(loadAgent, document.hidden ? 20000 : busy ? 3000 : 8000);
   }
   function openJournal() {
     const ic = { form: 'paper', draft: 'chat', learn: 'edit', bot: 'reply' };
@@ -605,7 +659,7 @@
       (journalChat(e) ? '<button type="button" class="ah-btn ghost sq" data-ah-jopen="' + esc(String(e.id)) + '" aria-label="Открыть чат">' + icon('up', 13) + '</button>' : '') + '</li>').join('');
     const now = AG.now ? '<div class="ah-j-now">' + kase('pen') + '<span><b>' + esc(AG.now.text) + '</b><small>' + esc(AG.now.step || '') + '</small></span></div>' : '';
     window.open('<div class="sh-head"><span class="ah-j-head">' + kase(AG.now ? 'pen' : 'idle') + '</span><div class="grow"><h3>Что делает агент</h3><span class="sub">каждое решение и почему так</span></div><button type="button" class="sq" data-close aria-label="Закрыть">' + icon('close', 18) + '</button></div>' +
-      '<div class="sh-body">' + now + (rows ? '<ol class="ah-j">' + rows + '</ol>' : '<div class="ah-empty"><b>Пока тихо</b><p>Попросите Кейса ответить в чате или заполнить анкету — здесь появится, что он сделал и почему.</p></div>') + '</div>', { cls: 'tall', label: 'Что делает агент' });
+      '<div class="sh-body"><div class="ag-wrap" data-ag-tree="big">' + treeHtml(true) + '</div>' + now + (rows ? '<ol class="ah-j">' + rows + '</ol>' : '<div class="ah-empty"><b>Пока тихо</b><p>Попросите Кейса ответить в чате или заполнить анкету — здесь появится, что он сделал и почему.</p></div>') + '</div>', { cls: 'tall', label: 'Что делает агент' });
   }
   function journalChat(e) {
     if (e.chat && e.chat.includes(':')) return chatByKey(e.chat);
@@ -1244,7 +1298,8 @@
     window.addEventListener('cj:live-ready', () => { bindActs(); loadData(false); loadChats(); });
     setInterval(poll, POLL_MS);
     renderStats();
-    window.CJAppsHub = { refresh: () => loadData(false), openArchive: openLayer, openAnalytics: openLayer, render: renderStats, openNeed: openNeed, kase: kase };
+    window.CJAppsHub = { refresh: () => loadData(false), openArchive: openLayer, openAnalytics: openLayer, render: renderStats, openNeed: openNeed, kase: kase,
+      tree: () => '<div class="ag-wrap" data-ag-tree="big">' + treeHtml(true) + '</div>', watchTree: () => { if (!AG.key) loadAgent(); else { paintTrees(); clearTimeout(AG.timer); loadAgent(); } } };
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();

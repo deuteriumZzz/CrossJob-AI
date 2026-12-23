@@ -7203,7 +7203,60 @@ def get_agent_journal(since: int = 0, ctx: AppContext = Depends(get_ctx)) -> dic
         if busy:
             now = {"kind": "form", "text": "Заполняет анкету · " + (busy[0].get("company") or forms_agent.site_of(busy[0]["link"])),
                    "step": busy[0].get("note", ""), "link": busy[0]["link"], "chat": busy[0].get("chat_id", "")}
-    return {"events": agent_journal.recent(ctx.output_folder, since), "now": now}
+    return {"events": agent_journal.recent(ctx.output_folder, since), "now": now, "branches": _agent_branches(ctx, now)}
+
+
+# ветка дерева Кейса ← какие события журнала про неё
+_BRANCH_KINDS = {"bot": ("bot", "draft"), "form": ("form", "learn")}
+
+
+def _agent_branches(ctx: AppContext, now: Optional[dict]) -> list[dict]:
+    """Дерево Кейса: что делает каждый агент. on — работает прямо сейчас,
+    armed — включён и ждёт своего часа, off — выключен. Только настоящие
+    признаки: живой процесс или поток, расписание, журнал; at — когда
+    на ветке последний раз что-то случилось."""
+    from src.direct.campaign import CampaignStore
+    from src.direct import forms_agent
+
+    hh_dir = _data_folder / "hh"
+    hh_on = (hh_dir / "resumes.json").exists()
+    plan = hh_schedule.load(hh_dir) if hh_on else {}
+    stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+    last = {}
+    for e in agent_journal.recent(ctx.output_folder, 0, 300):
+        for key, kinds in _BRANCH_KINDS.items():
+            if e.get("kind") in kinds:
+                last[key] = e
+    out = []
+
+    bot_on = hh_on and _hh_reply.status(hh_dir, 10**9)["stage"] == "wait"
+    e = last.get("bot")
+    out.append({"key": "bot", "label": "Отвечает в чатах", "state": "on" if bot_on else "armed" if plan.get("reply") else "off",
+                "text": e["text"] if e else ("Следит за чатами hh" if bot_on else "Ботам hh не отвечает"), "at": e["at"] if e else ""})
+
+    stage = _hh.status(hh_dir, 10**9)["stage"] if hh_on else "idle"
+    run_now = ctx.run_now_thread is not None and ctx.run_now_thread.is_alive()
+    busy = stage not in ("idle", "done", "error") or run_now
+    daemon = ctx.scheduler_thread is not None and ctx.scheduler_thread.is_alive()
+    text = ("Ждёт вас: hh просит код или капчу" if stage in ("code", "captcha", "input")
+            else "Ищет вакансии на hh" if stage == "wait" else "Ищет вакансии на площадках" if run_now
+            else "Ищет по расписанию" if plan.get("apply") or daemon else "Поиск на паузе")
+    out.append({"key": "search", "label": "Ищет вакансии", "state": "on" if busy else "armed" if plan.get("apply") or daemon else "off",
+                "text": text, "at": stamp if busy else ""})
+
+    forms = forms_agent.FormStore(ctx.config["outputFileDirectory"]).all().values()
+    waiting = sum(1 for f in forms if f.get("state") in ("queued", "fill"))
+    e = last.get("form")
+    form_text = now["text"] if now else e["text"] if e else f"В очереди анкет: {waiting}" if waiting else "Анкет нет"
+    out.append({"key": "form", "label": "Заполняет анкеты", "state": "on" if now else "armed" if waiting else "off",
+                "text": form_text, "at": stamp if now else e["at"] if e else ""})
+
+    sending = [c for c in CampaignStore(ctx.output_folder).all().values() if c.get("sending")]
+    mail = bool((ConfigValidator.load_yaml(ctx.secrets_file).get("email") or {}).get("app_password"))
+    out.append({"key": "mail", "label": "Пишет письма HR", "state": "on" if sending else "armed" if mail else "off",
+                "text": f"Рассылка идёт: {len(sending)}" if sending else "Почта подключена, рассылок нет" if mail else "Почта не подключена",
+                "at": ""})
+    return out
 
 
 @app.post("/api/chats/{platform}/{chat_id}/leave")

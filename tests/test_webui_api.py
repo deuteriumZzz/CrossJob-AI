@@ -865,3 +865,11 @@ def test_mail_check_saves_only_after_both_logins_pass(client, monkeypatch):
     assert client.get("/api/settings/outreach").json()["email_connected"] is True
     assert client.post("/api/mail/check", json={}).json()["ok"] is True  # повторная проверка — по сохранённым
     assert client.post("/api/mail/check", json={"address": "нет"}).status_code == 400
+
+
+def test_agent_tree_branches_come_from_real_state(client):
+    branches = client.get("/api/agent/journal").json()["branches"]
+    assert [b["key"] for b in branches] == ["bot", "search", "form", "mail"]
+    # в чистой папке ничего не запущено и не включено — ни одного огонька
+    assert {b["state"] for b in branches} == {"off"}
+    assert branches[3]["text"] == "Почта не подключена"
