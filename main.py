@@ -36,7 +36,7 @@ from src.direct import mail_guard
 from src.direct.campaign import CampaignJob, CampaignStore, campaign_stats
 from src.direct.companies import all_companies
 from src.direct.contacts import extract_emails
-from src.direct.dossier import collect_dossier
+from src.direct.dossier import candidate_websites, collect_dossier
 from src.direct.email_channel import (
     GMAIL_UNREACHABLE_HINT,
     bounced_addresses,
@@ -2838,7 +2838,7 @@ def search_direct(
             {
                 "kind": "email",
                 "value": email,
-                "source": "Сайты компаний: текст вакансии",
+                "source": "Работа России: вакансия" if job.external_id.startswith("trudvsem-") else "Сайты компаний: текст вакансии",
                 "source_url": job.link,
             }
             for email in extract_emails(job.description)
@@ -2952,6 +2952,42 @@ def open_direct_form(parameters: dict, link: str, cover_letter: str = "") -> lis
     driver = init_browser(output_folder / ".chrome_profile_direct")
     _PREFILL_BROWSERS.append(driver)
     return prefill_application(driver, link, person, resume_pdf, cover_letter)
+
+
+DOSSIER_TRIED_FILE = "dossier_tried.json"
+
+
+def fill_missing_emails(parameters: dict, limit: int = 10) -> int:
+    """Компании Базы без почты: ищем адрес на их сайте (страницы «Контакты»,
+    «Карьера») и в Hunter — по разу на компанию, не больше limit за заход.
+    Сайт — из домена почты и ссылок в тексте вакансии; нет ни того, ни
+    другого — пропускаем. Только HTTP, без браузера. Сколько нашли."""
+    output_folder: Path = parameters["outputFileDirectory"]
+    book = ContactBook(output_folder)
+    tried_path = output_folder / DOSSIER_TRIED_FILE
+    tried = set(json.loads(tried_path.read_text(encoding="utf-8"))) if tried_path.exists() else set()
+    hunter_key = ConfigValidator.load_yaml(parameters["secretsFile"]).get("hunter_api_key") or ""
+    found = done = 0
+    for key, card in book.all().items():
+        if done >= limit:
+            break
+        if key in tried or not card.get("company") or any(c["kind"] == "email" for c in card.get("contacts", [])):
+            continue
+        if not candidate_websites(card):
+            continue
+        tried.add(key)
+        done += 1
+        try:
+            dossier = collect_dossier(card, hunter_key)
+        except Exception as e:  # noqa: BLE001 — сайт не ответил: следующая компания
+            logger.warning(f"Почта с сайта {card['company']}: {e}")
+            continue
+        emails = [{**c, "source": f"Сайт компании: {c.get('source', '')}"} for c in dossier["contacts"] if c["kind"] == "email"]
+        if emails:
+            book.add(card["company"], emails, website=dossier["website"])
+            found += 1
+    tried_path.write_text(json.dumps(sorted(tried), ensure_ascii=False), encoding="utf-8")
+    return found
 
 
 def run_direct_forms(parameters: dict, stop_event=None, only: str = "") -> dict[str, int]:

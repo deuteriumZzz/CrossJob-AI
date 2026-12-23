@@ -946,3 +946,21 @@ def test_companies_letters_come_by_stage_newest_first(client):
     assert d["items"][0]["follow_up"] == follow and d["items"][2]["follow_up"] == ""
     assert d["counts"]["sent"] == 3 and d["counts"]["bounced"] == 1 and d["counts"]["to_write"] == 0 and d["to_write"] == []
     assert [r["company"] for r in client.get("/api/companies/letters?sent=1").json()["items"]] == ["C2", "C3"]  # страница: самые свежие
+
+
+def test_site_search_runs_every_two_hours_from_the_mail_ticker_without_scheduler(client, monkeypatch):
+    import main
+    from src.webui import api
+
+    ctx = api.get_ctx()
+    client.post("/api/settings", json={"source": "direct", "schedule_enabled": True, "interval_hours": 2})
+    ctx.reload_config()
+    calls = []
+    monkeypatch.setattr(main, "search_direct", lambda params, key: calls.append("search"))
+    monkeypatch.setattr(main, "fill_missing_emails", lambda params: calls.append("emails"))
+    assert api._bg_due(ctx, api.DIRECT) is True  # ни разу не искали
+    assert api._start_direct(ctx) is True
+    api._BG[api.DIRECT]["thread"].join(5)
+    assert calls == ["search", "emails"] and api._bg_due(ctx, api.DIRECT) is False  # следующий — через 2 часа
+    api.record_run_result(ctx.output_folder, "direct", "ok", datetime.now() - timedelta(minutes=1), datetime.now())
+    assert api._bg_due(ctx, api.DIRECT) is True

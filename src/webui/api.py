@@ -351,6 +351,8 @@ def _start_mail_ticker() -> None:
                 _flush_telegram_scheduled(ctx.config)
                 if _reply_check_due(ctx):
                     _start_reply_check(ctx)
+                if _bg_due(ctx, DIRECT):
+                    _start_direct(ctx)
             except Exception as e:  # noqa: BLE001 — тикер не должен падать
                 logger.warning(f"Рассылка: проверка продолжения не удалась: {e}")
             time.sleep(300)
@@ -361,46 +363,76 @@ def _start_mail_ticker() -> None:
 # Ответы на письма HR: «раз в час» живёт в том же тикере почты — общий
 # планировщик (▶ Запустить) включают не все, а без проверки «ответили»
 # навсегда остаётся нулём. Демон запущен — проверяет он, тикер молчит.
-_REPLY_CHECK: dict = {"thread": None}
 REPLY_CHECK = "check_email_replies"
+DIRECT = "direct"
+# фоновые задания по расписанию, пока открыто приложение и планировщик не запущен:
+# проверка ответов на письма и поиск «Сайты компаний» (только HTTP, без браузера)
+_BG: dict[str, dict] = {REPLY_CHECK: {"thread": None}, DIRECT: {"thread": None}}
+_REPLY_CHECK = _BG[REPLY_CHECK]
 
 
-def _reply_check_due(ctx: AppContext) -> bool:
-    own = ctx.config.get(REPLY_CHECK) or {}
+def _bg_due(ctx: AppContext, name: str) -> bool:
+    own = ctx.config.get(name) or {}
     if not own.get("schedule_enabled"):
         return False
     if ctx.scheduler_thread is not None and ctx.scheduler_thread.is_alive():
-        return False
-    next_run = (load_state(ctx.output_folder).get(REPLY_CHECK) or {}).get("next_run")
+        return False  # планировщик запущен — расписанием занимается он
+    next_run = (load_state(ctx.output_folder).get(name) or {}).get("next_run")
     return not next_run or datetime.fromisoformat(next_run) <= datetime.now()
 
 
-def _reply_check_running() -> bool:
-    t = _REPLY_CHECK["thread"]
+def _bg_running(name: str) -> bool:
+    t = _BG[name]["thread"]
     return t is not None and t.is_alive()
 
 
-def _start_reply_check(ctx: AppContext) -> bool:
-    """Одна проверка ящика в фоне (только чтение: кто ответил, что
-    вернулось; напоминания — черновиками). Уже идёт — вторую не начинаем."""
+def _start_bg(ctx: AppContext, name: str, run, default_hours: float) -> bool:
+    """Одно задание в фоне; уже идёт — второе не начинаем. Итог и следующий
+    запуск — в состояние расписания, как у планировщика."""
     import threading
 
-    if _reply_check_running():
+    if _bg_running(name):
         return False
-    hours = float((ctx.config.get(REPLY_CHECK) or {}).get("interval_hours", 1) or 1)
+    hours = float((ctx.config.get(name) or {}).get("interval_hours", default_hours) or default_hours)
 
     def work() -> None:
         run_at = datetime.now()
         try:
-            _check_email_replies(ctx.config, ctx.llm_api_key)
-            record_run_result(ctx.output_folder, REPLY_CHECK, "ok", run_at + timedelta(hours=hours), run_at)
-        except Exception as e:  # noqa: BLE001 — ошибку показываем в «Почте»
-            logger.warning(f"Проверка ответов на письма не удалась: {e}")
-            record_run_result(ctx.output_folder, REPLY_CHECK, "error", run_at + timedelta(hours=hours), run_at, error=str(e))
+            run()
+            record_run_result(ctx.output_folder, name, "ok", run_at + timedelta(hours=hours), run_at)
+        except Exception as e:  # noqa: BLE001 — ошибку показываем в интерфейсе
+            logger.warning(f"Фоновое задание {name} не удалось: {e}")
+            record_run_result(ctx.output_folder, name, "error", run_at + timedelta(hours=hours), run_at, error=str(e))
 
-    _REPLY_CHECK["thread"] = threading.Thread(target=work, name="reply-check", daemon=True)
-    _REPLY_CHECK["thread"].start()
+    _BG[name]["thread"] = threading.Thread(target=work, name=f"bg-{name}", daemon=True)
+    _BG[name]["thread"].start()
     return True
+
+
+def _reply_check_due(ctx: AppContext) -> bool:
+    return _bg_due(ctx, REPLY_CHECK)
+
+
+def _reply_check_running() -> bool:
+    return _bg_running(REPLY_CHECK)
+
+
+def _start_reply_check(ctx: AppContext) -> bool:
+    """Проверка ящика (только чтение: кто ответил, что вернулось; напоминания — черновиками)."""
+    return _start_bg(ctx, REPLY_CHECK, lambda: _check_email_replies(ctx.config, ctx.llm_api_key), 1)
+
+
+def _start_direct(ctx: AppContext) -> bool:
+    """«Сайты компаний»: свежие вакансии с почтой («Работа России», доски,
+    ATS компаний) — в Базу; потом почта с сайтов для компаний без адреса.
+    Письма им напишет и отправит рассылка (_absorb_new_companies)."""
+    def run() -> None:
+        from main import fill_missing_emails, search_direct
+
+        search_direct(ctx.config, ctx.llm_api_key)
+        fill_missing_emails(ctx.config)
+
+    return _start_bg(ctx, DIRECT, run, 2)
 
 
 def _reply_check_state(ctx: AppContext) -> dict:
@@ -3022,6 +3054,7 @@ def get_direct_summary(ctx: AppContext = Depends(get_ctx)) -> dict:
         "companies": len(all_companies(ctx.config)),
         "wwr": direct.get("wwr", True) is not False,
         "hn": direct.get("hn", True) is not False,
+        "trudvsem": direct.get("trudvsem", True) is not False,
         "in_base": len(cards),
         "added_week": sum(1 for c in cards if c.get("created_at", "") >= week_ago),
         "ready": sum(

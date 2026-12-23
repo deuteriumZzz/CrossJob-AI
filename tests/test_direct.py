@@ -192,3 +192,61 @@ def test_prefill_direct_application_passes_profile_and_letter(monkeypatch):
         assert resume.name == main.RESUME_PDF
         assert letter == "My letter"
         main._PREFILL_BROWSERS.clear()
+
+
+def test_parse_trudvsem_puts_employer_email_into_the_text():
+    from src.direct.boards import parse_trudvsem
+
+    data = {"results": {"vacancies": [{"vacancy": {
+        "id": "abc", "job-name": "Программист Python", "vac_url": "https://trudvsem.ru/vacancy/card/1/abc",
+        "region": {"name": "Город Москва"}, "salary": "от 150000", "schedule": "Полный рабочий день",
+        "duty": "<p>Разработка сервисов на Python</p>", "requirement": {"experience": 3},
+        "company": {"name": "ООО \"Ромашка\"", "email": "hr@romashka.ru"},
+        "contact_list": [{"contact_value": "+7 900 000-00-00"}, {"contact_value": "hr@romashka.ru"}, {"contact_value": "jobs@romashka.ru"}],
+    }}]}}
+    [job] = parse_trudvsem(data)
+    assert (job.role, job.company, job.location, job.external_id) == ("Программист Python", 'ООО "Ромашка"', "Город Москва", "trudvsem-abc")
+    assert extract_emails(job.description) == ["hr@romashka.ru", "jobs@romashka.ru"]
+    assert matches_positions(Job(role="Питон разработчик"), ["Python Developer"])  # телефон — не адрес, дубль — один раз
+    assert "Разработка сервисов на Python" in job.description and "<p>" not in job.description
+    assert parse_trudvsem({}) == []
+
+
+def test_direct_source_asks_trudvsem_by_position_words(monkeypatch):
+    from src.direct import source
+
+    asked = []
+    monkeypatch.setattr(source, "fetch_wwr", lambda: [])
+    monkeypatch.setattr(source, "fetch_hn_hiring", lambda: [])
+    monkeypatch.setattr(source, "fetch_trudvsem", lambda q, days: asked.append((q, days)) or [Job(role="Python-разработчик", source="direct")])
+    jobs = source.DirectSource().search({"direct": {"positions": ["Python Developer", "Python Backend Developer"], "trudvsem_days": 3}})
+    assert asked == [(["python", "python backend"], 3)] and [j.role for j in jobs] == ["Python-разработчик"]
+    asked.clear()
+    source.DirectSource().search({"direct": {"positions": ["Python Developer"], "trudvsem": False}})
+    assert asked == []  # выключено в direct.trudvsem
+
+
+def test_fill_missing_emails_asks_each_company_site_once(monkeypatch, tmp_path):
+    from src.job_sources.contact_book import ContactBook
+
+    out = tmp_path / "out"
+    out.mkdir()
+    secrets = tmp_path / "secrets.yaml"
+    secrets.write_text("hunter_api_key: ''\n", encoding="utf-8")
+    book = ContactBook(out)
+    book.add("Acme", [{"kind": "telegram", "value": "@acme_hr", "source": "пост"}],
+             vacancy={"title": "Python", "link": "https://t.me/x/1", "source": "telegram", "text": "Подробнее: https://acme.ru/jobs"})
+    book.add("NoSite", [{"kind": "telegram", "value": "@nosite", "source": "пост"}])
+    book.add("HasMail", [{"kind": "email", "value": "hr@hasmail.ru", "source": "пост"}])
+    asked = []
+
+    def dossier(card, key):
+        asked.append(card["company"])
+        return {"website": "https://acme.ru", "contacts": [{"kind": "email", "value": "hr@acme.ru", "source": "страница «Контакты»"}]}
+
+    monkeypatch.setattr(main, "collect_dossier", dossier)
+    params = {"outputFileDirectory": out, "secretsFile": secrets}
+    assert main.fill_missing_emails(params) == 1 and asked == ["Acme"]  # без сайта и уже с почтой — не спрашиваем
+    acme = next(c for c in ContactBook(out).all().values() if c["company"] == "Acme")
+    assert [c["value"] for c in acme["contacts"] if c["kind"] == "email"] == ["hr@acme.ru"]
+    assert main.fill_missing_emails(params) == 0 and asked == ["Acme"]  # второй раз ту же компанию не трогаем

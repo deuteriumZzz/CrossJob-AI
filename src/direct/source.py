@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 
 from src.direct.ats import discover_ats, fetch_jobs
-from src.direct.boards import fetch_hn_hiring, fetch_wwr
+from src.direct.boards import fetch_hn_hiring, fetch_trudvsem, fetch_wwr
 from src.job import Job
 from src.job_sources.blacklist_filter import passes_blacklists
 from src.job_sources.preferences import effective_list
@@ -37,7 +37,7 @@ def matches_positions(job: Job, positions: list[str]) -> bool:
     разработчик") — расширить positions, если не хватает."""
     if not positions:
         return True
-    title = job.role.casefold()
+    title = job.role.casefold().replace("питон", "python")  # «Питон-разработчик» с «Работы России»
     for position in positions:
         words = [
             w for w in _WORD_RE.findall(position.casefold()) if w not in _GENERIC_WORDS
@@ -49,7 +49,7 @@ def matches_positions(job: Job, positions: list[str]) -> bool:
 
 class DirectSource:
     """Сайты компаний (direct.companies) + We Work Remotely + Hacker
-    News «Who is hiring». Сбой одного источника или компании не
+    News «Who is hiring» + «Работа России». Сбой одного источника или компании не
     останавливает остальные."""
 
     def search(self, preferences: dict) -> list[Job]:
@@ -73,9 +73,13 @@ class DirectSource:
                 jobs.extend(fetch_jobs(company))
             except Exception as e:
                 logger.warning(f"direct: {company['name']}: {e}")
+        positions = effective_list(preferences, "direct", "positions")
+        # «Работа России» ищет по смыслу должности: «Python Backend Developer» → «python backend»
+        queries = [" ".join(w for w in _WORD_RE.findall(p.casefold()) if w not in _GENERIC_WORDS) for p in positions] or ["python"]
         for enabled, fetch, name in (
             (config.get("wwr", True), fetch_wwr, "We Work Remotely"),
             (config.get("hn", True), fetch_hn_hiring, "HN Who is hiring"),
+            (config.get("trudvsem", True), lambda: fetch_trudvsem(queries, int(config.get("trudvsem_days", 30))), "Работа России"),
         ):
             if not enabled:
                 continue
@@ -84,7 +88,6 @@ class DirectSource:
             except Exception as e:
                 logger.warning(f"direct: {name}: {e}")
 
-        positions = effective_list(preferences, "direct", "positions")
         return [
             job
             for job in jobs
