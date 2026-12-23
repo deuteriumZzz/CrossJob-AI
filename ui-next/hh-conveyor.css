@@ -41,7 +41,7 @@
   .cv-env { animation: none; }
 }
 
-/* ── приборы цеха: табло, лампа, рубильник, бирка (scene.js → .cv-hud) ──── */
+/* ── приборы цеха: табло, лампа, пульт, бирка (scene.js → .cv-hud) ──── */
 #scene { cursor: default; }
 #scene .fx { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
 #scene > svg.cv-hud {
@@ -50,7 +50,7 @@
   pointer-events: none; overflow: visible;
 }
 .cv-hud .cvh-act { pointer-events: all; cursor: pointer; outline: none; }
-.cv-hud .cvh-hit rect { fill: transparent; }
+.cv-hud .cvh-hit :is(rect, path) { fill: transparent; }
 .cv-hud text { pointer-events: none; }
 
 /* табло */
@@ -88,27 +88,22 @@
 #scene[data-cv-state="night"] .cvh-lit { opacity: .55; }
 #scene[data-cv-state="limit"] .cvh-sent { animation: cvhBlink 1.1s steps(1) infinite; }
 
-/* рубильник: вверх — работает, вниз — пауза */
-.cvh-handle { transform-origin: 385px 621px; transform: rotate(180deg); transition: transform .55s cubic-bezier(.3, 1.45, .5, 1); }
-#scene[data-cv-state="run"] .cvh-handle { transform: rotate(0deg); }
-.cvh-mark { font: 700 9px 'PT Mono', monospace; fill: #6d7a8a; text-anchor: middle; }
-#scene[data-cv-state="run"] .cvh-mark:first-of-type { fill: #7df0b4; }
-.cvh-lever:hover .cvh-handle circle, .cvh-lever:focus-visible .cvh-handle circle { fill: #ff8a78; }
-.cvh-lever:focus-visible, .cvh-bin:focus-visible .cvh-tag, .cvh-board:focus-visible { filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 7px rgba(255, 255, 255, .6)); }
+.cvh-bin:focus-visible .cvh-tag, .cvh-board:focus-visible { filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 7px rgba(255, 255, 255, .6)); }
 
-/* меловая бирка корзины */
+/* пульт: левая кнопка зелёная, пока идут отклики */
+#cv-console-buttons ellipse { transition: fill .4s; }
+#scene[data-cv-state="run"] #cv-console-buttons ellipse:first-child { fill: #5fe39a; stroke: #1f5a3c; }
+
+/* меловая бирка — висит на лотке отсева */
 .cvh-chalk { font: 700 23px 'Caveat', cursive; fill: #ece6d6; text-anchor: middle; }
 .cvh-cut { fill: #ffb3b8; }
-.cvh-tag { transform-origin: 931px 590px; transform: rotate(-5deg); transition: transform .35s cubic-bezier(.3, 1.6, .5, 1); }
+.cvh-tag { transform-origin: 904px 604px; transform: rotate(-5deg); transition: transform .35s cubic-bezier(.3, 1.6, .5, 1); }
 .cvh-bin:hover .cvh-tag, .cvh-bin:focus-visible .cvh-tag { transform: rotate(3deg); }
-
-/* латунная табличка на пульте */
-.cvh-brand { font: 700 15px 'Montserrat Alternates', sans-serif; fill: #2b1c0b; text-anchor: middle; }
-.cvh-sub { font: 400 6.6px 'PT Mono', monospace; letter-spacing: 1.2px; fill: #3d2a12; text-anchor: middle; }
 
 /* робот и оператор: подсветка самой фигуры, а не невидимой зоны */
 #scene:has(.cvh-hit[data-hud="robot"]:is(:hover, :focus-visible)) #cv-robot,
-#scene:has(.cvh-hit[data-hud="operator"]:is(:hover, :focus-visible)) #cv-operator { filter: brightness(1.45) drop-shadow(0 0 6px rgba(255, 150, 120, .55)); }
+#scene:has(.cvh-hit[data-hud="operator"]:is(:hover, :focus-visible)) #cv-operator,
+#scene:has(.cvh-hit[data-hud="console"]:is(:hover, :focus-visible)) #cv-console { filter: brightness(1.45) drop-shadow(0 0 6px rgba(255, 150, 120, .55)); }
 @media (prefers-reduced-motion: reduce) {
-  .cvh-handle, .cvh-tag { transition: none; }
+  .cvh-tag { transition: none; }
 }

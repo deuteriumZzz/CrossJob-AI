@@ -694,7 +694,7 @@ function obRender(dir) {
 }
 
 /* ---------- обучение: подсветка по шагам ---------- */
-const TOUR = [['#scene', 'Здесь видно, как агент обрабатывает вакансии: конвейер и штамп сортируют отклики в «Отправлено» и «Отсев». Табло считает отклики за день, рубильник на пульте — пауза и запуск.'],
+const TOUR = [['#scene', 'Здесь видно, как агент обрабатывает вакансии: конвейер и штамп сортируют отклики в «Отправлено» и «Отсев». Табло считает отклики за день, кнопка на пульте оператора — пауза и запуск.'],
   ['.sw', 'Площадки: hh.ru, Хабр Карьера, LinkedIn, Сайты компаний и Telegram-каналы. LinkedIn и Сайты пока заглушки.'],
   ['#tabs', 'Разделы приложения: главная, общение с работодателями и настройки.']];
 async function tour(i = 0) {
@@ -848,7 +848,7 @@ document.documentElement.dataset.src = APP.src;
 renderTabs(); renderHome(); renderStats(); renderSet();
 // приборы сцены: у каждой детали своё дело
 Scene.on('hud', part => {
-  if (part === 'lever') sceneTap();
+  if (part === 'console') sceneTap();
   else if (part === 'board') Scene.state === 'wait' ? openCaptcha() : ACT.archive();
   else if (part === 'bin') openSkips();
   else if (part === 'operator') openQueries();
