@@ -94,6 +94,8 @@ class Scheduler:
         self.now_fn = now_fn
         self.stop_event = stop_event or threading.Event()
         self.paused = False
+        # Какой источник ходит прямо сейчас — для Главной (сцена площадки, 24/7)
+        self.current: Optional[dict] = None
         self._telegram_watcher: Optional[threading.Thread] = None
         self._gateway_failures = 0
         self._gateway_last_try = 0.0
@@ -296,7 +298,17 @@ class Scheduler:
             collectors = [n for n in due_rest if not n.startswith("check_")]
             due = checks + (due_cycle[:1] if due_cycle else []) + collectors
 
+        try:
+            self._run_due(due, continuous, gap_hours)
+        finally:
+            self.current = None
+
+        self._purge_old_cover_letters()
+        self._purge_old_applications()
+
+    def _run_due(self, due: list, continuous: bool, gap_hours: float) -> None:
         for name in due:
+            self.current = None
             run_at = self.now_fn()
             interval_hours = (
                 gap_hours
@@ -314,6 +326,7 @@ class Scheduler:
             )
             seen_before = self._seen_count(name) if platform_turn else 0
             logger.info(f"[scheduler] ход: {name}")
+            self.current = {"source": name, "since": run_at.isoformat(), "cycle": platform_turn}
             try:
                 result = self._call_source(name, platform_turn)
             except Exception as e:
@@ -350,9 +363,6 @@ class Scheduler:
                 run_at,
                 idle_streak=idle_streak,
             )
-
-        self._purge_old_cover_letters()
-        self._purge_old_applications()
 
     def _purge_old_cover_letters(self) -> None:
         retention_days = int(

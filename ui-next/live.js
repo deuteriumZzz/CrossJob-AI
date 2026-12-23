@@ -48,12 +48,7 @@ function agentCount() {
 /* Сколько откликов уже ушло сегодня и что осталось до дневного лимита.
    Лимит — из расписания («Откликов в день»), счёт — из журнала откликов. */
 const TODAY = { limit: 30, base: 0 };
-function renderToday(extra = 0) {
-  const used = TODAY.base + extra;
-  const left = $('#left'); if (left) left.textContent = Math.max(0, TODAY.limit - used);
-  $('#meter')?.style.setProperty('--v', TODAY.limit ? Math.min(1, used / TODAY.limit) : 0);
-  const note = $('#leftNote');
-  if (note) note.textContent = `Дневной лимит — ${plural(TODAY.limit, 'отклик', 'отклика', 'откликов')} в сутки, обнуляется в 00:00 по Москве.`;
+function renderToday() {
   // До и после поиска сцена показывает день целиком; во время запуска — счёт этого запуска.
   if (!AG.on) {
     const b = $('#sent'); if (b) b.textContent = TODAY.base;
@@ -1051,7 +1046,7 @@ ACT['theme-flip'] = () => {
   applyTheme();
   const [i, t] = themeLabel(), b = $('#sideTheme'); if (b) b.innerHTML = `${i}<span>${t}</span>`;
 };
-// «Сегодня» и воронка: на компьютере — внизу меню, на телефоне — на главной
+// карточки .plan (подсказка по запросам): на компьютере — внизу меню, на телефоне — на главной
 function sidePlace() {
   const low = $('#sideCards'), colB = $('#home .colB'); if (!low || !colB) return;
   $$('.card.plan', WIDE.matches ? colB : low).forEach(c => (WIDE.matches ? low : colB).append(c));
@@ -1072,7 +1067,6 @@ function sideBuild() {
 
 liveReady.then(async () => {
   if (!LIVE) return;
-  $('#left').textContent = '…'; // до ответа сервера не показываем демо-число
   loadToday();
   setInterval(() => { if (!document.hidden && !AG.on) loadToday(); }, 60000); // отклики по расписанию и сброс в полночь
 
@@ -1110,18 +1104,7 @@ liveReady.then(async () => {
 
   // Выдуманные цифры на главной прячем, подписи счётчика — честные.
   $$('#qn, [data-act="demo"]').forEach(e => { e.hidden = true; }); // демо подмешивало бы выдуманные события
-  // Карточки «Сегодня» и «Воронка» вернулись, но считают только настоящие события поиска.
-  const homeFunnel = () => {
-    const f = $('.plan .fun'); if (!f) return;
-    const all = AG.events.length, ok = AG.events.filter(e => !e.reason).length, sent = AG.events.filter(e => e.sent).length;
-    const rows = [['Найдено', all], ['Прошли отбор', ok], ['Отклики', sent]];
-    f.innerHTML = rows.map(([l, v]) => `<div class="fr" role="row"><span class="fl" role="cell">${l}</span><span class="ft" role="cell"><i style="--w:${all ? v / all : 0};--d:0ms"></i></span><b class="mono" role="cell">${v}</b></div>`).join('');
-    const why = {}; AG.events.filter(e => e.reason).forEach(e => { why[e.reason] = (why[e.reason] || 0) + 1; });
-    const chips = $('.plan .fun ~ .chips'); if (chips) chips.innerHTML = Object.entries(why).map(([l, v]) => `<span class="chip static">${esc(l)} <b class="mono">−${v}</b></span>`).join('') || '<span class="t3 sm">Запустите поиск, и здесь появится причина отсева.</span>';
-  };
-  $('.plan .fun')?.closest('.card')?.querySelector('.cap')?.replaceChildren('ВОРОНКА · ПОСЛЕДНИЙ ПОИСК');
-  homeFunnel();
-  onLiveCount = (sent) => { homeFunnel(); renderToday(sent); };
+  onLiveCount = () => renderToday();
   $('.cnt .cut').firstChild.textContent = '✕ отсеяно: ';
   renderSet(); renderQChips();
 

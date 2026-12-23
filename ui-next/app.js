@@ -255,7 +255,6 @@ const SLABEL = { run: ['работает', 'g', ''], pause: ['на паузе', 
 function renderHome() {
   const promo = p => `<button type="button" class="promo ${p.glow ? 'glow' : ''}" data-act="${p.act}" style="--c:${p.c}"><b>${p.big}</b>${p.s ? `<small>${p.s}</small>` : ''}<svg class="art" viewBox="0 0 80 80" aria-hidden="true">${ART[p.art]}</svg></button>`;
   const swb = ([k, l, i, lock, c, g]) => `<button type="button" class="swb ${k === APP.src ? 'on' : ''} ${lock ? 'lock' : ''}" style="--c:${c};--g:${g}" data-src="${k}" role="tab" aria-selected="${k === APP.src}" aria-label="${l}"><span class="swi">${SRC_BRAND[k] && window.CJBrandIcon ? CJBrandIcon(SRC_BRAND[k], 20) : ic(i, 19)}${lock ? `<span class="swk">${ic('lock', 9)}</span>` : ''}</span><span class="swl"><span>${l}</span></span></button>`;
-  const max = D.funnel[0][1];
   $('#home').innerHTML = `<div class="wrap home"><div class="colA">
     <div class="promos">${PROMOS.map(promo).join('')}</div>
     <div class="agsec">
@@ -284,15 +283,6 @@ function renderHome() {
       <button type="button" class="btn w" data-act="qn-ok">Хорошо</button></div>
   </div><div class="colB">
     <div class="hnav"><button type="button" class="rb" data-tab="set"><i>${ic('cog', 22)}</i>Настройки</button><button type="button" class="rb" data-tab="stats"><i>${ic('chat', 22)}</i>Общение</button><button type="button" class="rb" data-act="analytics"><i>${ic('stats', 22)}</i>Аналитика</button><button type="button" class="rb" data-act="need"><i>${ic('bell', 22)}<b class="rbadge" data-need></b></i>Действия</button><button type="button" class="rb" data-act="forms"><i>${ic('doc', 22)}</i>Компании</button></div>
-    <div class="card plan"><div class="ph"><span class="cap">СЕГОДНЯ · HH.RU</span><button type="button" class="pill" data-act="archive">${ic('paper', 14)} архив</button></div>
-      <div class="hero-row"><b class="hero" id="left">${D.limit}</b><span class="t2 sm">откликов осталось<br>до суточного лимита</span></div>
-      <div class="meter" aria-hidden="true"><i id="meter"></i></div>
-      <p class="sm t3" id="leftNote">Лимит hh — ${D.limit} откликов в сутки, обнуляется в 00:00 по Москве.</p></div>
-    <div class="card plan"><span class="cap">ВОРОНКА HH · 7 ДНЕЙ</span>
-      <div class="fun" role="table" aria-label="Воронка вакансий за 7 дней">${D.funnel.map(([l, v], i) => `<div class="fr" role="row" tabindex="0" data-tip="${Math.round(v / max * 100)}% от найденного"><span class="fl" role="cell">${l}</span><span class="ft" role="cell"><i style="--w:${v / max};--d:${i * 90}ms"></i></span><b class="mono" role="cell">${v}</b></div>`).join('')}</div>
-      <span class="cap">ЧТО СУЗИЛО ПОИСК</span>
-      <div class="chips">${D.narrowed.map(([l, v]) => `<span class="chip static">${l} <b class="mono">−${v}</b></span>`).join('')}</div>
-      <button type="button" class="btn w" data-act="skips">Посмотреть отсеянное</button></div>
     <button type="button" class="btn w dashed" data-act="demo">${ic('play', 16)} Сценарии прототипа</button>
   </div></div>`;
   Scene.mount($('#scene'));
@@ -326,12 +316,11 @@ function switchSrc(k) {
 }
 
 /* сцена: счётчики, подписи, поток событий */
-let onLiveCount = null; // настоящий режим: карточки «Сегодня»/«Воронка» живут по событиям поиска
+let onLiveCount = null; // настоящий режим: счёт сцены живёт по событиям поиска
 function setCount(sent, cut) {
   const s = $('#sent'); if (s.textContent !== String(sent)) { s.textContent = sent; restart(s, 'bump'); }
   const c = $('#cut'); if (c.textContent !== String(cut)) { c.textContent = cut; restart(c.parentElement, 'bump'); }
-  $('#left').textContent = Math.max(0, D.limit - sent);
-  $('#meter').style.setProperty('--v', Math.min(1, sent / D.limit));
+
 }
 let nightT;
 function onState(st) {

@@ -561,15 +561,13 @@
     if (HUB.ui.refreshing) return;
     HUB.ui.refreshing = true;
     try {
-      const [snap, status, funnel] = await Promise.all([
+      const [snap, status] = await Promise.all([
         api('/api/settings/hub'),
-        api('/api/status').catch(() => null),
-        api('/api/analytics/funnel').catch(() => null)
+        api('/api/status').catch(() => null)
       ]);
       HUB.snap = snap;
       HUB.status = status;
       HUB.ui.loadError = '';
-      HUB.funnel = funnel || { applied: 0, replied: 0, interview: 0, test_task: 0, offer: 0, rejected: 0 };
       HUB.ui.lastError = '';
       HUB.hhCounts = null;
       ensureCatalogs();
@@ -605,14 +603,7 @@
       const html = '<button type="button" class="tab side-only sh-nav-forms" data-tab="co" aria-label="Компании"><svg class="i" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20.5h16M6 20.5V6.5l7-3v17M13 9.5h5v11"/><path d="M9 9h1M9 12.5h1M9 16h1M15.5 13h0M15.5 16.5h0"/></svg><span>Компании</span></button>';
       if (setTab) setTab.insertAdjacentHTML('beforebegin', html); else tabs.insertAdjacentHTML('beforeend', html);
     }
-    if (!q('.sh-side', tabs)) {
-      tabs.insertAdjacentHTML('beforeend',
-        '<div class="sh-side" aria-label="Сводка CrossJob">' +
-        '<div class="sh-side-card sh-side-limit" id="shSideLimit"></div>' +
-        '<div class="sh-side-card sh-side-funnel" id="shSideFunnel"></div>' +
-        '</div>');
-    }
-    updateSideWidgets();
+    updateHomeStats();
   }
   // L18: на карточках площадок на Главной — настоящие цифры вместо демо-констант сцен.
   const HOME_STATS = { habr_career: ['hb', 'habr'], linkedin: ['li', 'linkedin'], avito: ['avito', 'avito'], geekjob: ['geekjob', 'geekjob'], getmatch: ['getmatch', 'getmatch'] };
@@ -630,35 +621,7 @@
       if (cutEl) cutEl.textContent = cut; // отсеяно ИИ в последний заход
     });
   }
-  function updateSideWidgets() {
-    const limitBox = document.getElementById('shSideLimit');
-    const funBox = document.getElementById('shSideFunnel');
-    updateHomeStats();
-    if (!limitBox || !funBox || !HUB.snap) return;
-    const today = HUB.snap.hh.today || { limit: 30, sent: 0, left: 30 };
-    const used = Math.max(0, Number(today.limit) - Number(today.left));
-    const usedPct = today.limit ? Math.min(100, Math.round(used / today.limit * 100)) : 0;
-    limitBox.innerHTML =
-      '<div class="sh-side-cap"><span>Сегодня · hh.ru</span><span class="sh-side-dot" style="background:' + (HUB.snap.hh.connected ? '#34D399' : '#5B6170') + '"></span></div>' +
-      '<div class="sh-side-big mono">' + h(today.left) + '</div>' +
-      '<div class="sh-side-label">откликов осталось<br>до суточного лимита</div>' +
-      '<div class="sh-side-meter"><i style="width:' + usedPct + '%"></i></div>' +
-      '<div class="sh-side-foot"><span>' + h(used) + ' из ' + h(today.limit) + '</span><b class="mono">' + usedPct + '%</b></div>';
-    const f = HUB.funnel || {};
-    const applied = Number(f.applied) || 0;
-    const responses = (Number(f.replied) || 0) + (Number(f.interview) || 0) + (Number(f.test_task) || 0) + (Number(f.offer) || 0) + (Number(f.rejected) || 0);
-    const invites = (Number(f.interview) || 0) + (Number(f.offer) || 0);
-    const rejects = Number(f.rejected) || 0;
-    const row = (label, val, color, max) => {
-      const p = max ? Math.max(3, Math.round(val / max * 100)) : 0;
-      return '<div class="sh-fun-row"><span>' + label + '</span><b>' + shNum(val) + '</b><div class="sh-fun-bar"><i style="width:' + Math.min(100, p) + '%;--fc:' + color + '"></i></div></div>';
-    };
-    funBox.innerHTML = '<div class="sh-side-cap"><span>Воронка · всё время</span></div>' +
-      row('Отправлено', applied, '#6366F1', applied) +
-      row('Ответили', responses, '#38BDF8', applied) +
-      row('Приглашения', invites, '#34D399', applied) +
-      row('Отказы', rejects, '#FF3B30', applied);
-  }
+  function updateSideWidgets() { updateHomeStats(); }
 
   /* ────────────────────────────── UI builders ────────────────────────────── */
   function icTile(icon, color) {

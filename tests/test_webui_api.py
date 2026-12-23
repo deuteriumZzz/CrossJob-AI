@@ -975,3 +975,20 @@ def test_web_channels_save_into_their_own_block_and_switch_the_scan_on(client):
     assert ctx.config["telegram_web"]["schedule_enabled"] is True and api._bg_due(ctx, api.TG_WEB) is True
     assert client.post("/api/settings/telegram", json={"web_channels": []}).json()["web_channels"] == []
     assert api._bg_due(api.get_ctx(), api.TG_WEB) is False  # пустой список — не читаем
+
+
+def test_status_tells_which_platform_is_on_turn(client):
+    from types import SimpleNamespace
+
+    from src.webui import api
+
+    ctx = api.get_ctx()
+    assert client.get("/api/status").json()["now"] is None
+    alive = SimpleNamespace(is_alive=lambda: True)
+    old = ctx.scheduler_thread, ctx.scheduler
+    try:
+        ctx.scheduler_thread = alive
+        ctx.scheduler = SimpleNamespace(current={"source": "linkedin", "since": "2026-12-24T10:00:00", "cycle": True}, paused=False)
+        assert client.get("/api/status").json()["now"] == {"source": "linkedin", "since": "2026-12-24T10:00:00", "cycle": True}
+    finally:
+        ctx.scheduler_thread, ctx.scheduler = old

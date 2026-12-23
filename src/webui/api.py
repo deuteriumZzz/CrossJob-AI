@@ -911,6 +911,9 @@ def get_status(ctx: AppContext = Depends(get_ctx)) -> dict:
             daemon_running and ctx.scheduler is not None and ctx.scheduler.paused
         ),
         "sources": sources,
+        # Кто ходит прямо сейчас: ход планировщика (24/7 или по расписанию) или
+        # «Запустить сейчас». Главная по нему оживляет сцену и следует за ботом.
+        "now": _now_running(ctx, daemon_running),
         "pause_all": pause_state(ctx.output_folder),
         "telegram_gateway": gateway_state(),
         "chat_checks": chat_checks,
@@ -5985,6 +5988,15 @@ def post_run_now_stop(ctx: AppContext = Depends(get_ctx)) -> dict:
     if running and ctx.run_now_stop_event is not None:
         ctx.run_now_stop_event.set()
     return {"stopping": running}
+
+
+def _now_running(ctx: AppContext, daemon_running: bool) -> Optional[dict]:
+    current = ctx.scheduler.current if daemon_running and ctx.scheduler is not None else None
+    if current:
+        return dict(current)
+    if ctx.run_now_thread is not None and ctx.run_now_thread.is_alive() and ctx.run_now_current_source:
+        return {"source": ctx.run_now_current_source, "since": None, "cycle": False}
+    return None
 
 
 @app.get("/api/run-now/status")

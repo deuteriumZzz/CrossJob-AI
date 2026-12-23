@@ -293,3 +293,26 @@ def test_continuous_cycle_runs_platform_before_collectors():
         )
         scheduler.run_once()
         assert calls == ["headhunter", "company_sites"]
+
+
+def test_scheduler_knows_which_source_is_on_turn_and_forgets_after():
+    with tempfile.TemporaryDirectory() as tmp:
+        seen = []
+        holder = {}
+
+        def hh(p, k):
+            seen.append(holder["s"].current)
+
+        def boom(p, k):
+            seen.append(holder["s"].current)
+            raise RuntimeError("x")
+
+        holder["s"] = scheduler = _make_scheduler(
+            tmp,
+            parameters={"headhunter": {"schedule_enabled": True}, "geekjob": {"schedule_enabled": True}},
+            source_map={"headhunter": hh, "geekjob": boom},
+        )
+        scheduler.run_once()
+        assert [c["source"] for c in seen] == ["headhunter", "geekjob"]
+        assert seen[0]["since"] == "2026-08-20T10:00:00" and seen[0]["cycle"] is False
+        assert scheduler.current is None  # ход закончился (и с ошибкой тоже) — никто не ходит
