@@ -23,7 +23,6 @@ BACKUP_FILES = (
     ".hr_reply_drafts.json",
     # hh: анкета, стадии, расписание, отсеянное, настройки нейросети
     "../hh/profile.json",
-    "../hh/stages.json",
     "../hh/schedule.json",
     "../hh/skipped.jsonl",
     "../hh/config.toml",

@@ -1,0 +1,58 @@
+"""M3.1: одна переписка на все площадки — один формат диалога."""
+import json
+
+from tests.test_webui_api import client  # noqa: F401 — фикстура
+from src.webui import api
+
+HH_ITEM = {"id": 7, "title": "Python-разработчик", "company": "Ромашка", "logo": "", "salary": "200 000 ₽",
+           "vacancy": "123", "last": "Когда удобно созвониться?", "time": "2026-12-22T10:00:00", "mine": False,
+           "unread": 2, "state": "INVITATION"}
+
+
+def test_chats_merge_platforms_in_one_format(client, monkeypatch):  # noqa: F811
+    (api._data_folder / "hh").mkdir()
+    (api._data_folder / "hh" / "resumes.json").write_text("[]")
+    calls = []
+
+    def fake_hh(command, value=""):
+        calls.append(json.loads(value))
+        return {"items": [HH_ITEM], "next": "c2"}
+
+    monkeypatch.setattr(api, "_query_hh", fake_hh)
+    monkeypatch.setattr(api, "get_telegram_conversations", lambda ctx: [
+        {"contact": "hr_anna", "last_activity_at": "2026-12-21T09:00:00",
+         "last_message": {"direction": "out", "text": "Добрый день!"}, "unread": False}])
+    out = client.get("/api/chats").json()
+    hh, tg = out["items"]
+    assert (hh["platform"], hh["id"], hh["state"], hh["state_label"], hh["unread"]) == ("headhunter", "7", "invited", "приглашение", 2)
+    assert hh["link"] == "https://hh.ru/vacancy/123" and hh["external_id"] == "123"
+    assert (tg["platform"], tg["id"], tg["title"], tg["mine"]) == ("telegram", "hr_anna", "@hr_anna", True)
+    assert out["next"] == "c2" and calls[0]["action"] == "list"
+    # следующая страница — только hh, Telegram уже пришёл целиком
+    assert [i["platform"] for i in client.get("/api/chats?cursor=c2").json()["items"]] == ["headhunter"]
+    assert calls[1]["cursor"] == "c2"
+
+
+def test_chats_error_of_one_platform_does_not_hide_others(client, monkeypatch):  # noqa: F811
+    (api._data_folder / "hh").mkdir()
+    (api._data_folder / "hh" / "resumes.json").write_text("[]")
+
+    def broken(command, value=""):
+        raise api.HTTPException(502, "hh не ответил")
+
+    monkeypatch.setattr(api, "_query_hh", broken)
+    monkeypatch.setattr(api, "get_telegram_conversations", lambda ctx: [{"contact": "hr", "last_message": None}])
+    out = client.get("/api/chats").json()
+    assert out["errors"] == {"headhunter": "hh не ответил"}
+    assert [i["platform"] for i in out["items"]] == ["telegram"]
+
+
+def test_chat_actions_route_to_platform(client, monkeypatch):  # noqa: F811
+    sent = []
+    monkeypatch.setattr(api, "_query_hh", lambda c, v="": sent.append(json.loads(v)) or "Готов созвониться завтра")
+    assert client.post("/api/chats/headhunter/7/draft").json() == {"drafts": ["Готов созвониться завтра"]}
+    assert client.post("/api/chats/headhunter/7/send", json={"text": "Добрый день"}).json() == {"ok": True}
+    assert sent[-1] == {**sent[-1], "action": "send", "chat_id": 7, "text": "Добрый день"}
+    assert client.post("/api/chats/headhunter/7/send", json={"text": "  "}).status_code == 400
+    assert client.get("/api/chats/avito/1").status_code == 404  # у площадки нет адаптера
+    assert client.post("/api/chats/telegram/hr/leave").status_code == 400

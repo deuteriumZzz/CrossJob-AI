@@ -329,3 +329,33 @@
   .ah-period { order: 5; width: 100%; }
 }
 .ah-period button, .ah-seg button, .ah-fb button { display: inline-flex; align-items: center; justify-content: center; text-align: center; }
+
+/* ── M3.2: одна переписка ── */
+.ah-chat-list { display: flex; flex-direction: column; gap: 6px; }
+.ah-chat-item { display: flex; align-items: center; gap: 6px; animation: apUp .32s cubic-bezier(.22, 1, .36, 1) var(--d, 0ms) backwards; }
+.ah-chat-row2 { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, .06); background: #121419; text-align: left; transition: background .15s, border-color .15s, transform .12s; }
+.ah-chat-row2:hover { background: #161922; border-color: rgba(255, 255, 255, .12); }
+.ah-chat-row2:active { transform: scale(.99); }
+.ah-chat-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ah-chat-t b { color: #F2F4F7; font: 600 13px/1.3 Inter, system-ui, sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ah-chat-t small { color: #7E8494; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ah-chat-t .ah-chat-last { color: #9BA1AF; }
+.ah-chat-t .ah-chat-task { color: #FBBF24; }
+.ah-chat-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.ah-chat-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #FF3B30; color: #fff; font-size: 10px; line-height: 18px; text-align: center; }
+.ah-chat-go { flex: none; min-height: 34px; font-size: 11.5px; }
+.ah-chat-body { display: flex; flex-direction: column; gap: 10px; }
+.ah-chat-tail { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+.ah-chat-app { border: 1px solid rgba(255, 255, 255, .07); border-radius: 14px; background: #13151B; padding: 10px 12px; }
+.ah-chat-app summary { cursor: pointer; display: flex; align-items: center; gap: 7px; color: #CDD1DA; font: 550 12px/1.3 Inter, system-ui, sans-serif; list-style: none; }
+.ah-chat-app summary::-webkit-details-marker { display: none; }
+.ah-chat-app[open] summary { margin-bottom: 10px; }
+.ah-chat-app #ahDetail { display: flex; flex-direction: column; gap: 12px; }
+.ah-chat-leave { align-self: center; color: #FF8A82; font-size: 11.5px; }
+.ah-chat-link { display: inline-flex; align-items: center; gap: 4px; }
+@media (prefers-reduced-motion: reduce) { .ah-chat-item { animation: none; } }
+.ah-quiz { display: flex; flex-direction: column; gap: 10px; }
+.ah-q { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .07); background: #101218; }
+.ah-q b { color: #E9EBF0; font: 550 12.5px/1.4 Inter, system-ui, sans-serif; }
+.ah-q textarea { padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .1); background: #0C0E12; color: #E9EBF0; font: 13px/1.45 Inter, system-ui, sans-serif; resize: vertical; }
+.ah-q-out { margin: 0; color: #B6BBC6; font-size: 12px; line-height: 1.5; white-space: pre-wrap; }

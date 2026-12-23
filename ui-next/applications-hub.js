@@ -339,33 +339,223 @@
       '</button>';
   }
 
-  /* ────────────────────────────── chats view ────────────────────────────── */
+  /* ─────────────── переписка: одна на все площадки (M3.2) ─────────────── */
+  // Диалоги с /api/chats в одном формате; у каждой площадки свой адаптер на
+  // сервере. Здесь только список, фильтры и один чат-лист.
+  const CH = { items: [], next: '', loading: false, loaded: false, errors: {}, platform: 'all', kind: 'all', q: '' };
+  const CHAT_KINDS = [['all', 'Все'], ['need', 'Нужно действие'], ['wrote', 'Не отвечено'], ['silent', 'Молчат'], ['discard', 'Отказы']];
+  // L1: задача из письма работодателя — анкета по ссылке или «напишите в Telegram»
+  function chatTaskOf(c) {
+    if (c.mine || !c.last || c.state === 'rejected') return null;
+    const link = (c.last.match(/https:\/\/(?!hh\.ru)[^\s)<>"]+[^\s)<>".,;]/) || [])[0];
+    if (link && (!URL.canParse || URL.canParse(link))) return { label: 'Анкета', note: 'заполнить на ' + new URL(link).host, url: link };
+    const nick = (c.last.match(/(?:t\.me\/|(?<![\w.])@)([A-Za-z]\w{4,})/) || [])[1];
+    if (nick && c.platform !== 'telegram') return { label: 'Написать', note: 'написать в Telegram @' + nick, url: 'https://t.me/' + nick };
+    return null;
+  }
+  function chatKind(c) {
+    if (c.state === 'rejected') return 'discard';
+    if (chatTaskOf(c) || c.unread || c.state === 'invited') return 'need';
+    if (c.mine || !c.last) return 'silent';
+    return 'wrote';
+  }
+  // старые части live.js («Напомнить», значок на вкладке) читают CHAT.items
+  function syncLive() {
+    try {
+      if (typeof CHAT !== 'undefined') CHAT.items = CH.items.filter(c => c.raw).map(c => c.raw);
+      if (typeof sideNeed === 'function') sideNeed();
+    } catch (e) { /* live.js не загрузился */ }
+    const n = CH.items.filter(c => chatKind(c) === 'need').length;
+    const tab = document.querySelector('#tabs [data-tab="stats"]');
+    const badge = tab && tab.querySelector('.tbadge');
+    if (badge) { badge.textContent = n > 99 ? '99+' : n; badge.hidden = !n; }
+    document.querySelectorAll('[data-need]').forEach(x => { x.textContent = n; x.hidden = !n; });
+  }
+  async function loadChats() {
+    if (CH.loading) return;
+    CH.loading = true;
+    renderChats();
+    try {
+      let cursor = '', items = [], errors = {};
+      for (let i = 0; i < 5; i++) {
+        const r = await fetch('/api/chats' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''), { headers: { Accept: 'application/json' } });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const page = await r.json();
+        items = items.concat(page.items || []);
+        errors = Object.assign(errors, page.errors || {});
+        cursor = page.next || '';
+        Object.assign(CH, { items: items, next: cursor, errors: errors, loaded: true });
+        syncLive();
+        renderChats();
+        if (!cursor) break;
+      }
+    } catch (e) {
+      CH.errors = { all: e.message || 'нет связи' };
+    }
+    CH.loading = false;
+    renderChats();
+  }
+  function chatTime(t) {
+    if (!t) return '';
+    const d = new Date(t);
+    return isNaN(d) ? '' : d.toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+  function chatRowHtml(c, i) {
+    const task = chatTaskOf(c);
+    const logo = typeof coLogo === 'function' ? coLogo(c.company && c.platform !== 'telegram' ? c.company : c.title, '', 38, c.logo) : '';
+    const sub = [c.platform === 'telegram' ? '' : c.company, c.state_label, chatTime(c.time)].filter(Boolean).join(' · ');
+    return '<div class="ah-chat-item" style="--d:' + Math.min(i, 10) * 24 + 'ms"><button type="button" class="ah-chat-row2" data-ah-chat="' + esc(c.platform + ':' + c.id) + '">' + logo +
+      '<span class="ah-chat-t"><b>' + esc(c.title) + '</b><small>' + esc(sub) + '</small>' +
+      (task ? '<small class="ah-chat-task">' + esc(task.note) + '</small>' : c.last ? '<small class="ah-chat-last">' + (c.mine ? 'Вы: ' : '') + esc(c.last.slice(0, 110)) + '</small>' : '') + '</span>' +
+      '<span class="ah-chat-side"><span class="ah-card-plat">' + brand(c.platform, 14) + '</span>' + (c.unread ? '<span class="ah-chat-badge mono">' + c.unread + '</span>' : '') + '</span></button>' +
+      (task ? '<a class="ah-btn outline ah-chat-go" href="' + esc(task.url) + '" target="_blank" rel="noopener noreferrer">' + esc(task.label) + ' ' + icon('up', 12) + '</a>' : '') + '</div>';
+  }
+  function chatsListHtml() {
+    if (!CH.loaded) {
+      return CH.errors.all ? '<div class="ah-empty"><b>Не удалось загрузить переписку</b><p>' + esc(CH.errors.all) + '</p><button type="button" class="ah-btn outline" data-ah-action="chats-retry">Повторить</button></div>'
+        : '<div class="ah-loading"><i class="ah-spin"></i><span>Собираю переписку с площадок…</span></div>';
+    }
+    const byPlat = CH.platform === 'all' ? CH.items : CH.items.filter(c => c.platform === CH.platform);
+    const qv = CH.q.trim().toLowerCase();
+    const scoped = qv ? byPlat.filter(c => (c.title + ' ' + c.company + ' ' + c.last).toLowerCase().includes(qv)) : byPlat;
+    const list = CH.kind === 'all' ? scoped : scoped.filter(c => chatKind(c) === CH.kind);
+    const platforms = Array.from(new Set(CH.items.map(c => c.platform)));
+    const pchips = platforms.length > 1 ? '<div class="ah-status-chips" role="group" aria-label="Площадка">' + [['all', 'Все']].concat(platforms.map(p => [p, sourceLabel(p)])).map(p =>
+      '<button type="button" class="ah-chip' + (CH.platform === p[0] ? ' on' : '') + '" data-ah-chat-plat="' + p[0] + '" aria-pressed="' + (CH.platform === p[0]) + '">' + (p[0] === 'all' ? '' : brand(p[0], 13)) + esc(p[1]) + ' <span class="mono">' + (p[0] === 'all' ? CH.items.length : CH.items.filter(c => c.platform === p[0]).length) + '</span></button>').join('') + '</div>' : '';
+    const kchips = '<div class="ah-status-chips" role="group" aria-label="Что с диалогом">' + CHAT_KINDS.map(k =>
+      '<button type="button" class="ah-chip' + (CH.kind === k[0] ? ' on' : '') + '" data-ah-chat-kind="' + k[0] + '" aria-pressed="' + (CH.kind === k[0]) + '">' + k[1] + ' <span class="mono">' + (k[0] === 'all' ? scoped.length : scoped.filter(c => chatKind(c) === k[0]).length) + '</span></button>').join('') + '</div>';
+    const errs = Object.keys(CH.errors).filter(k => k !== 'all').map(k => '<div class="ah-d-note"><span>' + esc(sourceLabel(k)) + '</span><b>' + esc(CH.errors[k]) + '</b></div>').join('');
+    const remind = CH.kind === 'silent' && typeof dueChats === 'function' && dueChats().length ? '<button type="button" class="ah-btn outline" data-ah-action="remind">' + icon('clock', 14) + '<span>Напомнить молчащим на hh · ' + dueChats().length + '</span></button>' : '';
+    const rows = list.length ? list.map(chatRowHtml).join('') : '<div class="ah-empty"><span class="ah-empty-art">' + icon('chat', 30) + '</span><b>' + (CH.items.length ? 'Здесь пусто' : 'Переписок пока нет') + '</b><p>' + (CH.items.length ? 'Смените фильтр.' : 'Когда работодатель напишет на hh или в Telegram, диалог появится здесь.') + '</p></div>';
+    return '<div class="ah-feed-tools">' + pchips + kchips +
+      '<label class="ah-search">' + icon('search', 15) + '<input type="search" id="ahChatQ" value="' + esc(CH.q) + '" placeholder="Вакансия, компания или текст" aria-label="Поиск по переписке"></label></div>' +
+      errs + remind + '<div class="ah-chat-list" id="ahChatList">' + rows + '</div>' +
+      (CH.loading ? '<div class="ah-more"><span class="ah-live"><i></i>загружаю ещё…</span></div>' : '');
+  }
   function chatsHtml() {
-    // C5: в переписке только переписка — аналитика, офферы и отсеянное ушли
-    return '<div class="ah-chats"><div class="ah-chat-card">' +
-      '<div class="ah-chat-section-cap"><span class="ah-cap">HH.RU</span><span class="ah-chat-hint">поиск и разделы</span></div>' +
-      '<label class="ah-search ah-chat-search">' + icon('search', 15) + '<input type="search" id="chatq" placeholder="Вакансия или компания" aria-label="Поиск по переписке"></label>' +
-      '<div id="chats" class="stack"></div>' +
-      '<div class="ah-chat-section-cap ah-tg-cap"><span class="ah-cap">TELEGRAM</span><span class="ah-chat-hint">ответы в личке</span></div>' +
-      '<div id="tgchats" class="stack"></div>' +
-      '</div></div>';
+    return '<div class="ah-chats" id="ahChats">' + chatsListHtml() + '</div>';
+  }
+  function renderChats() {
+    const box = document.getElementById('ahChats');
+    if (box) box.innerHTML = chatsListHtml();
   }
   function initChats() {
-    const chatq = document.getElementById('chatq');
-    if (chatq) {
-      chatq.oninput = e => {
-        const qv = e.target.value.trim().toLowerCase();
-        $$('#chats [data-act^="chat:"]').forEach(r => { r.hidden = !!qv && !r.textContent.toLowerCase().includes(qv); });
-      };
-    }
-    if (!AH.live) return;
-    try {
-      if (typeof chatRows === 'function') chatRows();
-      if (typeof loadChats === 'function') loadChats();
-      if (typeof tgChats === 'function') tgChats();
-    } catch (e) { /* live модули могли не загрузиться */ }
+    if (!CH.loaded && !CH.loading) loadChats();
   }
-
+  function chatByKey(key) {
+    const i = key.indexOf(':');
+    return CH.items.find(c => c.platform === key.slice(0, i) && String(c.id) === key.slice(i + 1));
+  }
+  function chatForEntry(entry) {
+    return CH.items.find(c => c.platform === entry.source && c.external_id && String(c.external_id) === String(entry.external_id));
+  }
+  function bubble(m, c) {
+    return '<div class="bw ' + (m.mine ? 'me' : '') + '"><div class="b ' + (m.mine ? 'me' : '') + '">' + esc(m.text) + '</div><div class="b-time">' +
+      (m.mine ? (m.letter ? 'Ваш отклик · ' : '') : esc(m.who || c.company || c.title) + ' · ') + esc(chatTime(m.time)) + '</div></div>';
+  }
+  // L3: отклик открывается как чат — сверху вакансия и статус, первым — наше
+  // письмо, внизу поле ввода; этап и оценка отклика — прямо здесь
+  async function openChat(c) {
+    const api = '/api/chats/' + encodeURIComponent(c.platform) + '/' + encodeURIComponent(c.id);
+    const entry0 = c.external_id ? findEntry(c.platform, c.external_id) : null;
+    const stamp = c.state_label ? '<span class="ah-stamp ah-stamp-' + (c.state === 'invited' ? 'invitation' : c.state === 'rejected' ? 'rejected' : 'sent') + '">' + esc(c.state_label.toUpperCase()) + '</span>' : '';
+    const logo = typeof coLogo === 'function' ? coLogo(c.platform === 'telegram' ? c.title : c.company || c.title, '', 42, c.logo) : '';
+    const sub = (c.link ? '<a class="sub ah-chat-link" href="' + esc(c.link) + '" target="_blank" rel="noopener noreferrer">' + esc(c.platform === 'telegram' ? 'Открыть в Telegram' : c.company) + ' ' + icon('up', 11) + '</a>' : '<span class="sub">' + esc(c.company) + '</span>') +
+      (c.salary ? '<span class="sub mono"> · ' + esc(c.salary) + '</span>' : '');
+    const html = '<div class="sh-head app-h ah-d-head"><span class="ah-d-logo">' + logo + '</span><div class="grow"><h3 class="ell">' + esc(c.title) + '</h3>' + sub + '</div>' + stamp +
+      '<button type="button" class="sq" data-close aria-label="Закрыть">' + icon('close', 18) + '</button></div>' +
+      '<div class="sh-body chat ah-chat-body" id="ahChatBody"><div class="ah-loading"><i class="ah-spin"></i><span>Открываю переписку…</span></div></div>' +
+      '<form class="sh-foot chatbar" id="ahChatBar" hidden><input class="field" name="text" maxlength="4000" placeholder="Сообщение работодателю" aria-label="Сообщение работодателю" autocomplete="off"><button class="send" aria-label="Отправить">' + icon('send', 18) + '</button></form>';
+    try { window.open(html, { cls: 'tall ah-drawer', label: c.title, onClose: () => { AH.openEntry = null; } }); } catch (e) { return; }
+    const box = document.getElementById('ahChatBody'), bar = document.getElementById('ahChatBar');
+    const scroll = () => box.scrollTo({ top: box.scrollHeight, behavior: REDUCE ? 'auto' : 'smooth' });
+    const tail = () => box.querySelector('.ah-chat-tail');
+    const drafts = [];
+    async function send(text, btn) {
+      if (!text) return;
+      if (btn) btn.disabled = true;
+      try {
+        await post(api + '/send', { text: text });
+        c.last = text; c.mine = true; c.time = new Date().toISOString(); c.unread = 0;
+        const d = document.getElementById('ahDraft'); if (d) d.remove();
+        tail().insertAdjacentHTML('beforebegin', bubble({ mine: true, text: text, time: c.time }, c));
+        scroll(); toast('Отправлено'); syncLive(); renderChats();
+      } catch (e) { toast(e.message); } finally { if (btn) btn.disabled = false; }
+    }
+    async function draft(more) {
+      let card = document.getElementById('ahDraft');
+      if (!card) {
+        tail().insertAdjacentHTML('beforebegin', '<div class="draft" id="ahDraft"><div class="dh"><span class="cap red">' + icon('spark', 12) + ' Ответ агента</span><span class="sm t3">черновик, ещё не отправлен</span></div><p class="dt" id="ahDraftText"></p><div class="vars" id="ahDraftVars" hidden></div>' +
+          '<div class="da"><button type="button" class="btn red" data-ah-draft="send">Отправить</button><button type="button" class="btn" data-ah-draft="redo">' + icon('refresh', 15) + ' Переписать</button><button type="button" class="btn" data-ah-draft="vars">Варианты</button><button type="button" class="btn ghost" data-ah-draft="cancel">Отменить</button></div></div>');
+        card = document.getElementById('ahDraft');
+      }
+      const text = document.getElementById('ahDraftText');
+      text.innerHTML = '<span class="ah-live"><i></i>Агент пишет ответ…</span>';
+      scroll();
+      try {
+        const out = await post(api + '/draft', {});
+        if (!out.drafts || !out.drafts.length) { card.remove(); toast('Агент не предложил ответа'); return; }
+        drafts.push.apply(drafts, out.drafts);
+        text.textContent = out.drafts[0];
+        card.querySelector('[data-ah-draft="vars"]').textContent = 'Варианты ' + drafts.length;
+        if (more) showVars();
+      } catch (e) { card.remove(); toast(e.message); }
+    }
+    function showVars() {
+      const v = document.getElementById('ahDraftVars'); if (!v) return;
+      const cur = document.getElementById('ahDraftText').textContent;
+      v.hidden = false;
+      v.innerHTML = drafts.map((t, i) => '<button type="button" class="var ' + (t === cur ? 'on' : '') + '" data-ah-var="' + i + '">' + esc(t) + '</button>').join('');
+    }
+    box.onclick = ev => {
+      const d = ev.target.closest('[data-ah-draft]');
+      if (d) {
+        const k = d.dataset.ahDraft;
+        if (k === 'send') send(document.getElementById('ahDraftText').textContent.trim(), d);
+        else if (k === 'redo') draft(false);
+        else if (k === 'vars') { if (drafts.length < 3) draft(true); else showVars(); }
+        else if (k === 'cancel') { const n = document.getElementById('ahDraft'); if (n) n.remove(); }
+        return;
+      }
+      const v = ev.target.closest('[data-ah-var]');
+      if (v) { document.getElementById('ahDraftText').textContent = drafts[+v.dataset.ahVar]; showVars(); return; }
+      const o = ev.target.closest('[data-ah-opt]');
+      if (o) { send(o.textContent, o); return; }
+      if (ev.target.closest('[data-ah-chat-ask]')) { draft(false); return; }
+      if (ev.target.closest('[data-ah-chat-leave]')) {
+        if (!confirm('Выйти из чата на hh? Вернуться в него будет нельзя.')) return;
+        post(api + '/leave', {}).then(() => { CH.items = CH.items.filter(x => x !== c); syncLive(); renderChats(); if (typeof close === 'function') close(); }).catch(e => toast(e.message));
+      }
+    };
+    bar.onsubmit = ev => {
+      ev.preventDefault();
+      const f = bar.elements.text, text = f.value.trim();
+      if (!text) return;
+      send(text, bar.querySelector('.send')).then(() => { f.value = ''; });
+    };
+    try {
+      const r = await fetch(api + (c.external_id ? '?external_id=' + encodeURIComponent(c.external_id) : ''), { headers: { Accept: 'application/json' } });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || 'Сервер не ответил');
+      c.unread = 0; syncLive(); renderChats();
+      const entry = entry0 || d.application;
+      AH.openEntry = entry || null;
+      const letter = entry && entry.cover_letter ? bubble({ mine: true, letter: true, text: entry.cover_letter, time: entry.applied_at }, c) : '';
+      const msgs = d.messages || [];
+      const opts = (d.options || []).length ? '<div class="chips c-opts">' + d.options.map(o => '<button type="button" class="chip" data-ah-opt>' + esc(o) + '</button>').join('') + '</div>' : '';
+      const app = entry ? '<details class="ah-chat-app"' + (entry.stage ? ' open' : '') + '><summary>' + icon('list', 14) + ' Отклик: этап и оценка</summary><div id="ahDetail" data-compact="1">' + appBlock(entry) + '</div></details>' : '';
+      box.innerHTML = letter + msgs.map(m => bubble(m, c)).join('') + opts +
+        '<div class="ah-chat-tail">' + (d.writable ? '' : '<p class="ah-d-stage-hint">В этот чат писать нельзя.</p>') +
+        (d.writable && msgs.length ? '<button type="button" class="ah-btn outline w" data-ah-chat-ask>' + icon('spark', 14) + '<span>Предложить ответ</span></button>' : '') + app +
+        (c.platform === 'headhunter' ? '<button type="button" class="ah-link ah-chat-leave" data-ah-chat-leave>Выйти из чата</button>' : '') + '</div>';
+      bar.hidden = !d.writable;
+      scroll();
+      const last = msgs[msgs.length - 1];
+      if (d.writable && last && !last.mine) draft(false); // работодатель написал последним — агент сразу готовит ответ
+    } catch (e) {
+      box.innerHTML = '<div class="ah-empty"><b>Не открылось</b><p>' + esc(e.message) + '</p></div>';
+    }
+  }
 
   /* ────────────────────────────── detail ────────────────────────────── */
   function findEntry(source, externalId) {
@@ -397,9 +587,8 @@
     if (!AH.data) return;
     [AH.data.applications || [], AH.data.skipped_recent || []].forEach(list => list.forEach(e => { if (sameEntry(e, entry)) fn(e); }));
   }
-  function detailBody(entry) {
-    const o = outcomeOf(entry);
-    const sal = fmtSalary(entry.salary);
+  // этап, собеседование и оценка — одни и те же в шторке отклика и в чате
+  function appBlock(entry) {
     const isSkipped = String(entry.status || '').startsWith('skipped');
     const si = Math.max(0, STAGES.findIndex(s => s[0] === (entry.stage || '')));
     const stage = isSkipped ? '' : '<div class="ah-d-section"><span class="ah-cap">ЭТАП</span>' +
@@ -419,7 +608,15 @@
       (entry.interview_prep
         ? '<details class="ah-d-letter" open><summary>' + icon('spark', 14) + ' Подготовка к собеседованию</summary><p>' + esc(entry.interview_prep) + '</p></details>'
         : '<button type="button" class="ah-btn outline w" data-ah-action="prep">' + icon('spark', 14) + '<span>Подготовиться с ИИ</span></button>') +
+      '<button type="button" class="ah-btn outline w" data-ah-action="quiz">' + icon('chat', 14) + '<span>Тренажёр вопросов</span></button><div id="ahQuiz" class="ah-quiz"></div>' +
       '</div>' : '';
+    return stage + interview + fb;
+  }
+  function detailBody(entry) {
+    const o = outcomeOf(entry);
+    const sal = fmtSalary(entry.salary);
+    const isSkipped = String(entry.status || '').startsWith('skipped');
+    const chat = chatForEntry(entry);
     const statusOnSite = entry.last_known_state ? '<div class="ah-d-note"><span>Статус на площадке</span><b>' + esc(entry.last_known_state) + '</b></div>' : '';
     const gaps = (entry.gaps || []).length ? '<div class="ah-d-section"><span class="ah-cap">' + (isSkipped ? 'ПОЧЕМУ ОТСЕЯНО' : 'ЗАМЕТКИ ИИ') + '</span><ul class="ah-gaps">' + entry.gaps.slice(0, 6).map(g => '<li>' + esc(g) + '</li>').join('') + '</ul></div>' : '';
     const letter = entry.cover_letter ? '<details class="ah-d-letter"><summary>' + icon('paper', 14) + ' Сопроводительное письмо</summary><p>' + esc(entry.cover_letter) + '</p></details>' : '';
@@ -429,7 +626,8 @@
       '<div class="ah-d-hero-meta"><span class="ah-d-plat">' + brand(entry.source, 16) + esc(sourceLabel(entry.source)) + '</span><span>' + esc(fmtDate(entry.applied_at, true)) + '</span>' +
       (sal ? '<span class="mono">' + esc(sal) + '</span>' : '') + (entry.score != null ? '<span>совпадение ' + scoreText(entry.score) + '</span>' : '') + '</div></div>' +
       (entry.link ? '<a class="ah-btn primary w" href="' + esc(entry.link) + '" target="_blank" rel="noopener noreferrer">' + icon('up', 15) + ' Открыть вакансию</a>' : '') +
-      stage + interview + statusOnSite + fb + gaps + letter + skippedAction;
+      (chat ? '<button type="button" class="ah-btn outline w" data-ah-chat="' + esc(chat.platform + ':' + chat.id) + '">' + icon('chat', 15) + '<span>Переписка' + (chat.unread ? ' · новое' : '') + '</span></button>' : '') +
+      appBlock(entry) + statusOnSite + gaps + letter + skippedAction;
   }
   function openDetail(entry) {
     if (!entry) return;
@@ -444,7 +642,7 @@
   }
   function refreshDetail() {
     const box = document.getElementById('ahDetail');
-    if (box && AH.openEntry) box.innerHTML = detailBody(AH.openEntry);
+    if (box && AH.openEntry) box.innerHTML = box.dataset.compact ? appBlock(AH.openEntry) : detailBody(AH.openEntry);
   }
   async function post(url, body) {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -499,6 +697,31 @@
     a.href = '/api/applications/ics?' + new URLSearchParams({ source: entry.source, external_id: entry.external_id, start: at });
     a.download = '';
     document.body.append(a); a.click(); a.remove();
+  }
+  // тренажёр: вопросы по вакансии (сохраняются в журнале), ИИ разбирает ответ
+  async function quiz(btn) {
+    const entry = AH.openEntry, box = document.getElementById('ahQuiz');
+    if (!entry || !box) return;
+    btn.disabled = true;
+    box.innerHTML = '<span class="ah-live"><i></i>Составляю вопросы…</span>';
+    try {
+      const j = await post('/api/interview/questions', { source: entry.source, external_id: entry.external_id });
+      AH.quiz = j.questions || [];
+      btn.hidden = true;
+      box.innerHTML = AH.quiz.map((q, i) => '<div class="ah-q"><b>' + esc(q) + '</b><textarea rows="3" maxlength="3000" data-ah-q="' + i + '" placeholder="Ваш ответ" aria-label="Ваш ответ"></textarea>' +
+        '<button type="button" class="ah-btn outline" data-ah-action="quiz-check" data-i="' + i + '">Разобрать ответ</button><p class="ah-q-out" hidden></p></div>').join('');
+    } catch (e) { btn.disabled = false; box.textContent = e.message; }
+  }
+  async function quizCheck(btn) {
+    const entry = AH.openEntry, i = +btn.dataset.i;
+    const field = document.querySelector('[data-ah-q="' + i + '"]'), out = btn.nextElementSibling;
+    if (!entry || !field || !field.value.trim()) { if (field) field.focus(); return; }
+    btn.disabled = true; out.hidden = false; out.textContent = 'Разбираю…';
+    try {
+      const j = await post('/api/interview/feedback', { source: entry.source, external_id: entry.external_id, question: AH.quiz[i], answer: field.value.trim() });
+      out.textContent = j.feedback;
+    } catch (e) { out.textContent = e.message; }
+    btn.disabled = false;
   }
   async function prep(btn) {
     const entry = AH.openEntry;
@@ -626,6 +849,9 @@
     if (pick('[data-ah-view]', n => setView(n.dataset.ahView))) return;
     if (pick('[data-ah-stage]', n => setStage(n.dataset.ahStage))) return;
     if (pick('[data-ah-fb]', n => setFeedback(n.dataset.ahFb))) return;
+    if (pick('[data-ah-chat]', n => { const c = chatByKey(n.dataset.ahChat); if (!c) return; if (n.closest('.ov') && typeof close === 'function') close(); openChat(c); })) return;
+    if (pick('[data-ah-chat-plat]', n => { CH.platform = n.dataset.ahChatPlat; renderChats(); })) return;
+    if (pick('[data-ah-chat-kind]', n => { CH.kind = n.dataset.ahChatKind; renderChats(); })) return;
     const actEl = target.closest('[data-ah-action]');
     if (!actEl) return;
     const action = actEl.dataset.ahAction;
@@ -637,8 +863,21 @@
     if (action === 'apply-anyway') { applyAnyway(); return; }
     if (action === 'ics') { downloadIcs(); return; }
     if (action === 'prep') { prep(actEl); return; }
+    if (action === 'quiz') { quiz(actEl); return; }
+    if (action === 'quiz-check') { quizCheck(actEl); return; }
+    if (action === 'chats-retry') { CH.errors = {}; loadChats(); return; }
+    if (action === 'remind') { try { if (typeof ACT !== 'undefined' && ACT.remind) ACT.remind(); } catch (err) { /* ignore */ } return; }
   }
   function onDocInput(e) {
+    if (e.target && e.target.id === 'ahChatQ') {
+      CH.q = e.target.value;
+      const list = document.getElementById('ahChatList');
+      const tmp = document.createElement('div');
+      tmp.innerHTML = chatsListHtml();
+      const fresh = tmp.querySelector('#ahChatList');
+      if (list && fresh) list.innerHTML = fresh.innerHTML;
+      return;
+    }
     if (e.target && e.target.id === 'ahQ') {
       AH.q = e.target.value;
       AH.limit = 60;
@@ -663,6 +902,7 @@
     const stats = document.getElementById('stats');
     if (!stats || stats.hidden || document.hidden || AH.loading || AH.openEntry) return;
     if (document.activeElement && stats.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    if (AH.view === 'chats') return; // переписка грузится с площадок — по входу на вкладку, не по таймеру
     loadData(true).then(changed => { if (changed) updateShellDataOnly(); else if (AH.data) { const n = document.getElementById('ahUpdated'); if (n) n.textContent = updatedText(); } });
   }
   function wrapShow() {
@@ -685,7 +925,7 @@
     document.addEventListener('click', onDocClick);
     document.addEventListener('input', onDocInput);
     bindActs();
-    window.addEventListener('cj:live-ready', () => { bindActs(); loadData(false); });
+    window.addEventListener('cj:live-ready', () => { bindActs(); loadData(false); loadChats(); });
     setInterval(poll, POLL_MS);
     renderStats();
     window.CJAppsHub = { refresh: () => loadData(false), openArchive: openFeed, render: renderStats };

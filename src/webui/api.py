@@ -6759,39 +6759,6 @@ class HHChatRequest(BaseModel):
     vacancy: str = Field("", pattern=r"^\d{0,15}$")
 
 
-class HHStage(BaseModel):
-    chat_id: int
-    stage: Literal["", "test_task", "interview", "offer", "rejected"] = ""
-    when: str = Field("", pattern=r"^(\d{4}-\d\d-\d\dT\d\d:\d\d)?$")
-
-
-@app.get("/api/hh/stages")
-def get_hh_stages() -> dict:
-    return hh_interview.stages(_data_folder / "hh")
-
-
-@app.post("/api/hh/stages")
-def post_hh_stage(body: HHStage) -> dict:
-    hh_interview.set_stage(
-        _data_folder / "hh", str(body.chat_id), body.stage, body.when
-    )
-    return get_hh_stages()
-
-
-@app.get("/api/hh/ics")
-def get_hh_ics(start: str, title: str, chat_id: int) -> Response:
-    try:
-        moment = datetime.fromisoformat(start).astimezone()
-    except ValueError:
-        raise HTTPException(400, "Неверная дата")
-    link = f"https://hh.ru/chat/{chat_id}"
-    return Response(
-        build_ics(moment, title[:200], link, link, 60),
-        media_type="text/calendar",
-        headers={"Content-Disposition": 'attachment; filename="interview.ics"'},
-    )
-
-
 @app.get("/api/hh/profile")
 def get_hh_profile() -> dict:
     return {
@@ -6838,6 +6805,164 @@ def post_hh_chat(body: HHChatRequest, ctx: AppContext = Depends(get_ctx)) -> Any
         store = forms_agent.FormStore(ctx.config["outputFileDirectory"])
         forms_agent.collect_chat_forms(out.get("items") or [], store)
     return out
+
+
+# ── M3.1: одна переписка на все площадки ─────────────────────────────
+# Один формат диалога и у каждой площадки адаптер: список, сообщения,
+# отправить, черновик ИИ. Новая площадка с чатом = ещё один адаптер, экран
+# и эндпоинты не меняются. Площадки без чата в списке просто не появляются.
+
+_HH_CHAT_STATE = {
+    "INVITATION": ("invited", "приглашение"),
+    "INTERVIEW": ("invited", "собеседование"),
+    "DISCARD": ("rejected", "отказ"),
+    "HIRED": ("hired", "приняли"),
+    "RESPONSE": ("", "отклик"),
+}
+
+
+def _chat_application(ctx: AppContext, source: str, external_id: str = "", link: str = "") -> Optional[dict]:
+    """Отклик из журнала, к которому относится чат: его письмо идёт первым
+    сообщением, а этап и оценка правятся прямо в чате (L3)."""
+    if not (external_id or link):
+        return None
+    for entry in reversed(ctx.applied_log.find_by_company("")):
+        if entry.get("source") != source:
+            continue
+        if (external_id and str(entry.get("external_id")) == external_id) or (link and entry.get("link") == link):
+            return _hub_public_entry(entry)
+    return None
+
+
+def _hh_dialog(item: dict) -> dict:
+    state, label = _HH_CHAT_STATE.get(item.get("state") or "", ("", ""))
+    return {
+        "platform": "headhunter",
+        "id": str(item.get("id")),
+        "title": item.get("title") or "Чат",
+        "company": item.get("company") or "",
+        "logo": item.get("logo") or "",
+        "salary": item.get("salary") or "",
+        "link": f"https://hh.ru/vacancy/{item['vacancy']}" if item.get("vacancy") else "",
+        "external_id": item.get("vacancy") or "",
+        "state": state,
+        "state_label": label,
+        "unread": int(item.get("unread") or 0),
+        "last": item.get("last") or "",
+        "time": item.get("time") or "",
+        "mine": bool(item.get("mine")),
+        "raw": item,  # для «Напомнить» и задач из чата hh в live.js
+    }
+
+
+def _tg_dialog(row: dict) -> dict:
+    last = row.get("last_message") or {}
+    if not isinstance(last, dict):
+        last = {"text": str(last)}
+    contact = str(row.get("contact") or "")
+    return {
+        "platform": "telegram",
+        "id": contact,
+        "title": "@" + contact,
+        "company": "Telegram",
+        "logo": "",
+        "salary": "",
+        "link": f"https://t.me/{contact}",
+        "external_id": "",
+        "state": "",
+        "state_label": "",
+        "unread": 1 if row.get("unread") else 0,
+        "last": str(last.get("text") or ""),
+        "time": row.get("last_activity_at") or last.get("at") or "",
+        "mine": last.get("direction") == "out",
+    }
+
+
+@app.get("/api/chats")
+def get_chats(cursor: str = "", ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Все диалоги площадок в одном формате. cursor — следующая страница hh
+    (Telegram приходит целиком с первой страницей). Ошибка одной площадки
+    не прячет остальные — она уходит в errors."""
+    items: list[dict] = []
+    errors: dict[str, str] = {}
+    nxt = ""
+    if (_data_folder / "hh" / "resumes.json").exists():
+        try:
+            page = _query_hh("chat", HHChatRequest(action="list", cursor=cursor).model_dump_json())
+            items += [_hh_dialog(i) for i in page.get("items") or []]
+            nxt = page.get("next") or ""
+            from src.direct import forms_agent  # формы из чатов — на доску «Анкеты»
+
+            forms_agent.collect_chat_forms(page.get("items") or [], forms_agent.FormStore(ctx.config["outputFileDirectory"]))
+        except HTTPException as e:
+            errors["headhunter"] = str(e.detail)
+    if not cursor:
+        try:
+            items += [_tg_dialog(r) for r in get_telegram_conversations(ctx)]
+        except Exception as e:  # noqa: BLE001 — Telegram не подключён или не отвечает
+            errors["telegram"] = str(getattr(e, "detail", e))
+    return {"items": items, "next": nxt, "errors": errors}
+
+
+def _chat_platform(platform: str) -> str:
+    if platform not in ("headhunter", "telegram"):
+        raise HTTPException(404, "У этой площадки пока нет переписки")
+    return platform
+
+
+@app.get("/api/chats/{platform}/{chat_id}")
+def get_chat(platform: str, chat_id: str, external_id: str = "", ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Сообщения диалога: {messages: [{mine, text, time, who}], options,
+    writable, application} — application — отклик из журнала, если нашёлся."""
+    if _chat_platform(platform) == "headhunter":
+        d = _query_hh("chat", HHChatRequest(action="open", chat_id=int(chat_id)).model_dump_json())
+        return {**d, "application": _chat_application(ctx, "headhunter", external_id=external_id)}
+    conv = get_telegram_conversation(chat_id, ctx)
+    messages = conv.get("messages") or []
+    link = next((m.get("job_link") for m in messages if m.get("job_link")), "")
+    return {
+        "messages": [
+            {"mine": m.get("direction") == "out", "text": m.get("text") or "", "time": m.get("at") or "", "who": "@" + chat_id}
+            for m in messages
+            if m.get("text")
+        ],
+        "options": [],
+        "writable": _telegram_secrets(ctx) is not None,
+        "application": _chat_application(ctx, "telegram", link=link),
+    }
+
+
+class ChatSend(BaseModel):
+    text: str
+
+
+@app.post("/api/chats/{platform}/{chat_id}/send")
+def post_chat_send(platform: str, chat_id: str, body: ChatSend, ctx: AppContext = Depends(get_ctx)) -> dict:
+    if not body.text.strip():
+        raise HTTPException(400, "Пустое сообщение")
+    if _chat_platform(platform) == "headhunter":
+        _query_hh("chat", HHChatRequest(action="send", chat_id=int(chat_id), text=body.text).model_dump_json())
+    else:
+        post_telegram_message(chat_id, TelegramMessageSend(text=body.text), ctx)
+    return {"ok": True}
+
+
+@app.post("/api/chats/{platform}/{chat_id}/draft")
+def post_chat_draft(platform: str, chat_id: str, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Черновик ответа агента: только текст, отправляете вы."""
+    if _chat_platform(platform) == "headhunter":
+        text = _query_hh("chat", HHChatRequest(action="draft", chat_id=int(chat_id)).model_dump_json())
+        return {"drafts": [text] if text else []}
+    out = post_telegram_suggest(chat_id, ctx)
+    return {"drafts": [s.get("text") for s in out.get("suggestions") or [] if s.get("text")]}
+
+
+@app.post("/api/chats/{platform}/{chat_id}/leave")
+def post_chat_leave(platform: str, chat_id: str) -> dict:
+    if _chat_platform(platform) != "headhunter":
+        raise HTTPException(400, "Выйти из чата можно только на hh")
+    _query_hh("chat", HHChatRequest(action="leave", chat_id=int(chat_id)).model_dump_json())
+    return {"ok": True}
 
 
 @app.get("/api/hh/status")

@@ -41,18 +41,3 @@ def run(
         return answer
     lines = [line.strip("-• ") for line in answer.splitlines()]
     return [line for line in lines if line][:8]
-
-
-def stages(config_dir: Path) -> dict[str, Any]:
-    path = config_dir / "stages.json"
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-
-
-def set_stage(config_dir: Path, chat_id: str, stage: str, when: str) -> None:
-    data = stages(config_dir)
-    if stage or when:
-        data[chat_id] = {"stage": stage, "when": when}
-    else:
-        data.pop(chat_id, None)
-    config_dir.mkdir(parents=True, exist_ok=True)
-    (config_dir / "stages.json").write_text(json.dumps(data), encoding="utf-8")

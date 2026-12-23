@@ -846,34 +846,6 @@ function letterPreview() {
 }
 
 /* ---------- Telegram: переписки (сюда попадает всё, что отправлено с карточек) ---------- */
-async function tgChats() {
-  const box = $('#tgchats'); if (!box) return;
-  try {
-    const list = await tgApi('telegram/conversations');
-    box.innerHTML = list.length ? `<div class="card">${list.map((c, i) => `<button type="button" class="row tap" data-act="tgc:${i}"><i class="av">${esc(c.contact.slice(0, 2).toUpperCase())}</i><span class="t">@${esc(c.contact)}<small>${esc(String(c.last_message?.text ?? c.last_message ?? '').slice(0, 90))}</small></span>${c.unread ? '<span class="tag g">новое</span>' : ''}</button>`).join('')}</div>` : hint('Переписок пока нет. Ответьте на вакансию в «Каналах», и она появится здесь.');
-    list.forEach((c, i) => { ACT['tgc:' + i] = () => tgChat(c.contact); });
-  } catch (e) { box.innerHTML = hint(esc(e.message)); }
-}
-async function tgChat(contact) {
-  const path = `telegram/conversations/${encodeURIComponent(contact)}`;
-  sheet('@' + contact, `<div id="tgmsg">${spinner('Открываю переписку…')}</div>`);
-  try {
-    const conv = await tgApi(path);
-    const box = $('#tgmsg'); if (!box) return;
-    const bubble = m => `<div class="card pad"><small class="t2">${m.direction === 'out' ? 'Вы' : '@' + esc(contact)} · ${when(m.at)}</small><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(m.text)}</p></div>`;
-    box.innerHTML = `<div class="stack">${conv.messages.map(bubble).join('')}
-      <form class="stack" data-form="tg-msg"><textarea class="field" name="text" rows="4" placeholder="Сообщение" aria-label="Сообщение"></textarea><button class="btn red w">Отправить</button></form></div>`;
-    FORMS['tg-msg'] = async f => {
-      const text = f.elements.text.value.trim();
-      if (!text) return shake(f.elements.text);
-      if (!confirm(`Отправить @${contact} с вашего аккаунта Telegram?`)) return;
-      const button = $('button.red', f); button.disabled = true;
-      try { await tgApi(path + '/send', { text }); close(); toast('Отправлено'); tgChats(); }
-      catch (e) { button.disabled = false; toast(e.message); }
-    };
-  } catch (e) { const box = $('#tgmsg'); if (box) box.innerHTML = hint(esc(e.message)); }
-}
-
 /* настройки парсера: те же ключи, стоп-слова и отсев, что уже есть на сервере */
 async function tgSettings() {
   sheet('Telegram: отсев и парсер', `<div id="tgset">${spinner('Загружаю…')}</div>`);
@@ -912,51 +884,10 @@ const chatApi = (action, extra = {}) => hhApi('chat', { action, ...extra }).catc
 const when = t => t ? new Date(t).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
 const chatKind = c => {
   if (c.state === 'DISCARD') return 'discard';
-  if (chatTask(c) || STAGE[c.id]?.when > new Date().toISOString().slice(0, 10)) return 'need';
+  if (chatTask(c)) return 'need';
   if (c.mine || !c.last) return 'silent';
   return c.unread || ['INVITATION', 'INTERVIEW'].includes(c.state) ? 'need' : 'wrote';
 };
-const chatLine = (c, task) => `<button type="button" class="row tap" data-act="chat:${c.id}">${coLogo(c.company || c.title, '', 38, c.logo)}<span class="t">${esc(c.title)}<small>${esc(c.company)}${CHAT_STATE[c.state] ? ' · ' + CHAT_STATE[c.state] : ''}${c.time ? ' · ' + when(c.time) : ''}</small>${task ? `<small class="todo">${esc(task.note)}</small>` : ''}</span>${c.salary && !task ? `<span class="pay mono">${esc(c.salary)}</span>` : ''}${c.unread ? `<span class="tag g">${c.unread}</span>` : ''}</button>`;
-const chatRow = c => {
-  const task = chatTask(c), plan = STAGE[c.id];
-  if (!task && plan) {
-    const note = [STAGE_NAMES[plan.stage], plan.when && when(plan.when)].filter(Boolean).join(' · ');
-    return chatLine(c, { note });
-  }
-  return task ? `<div class="task">${chatLine(c, task)}<a class="pill" href="${esc(task.url)}" target="_blank" rel="noopener noreferrer">${task.label} ↗</a></div>` : chatLine(c);
-};
-const chatList = items => items.length ? `<div class="card">${items.map(chatRow).join('')}</div>` : hint('Пусто.');
-
-function chatRows() {
-  sideNeed();
-  const l = $('#chats'); if (!l) return;
-  const open = new Set($$('.fold.open', l).map(f => f.dataset.fold));
-  if (!l.dataset.ready && CHAT.items.length) { open.add('k-need'); l.dataset.ready = '1'; }
-  const of = f => CHAT.items.filter(f);
-  const group = (k, title) => {
-    const items = of(c => chatKind(c) === k);
-    return fold('k-' + k, title, items.length, items.length ? items.map(chatRow).join('') : hint('Пусто.'));
-  };
-  const filters = [['all', 'Все', () => true], ['inv', 'Собес', c => ['INVITATION', 'INTERVIEW'].includes(c.state)],
-    ['say', 'Пишут', c => ['need', 'wrote'].includes(chatKind(c))], ['dis', 'Отказы', c => c.state === 'DISCARD']];
-  const more = CHAT.next ? `<button type="button" class="btn w ghost" data-act="chat-more">Показать ещё · загружено ${CHAT.items.length}</button>` : '';
-  const sections = `<div class="card">${group('need', 'Нужно действие')}${group('wrote', 'Не отвечено')}${group('silent', 'Молчат')}${group('discard', 'Отказы')}</div>`;
-  const all = seg('respf', filters.map(([v, t, f]) => [v, `${t} ${of(f).length}`]), { ui: 1 })
-    + filters.map(([v, , f]) => `<div data-pane="respf:${v}" ${(ST.respf || 'all') === v ? '' : 'hidden'}>${chatList(of(f))}</div>`).join('');
-  l.innerHTML = `<div data-pane="resp:sec" class="stack" ${ST.resp === 'all' ? 'hidden' : ''}>${sections}</div>
-    <div data-pane="resp:all" class="stack" ${ST.resp === 'all' ? '' : 'hidden'}>${all}</div>${more}`;
-  for (const key of ['need', 'wrote', 'silent', 'discard']) {
-    const header = $(`.fold[data-fold="k-${key}"] > .fh`, l);
-    header?.insertAdjacentHTML('afterbegin', `<span class="response-section-mark">${responseGlyph(key)}</span>`);
-  }
-  // «Напомнить» видна в свёрнутой строке «Молчат», рядом со счётчиком
-  if (dueChats().length) $('.fold[data-fold="k-silent"] > .fh', l)?.insertAdjacentHTML('afterend', `<button type="button" class="nudge" data-act="remind">${ic('bell', 14)} Напомнить</button>`);
-  open.forEach(k => { const f = $(`.fold[data-fold="${k}"]`, l); if (f) toggleFold(f); });
-  CHAT.items.forEach(c => {
-    ACT['chat:' + c.id] = () => chatOpen(c);
-  });
-}
-
 
 /* напоминания молчащим: тот же bump-ответ модуля, что и в его reply-chats (через 2 дня тишины) */
 const dueChats = () => CHAT.items.filter(c => c.mine && c.state !== 'DISCARD' && Date.now() - new Date(c.time) > 2 * 864e5);
@@ -985,160 +916,10 @@ function remindSheet(batch) {
       try { await chatApi('send', { chat_id: c.id, text }); sent++; c.last = text; c.time = new Date().toISOString(); field.disabled = true; field.value = ''; }
       catch (e) { toast(e.message); break; }
     }
-    toast(`Отправлено: ${sent}`); chatRows();
+    toast(`Отправлено: ${sent}`); sideNeed();
   };
 }
 ACT.remind = () => remindSheet(dueChats().slice(0, 10));
-
-// до 5 страниц по 20 чатов сразу, чтобы разделы и счётчики были полными
-async function loadChats(more = false) {
-  const l = $('#chats'); if (!l || CHAT.busy) return;
-  CHAT.busy = true;
-  if (!CHAT.items.length) l.innerHTML = spinner('Загружаю отклики с hh…');
-  try {
-    let cursor = more ? CHAT.next : '', items = more ? CHAT.items : [];
-    for (let i = 0; i < 5; i++) {
-      const page = await chatApi('list', { cursor });
-      items = items.concat(page.items);
-      cursor = page.next;
-      Object.assign(CHAT, { items, next: cursor });
-      chatRows();
-      if (!cursor) break;
-    }
-  } catch (e) { if (CHAT.items.length) toast(e.message); else l.innerHTML = hint(esc(e.message)); }
-  CHAT.busy = false;
-}
-
-const STAGE_NAMES = { test_task: 'тестовое', interview: 'собеседование', offer: 'оффер', rejected: 'отказ' };
-let STAGE = {};
-function interviewBlock(c) {
-  const plan = STAGE[c.id] || {};
-  const opts = Object.entries({ '': 'как на hh', ...STAGE_NAMES }).map(([v, t]) => `<option value="${v}" ${v === (plan.stage || '') ? 'selected' : ''}>${t}</option>`).join('');
-  return `<details class="adv" ${plan.stage || plan.when ? 'open' : ''}><summary>Собеседование</summary><div class="stack">
-    <select class="field" id="stage" aria-label="Стадия отклика">${opts}</select>
-    <input class="field" id="stageAt" type="datetime-local" value="${esc(plan.when || '')}" aria-label="Дата и время">
-    <button type="button" class="btn w" data-act="stage-ics">${ic('clock', 16)} В календарь</button>
-    <button type="button" class="btn w" data-act="iv-prep">${ic('doc', 16)} Подготовиться</button>
-    <button type="button" class="btn w" data-act="iv-quiz">${ic('chat', 16)} Тренажёр вопросов</button>
-    <div id="iv" class="stack"></div></div></details>`;
-}
-function interviewActions(c) {
-  const resume = ST.ob_resume || OB.resumes[0]?.id;
-  const call = (action, text = '') => chatApi(action, { resume_id: resume, vacancy: c.vacancy, text });
-  const card = text => `<div class="card pad"><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(text)}</p></div>`;
-  const save = async () => {
-    try {
-      STAGE = await hhApi('stages', { chat_id: c.id, stage: $('#stage').value, when: $('#stageAt').value });
-      chatRows(); toast('Сохранено');
-    } catch (e) { toast(e.message); }
-  };
-  $('#stage').onchange = save;
-  $('#stageAt').onchange = save;
-  ACT['stage-ics'] = () => {
-    const start = $('#stageAt').value;
-    if (!start) return shake($('#stageAt'));
-    location.href = '/api/hh/ics?' + new URLSearchParams({ start, title: `Собеседование — ${c.company} — ${c.title}`, chat_id: c.id });
-  };
-  ACT['iv-prep'] = async () => {
-    const box = $('#iv'); box.innerHTML = spinner('Готовлю справку…');
-    try { box.innerHTML = card(await call('prep')); } catch (e) { box.innerHTML = hint(esc(e.message)); }
-  };
-  ACT['iv-quiz'] = async () => {
-    const box = $('#iv'); box.innerHTML = spinner('Составляю вопросы…');
-    try {
-      const list = await call('quiz');
-      box.innerHTML = list.map((q, i) => `<div class="card pad stack"><b>${esc(q)}</b><textarea class="field" rows="3" maxlength="3000" aria-label="Ваш ответ" data-q="${i}" placeholder="Ваш ответ"></textarea><button type="button" class="btn w" data-act="iv-check:${i}">Разобрать ответ</button><div></div></div>`).join('');
-      list.forEach((q, i) => {
-        ACT['iv-check:' + i] = async () => {
-          const field = $(`[data-q="${i}"]`, box), out = field.parentElement.lastElementChild;
-          if (!field.value.trim()) return shake(field);
-          out.innerHTML = spinner('Разбираю…');
-          try { out.innerHTML = card(await call('check', `Вопрос: ${q}\nОтвет кандидата: ${field.value.trim()}`)); }
-          catch (e) { out.innerHTML = hint(esc(e.message)); }
-        };
-      });
-    } catch (e) { box.innerHTML = hint(esc(e.message)); }
-  };
-}
-
-// Переписка как в мессенджере: пузыри, черновик агента с кнопками, строка ввода снизу.
-const chatBubble = (m, c) => `<div class="bw ${m.mine ? 'me' : ''}"><div class="b ${m.mine ? 'me' : ''}">${esc(m.text)}</div><div class="b-time">${m.mine ? '' : esc(m.who || c.company) + ' · '}${when(m.time)}${m.mine ? ` ${ic('check', 12)}` : ''}</div></div>`;
-async function chatOpen(c) {
-  const tag = CHAT_STATE[c.state] ? `<span class="tag ${/INVIT|INTERVIEW|HIRED/.test(c.state) ? 'g' : ''}">${esc(CHAT_STATE[c.state])}</span>` : '';
-  const link = c.vacancy ? `<a class="lnk sub" href="https://hh.ru/vacancy/${esc(c.vacancy)}" target="_blank" rel="noopener">${esc(c.company)} ${ic('out', 12)}</a>` : `<span class="sub">${esc(c.company)}</span>`;
-  const s = open(`<div class="sh-head app-h">${coLogo(c.company || c.title, '', 42, c.logo)}<div class="grow"><h3 class="ell">${esc(c.title)}</h3>${link}</div>${tag}<button type="button" class="sq" data-close aria-label="Закрыть">${ic('x', 18)}</button></div>
-    <div class="sh-body chat" id="cmsg">${spinner('Открываю переписку…')}</div>
-    <form class="sh-foot chatbar" data-form="chat" hidden><input class="field" name="text" maxlength="4000" placeholder="Сообщение работодателю" aria-label="Сообщение работодателю" autocomplete="off"><button class="send" aria-label="Отправить">${ic('send', 18)}</button></form>`, { cls: 'tall', label: c.title });
-  const box = $('#cmsg', s), bar = $('.chatbar', s);
-  const scroll = () => box.scrollTo({ top: box.scrollHeight, behavior: REDUCE ? 'auto' : 'smooth' });
-  const send = async (text, button) => {
-    if (button) button.disabled = true;
-    try {
-      await chatApi('send', { chat_id: c.id, text });
-      c.last = text; c.mine = true; chatRows();
-      $('#draft', box)?.remove();
-      box.insertBefore(el(chatBubble({ mine: true, text, time: new Date().toISOString() }, c)), $('.chat-tail', box));
-      scroll(); toast('Отправлено');
-    } catch (e) { toast(e.message); } finally { if (button) button.disabled = false; }
-  };
-  try {
-    const d = await chatApi('open', { chat_id: c.id });
-    c.unread = 0; chatRows();
-    box.innerHTML = d.messages.map(m => chatBubble(m, c)).join('')
-      + (d.options.length ? `<div class="chips c-opts">${d.options.map((o, i) => `<button type="button" class="chip" data-act="chat-opt:${i}">${esc(o)}</button>`).join('')}</div>` : '')
-      + `<div class="chat-tail">${d.writable ? '' : hint('В этот чат писать нельзя.')}${interviewBlock(c)}<button type="button" class="lnk danger c" data-act="chat-leave">Выйти из чата</button></div>`;
-    interviewActions(c);
-    d.options.forEach((o, i) => { ACT['chat-opt:' + i] = b => send(o, b); });
-    bar.hidden = !d.writable;
-    scroll();
-    // работодатель написал последним — агент сразу готовит ответ
-    const last = d.messages[d.messages.length - 1];
-    if (d.writable && last && !last.mine) draftCard();
-  } catch (e) { box.innerHTML = hint(esc(e.message)); }
-
-  const drafts = [];
-  async function draftCard(more = false) {
-    let card = $('#draft', box);
-    if (!card) {
-      card = el(`<div class="draft" id="draft"><div class="dh"><span class="cap red">${ic('spark', 12)} Ответ агента</span><span class="sm t3">черновик, ещё не отправлен</span></div><p class="dt" id="dtext"></p><div class="vars" id="vars" hidden></div>
-        <div class="da"><button type="button" class="btn red" data-act="cd-send">Отправить</button><button type="button" class="btn" data-act="cd-redo">${ic('refresh', 16)} Переписать</button><button type="button" class="btn" data-act="cd-vars">Варианты</button><button type="button" class="btn ghost" data-act="cd-cancel">Отменить</button></div></div>`);
-      box.insertBefore(card, $('.chat-tail', box));
-    }
-    const text = $('#dtext', card);
-    text.innerHTML = spinner('Агент пишет ответ…');
-    scroll();
-    try {
-      const out = await chatApi('draft', { chat_id: c.id });
-      if (!out) { card.remove(); toast('Агент не предложил ответа'); return; }
-      drafts.push(out); text.textContent = out;
-      $('[data-act="cd-vars"]', card).textContent = `Варианты ${drafts.length}`;
-      if (more) showVars();
-    } catch (e) { card.remove(); toast(e.message); }
-  }
-  function showVars() {
-    const v = $('#vars', box); if (!v) return;
-    v.hidden = false;
-    v.innerHTML = drafts.map((t, i) => `<button type="button" class="var ${t === $('#dtext', box).textContent ? 'on' : ''}" data-act="cd-pick:${i}">${esc(t)}</button>`).join('');
-    drafts.forEach((t, i) => { ACT['cd-pick:' + i] = () => { $('#dtext', box).textContent = t; showVars(); }; });
-  }
-  ACT['cd-send'] = b => send($('#dtext', box).textContent.trim(), b);
-  ACT['cd-redo'] = () => draftCard();
-  ACT['cd-vars'] = () => (drafts.length < 3 ? draftCard(true) : showVars());
-  ACT['cd-cancel'] = () => $('#draft', box)?.remove();
-  ACT['chat-leave'] = async () => {
-    if (!confirm('Выйти из чата на hh? Вернуться в него будет нельзя.')) return;
-    try {
-      await chatApi('leave', { chat_id: c.id });
-      CHAT.items = CHAT.items.filter(x => x !== c); close(); chatRows();
-    } catch (e) { toast(e.message); }
-  };
-  FORMS.chat = async f => {
-    const text = f.elements.text.value.trim();
-    if (!text) return shake(f.elements.text);
-    await send(text, $('.send', f)); f.reset();
-  };
-}
-ACT['chat-more'] = () => loadChats(true);
 
 /* ---------- компьютер: левое меню ----------
    Разделы с цифрой на «Откликах» (сколько чатов hh ждут вас), «Сегодня», воронка и тема.
@@ -1174,7 +955,6 @@ function sideBuild() {
   WIDE.addEventListener('change', sidePlace);
   ACT.need = () => show('stats'); // «Действия» — настоящие чаты hh, а не демо-задачи
   updDots = sideNeed; // демо-счётчик задач прототипа больше не перебивает настоящий
-  if (!CHAT.items?.length) loadChats(); // цифра на «Откликах» сразу, без захода в раздел
 }
 
 liveReady.then(async () => {
@@ -1184,24 +964,6 @@ liveReady.then(async () => {
   setInterval(() => { if (!document.hidden && !AG.on) loadToday(); }, 60000); // отклики по расписанию и сброс в полночь
 
   tgPane();
-  renderStats = () => {
-    $('#stats').innerHTML = `<div class="wrap stats"><h1>Отклики</h1>
-      ${seg('where', [['hh', `${BRAND.hh} hh.ru`], ['tg', `${BRAND.tg} Telegram`]], { ui: 1 })}
-      <div data-pane="where:tg" ${ST.where === 'tg' ? '' : 'hidden'}><div id="tgchats" class="stack"></div></div>
-      <div data-pane="where:hh" class="stack" ${ST.where === 'tg' ? 'hidden' : ''}><div id="hhstats"></div>
-      <input class="field" type="search" id="chatq" placeholder="Вакансия или компания" aria-label="Поиск по откликам">
-      ${seg('resp', [['sec', 'Разделы'], ['all', 'Все']], { ui: 1 })}<div id="chats" class="stack"></div>
-      <button type="button" class="btn w ghost" data-act="chat-reload">Обновить</button></div></div>`;
-    $('#chatq').oninput = e => {
-      const q = e.target.value.trim().toLowerCase();
-      $$('#chats [data-act^="chat:"]').forEach(r => { r.hidden = !r.textContent.toLowerCase().includes(q); });
-    };
-    chatRows();
-  };
-  renderStats();
-  ACT['chat-reload'] = () => { loadChats(); stats(); };
-  const baseShow = show;
-  show = v => { baseShow(v); if (v === 'stats') { loadChats(); stats(); tgChats(); } };
   $('#tabs [data-tab="stats"] .tdot').hidden = true;
   const stored = JSON.parse(localStorage.getItem('cj-hh') || '{}');
   AG_KEEP.forEach(k => { if (stored[k] !== undefined) ST[k] = stored[k]; });
@@ -1268,7 +1030,6 @@ liveReady.then(async () => {
   ST.tempo = hhCarefulStored ? 'careful' : 'normal';
   await schLoad();
   APPLIED = await hhApi('applied-companies').catch(() => []);
-  STAGE = await hhApi('stages').catch(() => ({}));
   PROF = await hhApi('profile').catch(() => PROF);
   // что агент читает сейчас; неподходящее зачёркивается, рядом причина
   $('#scene').insertAdjacentHTML('beforeend', '<div id="feed" aria-live="polite"></div>');
