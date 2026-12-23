@@ -151,6 +151,7 @@ def test_network_errors_read_like_people_talk():
     raw = "('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))"
     assert api._human_error("hh", raw) == "Связь с hh оборвалась — обычно это ненадолго, нажмите «Повторить» через минуту"
     assert "капчу" in api._human_error("hh", "Captcha required")
+    assert api._human_error("hh", "frame 0x401f5 crashed") == "frame 0x401f5 crashed"  # цифры в стеке — не «вход истёк»
     assert api._human_error("hh", "Вакансия в архиве") == "Вакансия в архиве"  # своё понятное — без изменений
 
 

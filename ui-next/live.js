@@ -894,7 +894,7 @@ function sideNeed() {
   if (!b) { b = el('<b class="tbadge mono"></b>'); $('svg', tab).after(b); }
   b.textContent = n > 99 ? '99+' : n; b.hidden = !n;
   $$('[data-need]').forEach(x => { x.textContent = n; x.hidden = !n; }); // колокольчик «Действия» — то же число
-  tab.setAttribute('aria-label', n ? `Переписка, ждут ответа: ${n}` : 'Переписка');
+  tab.setAttribute('aria-label', n ? `Общение, ждут ответа: ${n}` : 'Общение');
 }
 const themeLabel = () => document.documentElement.dataset.theme === 'dark' ? [ic('moon', 18), 'Тёмная тема'] : [ic('spark', 18), 'Светлая тема'];
 ACT['theme-flip'] = () => {

@@ -159,7 +159,7 @@ function applyTheme() {
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => ST.theme === 'sys' && applyTheme());
 
 /* ---------- вкладки ---------- */
-const TABS = [['home', 'Главная', 'home'], ['stats', 'Переписка', 'chat'], ['set', 'Настройки', 'cog']];
+const TABS = [['home', 'Главная', 'home'], ['stats', 'Общение', 'chat'], ['set', 'Настройки', 'cog']];
 let cur = null;
 function renderTabs() {
   $('#tabs').innerHTML = `<div class="brand"><b>Cross</b>Job</div><i class="lens"></i>` + TABS.map(([k, n, i]) => `<button type="button" class="tab" data-tab="${k}" aria-label="${n}">${ic(i, 22)}<span>${n}</span><i class="tdot" data-dot="${k}"></i></button>`).join('');
@@ -282,7 +282,7 @@ function renderHome() {
       <p class="qn-d">Фильтры и ИИ отсеяли 456 из 522 вакансий за 7 дней (87%): по резюме они вам не подходят.</p>
       <button type="button" class="btn w" data-act="qn-ok">Хорошо</button></div>
   </div><div class="colB">
-    <div class="hnav"><button type="button" class="rb" data-tab="set"><i>${ic('cog', 22)}</i>Настройки</button><button type="button" class="rb" data-tab="stats"><i>${ic('chat', 22)}</i>Переписка</button><button type="button" class="rb" data-act="analytics"><i>${ic('stats', 22)}</i>Аналитика</button><button type="button" class="rb" data-act="need"><i>${ic('bell', 22)}<b class="rbadge" data-need></b></i>Действия</button><button type="button" class="rb" data-act="forms"><i>${ic('doc', 22)}</i>Анкеты</button></div>
+    <div class="hnav"><button type="button" class="rb" data-tab="set"><i>${ic('cog', 22)}</i>Настройки</button><button type="button" class="rb" data-tab="stats"><i>${ic('chat', 22)}</i>Общение</button><button type="button" class="rb" data-act="analytics"><i>${ic('stats', 22)}</i>Аналитика</button><button type="button" class="rb" data-act="need"><i>${ic('bell', 22)}<b class="rbadge" data-need></b></i>Действия</button><button type="button" class="rb" data-act="forms"><i>${ic('doc', 22)}</i>Анкеты</button></div>
     <div class="card plan"><div class="ph"><span class="cap">СЕГОДНЯ · HH.RU</span><button type="button" class="pill" data-act="archive">${ic('paper', 14)} архив</button></div>
       <div class="hero-row"><b class="hero" id="left">${D.limit}</b><span class="t2 sm">откликов осталось<br>до суточного лимита</span></div>
       <div class="meter" aria-hidden="true"><i id="meter"></i></div>
@@ -729,7 +729,7 @@ function obRender(dir) {
 /* ---------- обучение: подсветка по шагам ---------- */
 const TOUR = [['#scene', 'Здесь видно, как агент обрабатывает вакансии: конвейер и штамп сортируют отклики в «Отправлено» и «Отсев». Нажмите на сцену — пауза или запуск.'],
   ['.sw', 'Площадки: hh.ru, Хабр Карьера, LinkedIn, Сайты компаний и Telegram-каналы. LinkedIn и Сайты пока заглушки.'],
-  ['#tabs', 'Разделы приложения: главная, отклики с перепиской и настройки.']];
+  ['#tabs', 'Разделы приложения: главная, общение с работодателями и настройки.']];
 async function tour(i = 0) {
   if (i === 0) { closeAll(); show('home'); await wait(300); }
   const phone = $('.phone');

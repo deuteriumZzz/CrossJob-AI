@@ -814,3 +814,30 @@ def test_letter_settings_are_shared_with_hh(client):
     assert response.status_code == 200
     params = client.get("/api/hh/schedule").json()["params"]
     assert (params["letter_tone"], params["letter_mode"], params["letter_own"]) == ("lively", "own", "Мой текст")
+
+
+def test_analytics_counts_funnel_platforms_and_screened(client):
+    import json
+    from datetime import datetime, timedelta
+
+    ctx = api.get_ctx()
+    now = datetime.now().astimezone()
+    row = lambda i, **kw: {"company": "C", "title": "T", "link": "", "source": "headhunter", "external_id": str(i),
+                           "status": "applied", "applied_at": now.isoformat(), "score": 8, **kw}
+    apps = [
+        row(1, last_known_state="Приглашение на интервью"),
+        row(2, last_known_state="Отказ"),
+        row(3, last_known_state="Просмотрен"),
+        row(4, source="linkedin"),
+        row(5, status="skipped_low_fit"),
+        row(6, applied_at=(now - timedelta(days=10)).isoformat()),  # прошлая неделя
+    ]
+    ctx.applied_log.path.write_text(json.dumps({"applications": apps}), encoding="utf-8")
+
+    week = client.get("/api/analytics?period=week").json()
+    assert week["kpi"] == {"sent": 4, "prev_sent": 1, "replied": 2, "invited": 1, "rejected": 1, "screened": 1}
+    assert [f["n"] for f in week["funnel"]] == [4, 3, 2, 1, 0]
+    assert [(p["id"], p["sent"], p["replied"]) for p in week["platforms"]] == [("headhunter", 3, 2), ("linkedin", 1, 0)]
+    assert week["screened"] == [{"reason": "Не подошло по смыслу", "count": 1}]
+    assert len(week["timeline"]) == 7 and week["timeline"][-1]["sent"] == 4
+    assert client.get("/api/analytics?period=all").json()["kpi"]["sent"] == 5

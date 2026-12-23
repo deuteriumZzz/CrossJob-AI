@@ -4,18 +4,18 @@
    (totals — одна шкала на весь экран, H5), лента откликов с полосой дней
    (C1 — вместо отдельного архива), шторка отклика с этапом, оценкой и
    собеседованием (C7, H2). Без сервера — «Нет связи · Повторить» (C8),
-   без демо-данных. Раздел «Переписка» (#stats) — диалоги всех площадок,
+   без демо-данных. Раздел «Общение» (#stats) — диалоги всех площадок,
    на компьютере список и чат рядом; «Аналитика» — слой из левого меню. */
 (function () {
   if (window.__crossjobAppsHub) return;
   window.__crossjobAppsHub = true;
 
   const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const KNOWN_SOURCES = ['headhunter', 'habr_career', 'linkedin', 'avito', 'geekjob', 'getmatch', 'telegram', 'direct', 'email_campaign'];
   const SOURCE_LABEL = {
     headhunter: 'hh.ru', hh: 'hh.ru', habr_career: 'Хабр Карьера', habr: 'Хабр Карьера',
     linkedin: 'LinkedIn', avito: 'Авито', geekjob: 'GeekJob', getmatch: 'GetMatch',
-    telegram: 'Telegram', direct: 'Напрямую', email_campaign: 'Рассылка'
+    telegram: 'Telegram', direct: 'Напрямую', email_campaign: 'Рассылка',
+    himalayas: 'Himalayas', wellfound: 'Wellfound', djinni: 'Djinni'
   };
   const OUTCOME = {
     sent: { cls: 'sent', label: 'ОТКЛИК', ru: 'Отправлен' },
@@ -26,11 +26,6 @@
     rejected: { cls: 'rejected', label: 'ОТКАЗ', ru: 'Отказ' },
     skipped: { cls: 'skipped', label: 'ОТСЕЯНО', ru: 'Отсеяно ИИ' }
   };
-  // ключ чипа → ключ счётчика в totals
-  const STATUS_FILTERS = [
-    ['all', 'Все', 'sent'], ['sent', 'Без ответа', 'waiting'], ['replied', 'Ответили', 'replied'],
-    ['invited', 'Приглашения', 'invited'], ['rejected', 'Отказы', 'rejected'], ['skipped', 'Отсеяно ИИ', 'skipped']
-  ];
   const PERIODS = [['week', 'Неделя', 7], ['month', 'Месяц', 30], ['all', 'Всё время', 0]];
   const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
   const POLL_MS = 45000;
@@ -39,12 +34,6 @@
     live: false,
     error: '',
     data: null,
-    source: 'all',
-    status: 'all',
-    period: localStorage.getItem('cj.ah.period') || 'week',
-    day: null,
-    q: '',
-    limit: 60,
     feed: 400,
     loading: false,
     openEntry: null,
@@ -105,7 +94,7 @@
 
   /* ────────────────────────────── data loading ────────────────────────────── */
   async function fetchHub() {
-    const r = await fetch('/api/applications/hub?days=30&feed=' + AH.feed, { headers: { Accept: 'application/json' } });
+    const r = await fetch('/api/applications/hub?feed=' + AH.feed, { headers: { Accept: 'application/json' } });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }
@@ -117,7 +106,6 @@
       AH.data = await fetchHub();
       AH.live = true;
       AH.error = '';
-      repeatCompanies();
     } catch (e) {
       AH.live = false;
       AH.error = e.message || 'нет связи';
@@ -158,67 +146,6 @@
     if (/^\d+$/.test(s)) return num(Number(s)) + ' ₽';
     return s;
   }
-  function sourceOrder() {
-    return (AH.data && AH.data.source_order) || KNOWN_SOURCES;
-  }
-  // L4: «уже откликались» — в эту компанию уходил и другой отклик
-  function repeatCompanies() {
-    const count = {};
-    (AH.data.applications || []).forEach(e => {
-      const k = String(e.company || '').trim().toLowerCase();
-      if (k) count[k] = (count[k] || 0) + 1;
-    });
-    AH.repeat = count;
-  }
-  function periodStart() {
-    const days = (PERIODS.find(p => p[0] === AH.period) || PERIODS[0])[2];
-    if (!days) return null;
-    const now = new Date();
-    return localDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1)));
-  }
-  function inPeriod(e) {
-    const key = localDateKey(new Date(e.applied_at));
-    if (AH.day) return key === AH.day;
-    const start = periodStart();
-    return !start || key >= start;
-  }
-  function totals(source) {
-    const t = ((AH.data && AH.data.totals) || {})[AH.period] || {};
-    return t[source || AH.source] || { sent: 0, waiting: 0, replied: 0, invited: 0, rejected: 0, skipped: 0 };
-  }
-  function matchStatus(e, status) {
-    const o = outcomeOf(e).key;
-    if (status === 'sent') return o === 'sent';
-    if (status === 'replied') return o === 'replied' || o === 'test';
-    if (status === 'invited') return o === 'invitation' || o === 'offer';
-    if (status === 'rejected') return o === 'rejected';
-    return true;
-  }
-  function feedEntries() {
-    if (!AH.data) return [];
-    let list = AH.status === 'skipped' ? (AH.data.skipped_recent || []) : (AH.data.applications || []);
-    list = list.filter(inPeriod);
-    if (AH.source !== 'all') list = list.filter(e => e.source === AH.source);
-    if (AH.status !== 'all' && AH.status !== 'skipped') list = list.filter(e => matchStatus(e, AH.status));
-    const qv = AH.q.trim().toLowerCase();
-    if (qv) list = list.filter(e => (e.title + ' ' + e.company + ' ' + (e.gaps || []).join(' ')).toLowerCase().includes(qv));
-    return list;
-  }
-  // Счётчики чипов: за период — с сервера (точные), за выбранный день —
-  // по ленте (в ней все отклики последних 30 дней).
-  function statusCounts() {
-    if (!AH.day) {
-      const t = totals();
-      const out = {};
-      STATUS_FILTERS.forEach(f => { out[f[0]] = t[f[2]] || 0; });
-      return out;
-    }
-    const pick = list => (list || []).filter(e => inPeriod(e) && (AH.source === 'all' || e.source === AH.source));
-    const sent = pick(AH.data.applications);
-    const out = { all: sent.length, skipped: pick(AH.data.skipped_recent).length };
-    ['sent', 'replied', 'invited', 'rejected'].forEach(k => { out[k] = sent.filter(e => matchStatus(e, k)).length; });
-    return out;
-  }
 
   /* ────────────────────────────── shell ────────────────────────────── */
   function shellLoading() {
@@ -230,52 +157,10 @@
       '<b>Нет связи с приложением</b><p>Отклики хранятся у вас на компьютере — запустите CrossJob и повторите.</p>' +
       '<button type="button" class="ah-btn outline" data-ah-action="retry">' + icon('refresh', 14) + '<span>Повторить</span></button></div></div>';
   }
-  function updatedText() {
-    const at = AH.data && AH.data.generated_at ? new Date(AH.data.generated_at) : null;
-    return at && !isNaN(at) ? 'обновлено ' + String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0') : '';
-  }
-  // C1: полоса дней с мини-столбиками; нажатие на день фильтрует ленту
-  function dayStripHtml() {
-    if (AH.period === 'all') return '';
-    const daily = ((AH.data && AH.data.daily) || []).slice(AH.period === 'week' ? -7 : -30);
-    const val = d => AH.source === 'all' ? Number(d.applied) || 0 : Number(((d.by_source || {})[AH.source] || {}).applied) || 0;
-    const max = Math.max(1, ...daily.map(val));
-    return '<div class="ah-days' + (AH.period === 'month' ? ' month' : '') + '" role="group" aria-label="Дни">' + daily.map((d, i) => {
-      const v = val(d);
-      const on = AH.day === d.date;
-      const hgt = v ? Math.max(12, Math.round(v / max * 100)) : 5;
-      return '<button type="button" class="ah-bar' + (d.is_today ? ' today' : '') + (v ? '' : ' empty') + (on ? ' on' : '') + '" data-ah-day="' + esc(d.date) + '" aria-pressed="' + on + '" style="--h:' + hgt + '%;--i:' + i + '" title="' + esc(d.label) + ': ' + v + '">' +
-        (v ? '<b>' + v + '</b>' : '') + '<i></i><small>' + esc(AH.period === 'week' ? d.weekday : (i % 5 === 4 || d.is_today ? d.label.split(' ')[0] : '')) + '</small></button>';
-    }).join('') + '</div>';
-  }
-  // L2: одна строка сводки за выбранный период и площадку
-  function summaryHtml() {
-    const c = AH.day ? statusCounts() : null;
-    const t = c ? { sent: c.all, invited: c.invited, rejected: c.rejected, replied: c.replied } : totals();
-    const rate = t.sent ? Math.round(t.invited / t.sent * 1000) / 10 : 0;
-    const dayLabel = AH.day ? ((AH.data.daily || []).find(d => d.date === AH.day) || {}).label : '';
-    return '<div class="ah-sum">' +
-      '<b class="mono">' + num(t.sent) + '</b> ' + plural(t.sent, 'отклик', 'отклика', 'откликов').replace(/^\d+ /, '') +
-      '<i>·</i><b class="mono">' + num(t.invited) + '</b> ' + plural(t.invited, 'приглашение', 'приглашения', 'приглашений').replace(/^\d+ /, '') +
-      '<i>·</i><b class="mono">' + String(rate).replace('.', ',') + '%</b> в приглашение' +
-      (dayLabel ? '<button type="button" class="ah-day-chip" data-ah-action="clear-day">' + esc(dayLabel) + ' ' + icon('close', 11) + '</button>' : '') +
-      '</div>' + dayStripHtml();
-  }
-  function platformStripHtml() {
-    const t = ((AH.data && AH.data.totals) || {})[AH.period] || {};
-    const has = id => (t[id] || {}).sent || (t[id] || {}).skipped;
-    const ids = sourceOrder().filter(id => KNOWN_SOURCES.indexOf(id) < 7 || has(id))
-      .concat(Object.keys(t).filter(id => id !== 'all' && !sourceOrder().includes(id) && has(id)));
-    const btn = (id, label, ic) => '<button type="button" class="ah-plat' + (AH.source === id ? ' on' : '') + '" data-ah-source="' + esc(id) + '" role="tab" aria-selected="' + (AH.source === id) + '">' +
-      ic + '<span>' + esc(label) + '</span><b class="mono">' + num((t[id] || {}).sent || 0) + '</b></button>';
-    return '<div class="ah-platforms" role="tablist" aria-label="Площадки">' +
-      btn('all', 'Все площадки', '<span class="ah-plat-all">' + icon('inbox', 15) + '</span>') +
-      ids.map(id => btn(id, sourceLabel(id), '<span class="ah-plat-ic">' + brand(id, 17) + '</span>')).join('') + '</div>';
-  }
-  // «Переписка»: диалоги всех площадок; на компьютере чат открывается справа от списка
+  // «Общение»: диалоги всех площадок; на компьютере чат открывается справа от списка
   function shellHtml() {
     return '<div class="wrap ah ah-inbox">' +
-      '<header class="ah-top"><h1>Переписка</h1><span class="ah-now-slot" id="ahNow">' + nowHtml() + '</span><span class="grow"></span>' + needButtonHtml() +
+      '<header class="ah-top"><h1>Общение</h1><span class="ah-now-slot" id="ahNow">' + nowHtml() + '</span><span class="grow"></span>' +
       '<button type="button" class="ah-btn outline ah-an-btn" data-act="analytics">' + icon('chart', 15) + '<span>Аналитика</span></button></header>' +
       '<div class="ah-split"><div class="ah-split-list">' + chatsHtml() + '</div>' +
       '<div class="ah-pane" id="ahPane" aria-live="polite">' + paneEmptyHtml() + '</div></div></div>';
@@ -283,16 +168,145 @@
   function paneEmptyHtml() {
     return '<div class="ah-pane-empty"><span class="ah-empty-art">' + icon('chat', 30) + '</span><b>Выберите диалог</b><p>Переписка, черновик агента и этап отклика откроются здесь.</p></div>';
   }
-  // «Аналитика» — слой, который выезжает из левого меню: период, полоса дней, площадки, лента откликов
+
+  /* ─────────────── «Аналитика»: только цифры — карточки живут в «Общении» ─────────────── */
+  const AN = { period: localStorage.getItem('cj.ah.period') || 'week', data: null, error: '', seq: 0 };
+  const PER_WORD = { week: 'за неделю', month: 'за месяц', all: 'за всё время' };
+  const PREV_WORD = { week: 'прошлой неделе', month: 'прошлому месяцу' };
+  const SCREEN_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05'];
+  function pct(a, b) { return b ? Math.round(a / b * 100) : 0; }
+  // число «докручивается» до значения: data-count, а текст — уже итог (без JS и при reduced motion)
+  function countHtml(n, cls) { return '<b class="' + (cls || '') + ' mono" data-count="' + (Number(n) || 0) + '">' + num(n) + '</b>'; }
+  function ringHtml(p, color) {
+    const r = 15, c = 2 * Math.PI * r, v = Math.max(0, Math.min(100, p));
+    return '<svg class="an-ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="' + r + '" class="an-ring-bg"/>' +
+      '<circle cx="18" cy="18" r="' + r + '" class="an-ring-v" stroke="' + color + '" stroke-dasharray="' + c.toFixed(1) + '" style="--off:' + (c * (1 - v / 100)).toFixed(1) + ';--full:' + c.toFixed(1) + '"/></svg>';
+  }
+  function anCard(cls, title, sub, body, i) {
+    return '<section class="an-card ' + cls + '" style="--d:' + (i * 70) + 'ms"><header><h4>' + title + '</h4>' + (sub ? '<p>' + sub + '</p>' : '') + '</header>' + body + '</section>';
+  }
+  function anHero(d) {
+    const k = d.kpi, prev = k.prev_sent, diff = prev == null ? null : k.sent - prev;
+    const delta = diff == null ? '' : '<span class="an-delta ' + (diff > 0 ? 'up' : diff < 0 ? 'down' : '') + '">' +
+      (diff === 0 ? 'столько же, сколько' : (diff > 0 ? '↑ ' : '↓ ') + num(Math.abs(diff)) + (diff > 0 ? ' больше, чем' : ' меньше, чем')) + ' по ' + PREV_WORD[d.period] + '</span>';
+    const seen = k.sent + k.screened;
+    const tile = (label, n, p, sub, color) => '<div class="an-kpi">' + ringHtml(p, color) + '<span><small>' + label + '</small>' + countHtml(n) + '<em>' + sub + '</em></span></div>';
+    return '<section class="an-hero" style="--d:0ms"><div class="an-hero-main"><span class="an-cap">ОТКЛИКИ ' + esc(PER_WORD[d.period].toUpperCase()) + '</span>' +
+      countHtml(k.sent, 'an-big') + delta + '</div><div class="an-kpis">' +
+      tile('Ответили', k.replied, pct(k.replied, k.sent), pct(k.replied, k.sent) + '% откликов', '#e76624') +
+      tile('Позвали дальше', k.invited, pct(k.invited, k.sent), pct(k.invited, k.sent) + '% откликов', '#00a888') +
+      tile('Отсеял агент', k.screened, pct(k.screened, seen), seen ? 'из ' + num(seen) + ' вакансий' : 'вакансий не было', '#338ced') +
+      '</div></section>';
+  }
+  function anFunnel(d, i) {
+    const top = d.funnel[0].n || 1;
+    const rows = d.funnel.map((f, j) => {
+      const prev = j ? d.funnel[j - 1].n : 0;
+      const conv = j ? '<span class="an-conv">' + (prev ? pct(f.n, prev) + '%' : '—') + '</span>' : '<span class="an-conv"></span>';
+      return '<div class="an-frow" style="--w:' + Math.max(f.n ? 2 : 0, f.n / top * 100).toFixed(1) + '%;--j:' + j + '"><span class="an-flabel">' + esc(f.label) + '</span>' +
+        '<span class="an-ftrack"><i class="an-fbar"></i></span>' + countHtml(f.n, 'an-fn') + conv + '</div>';
+    }).join('');
+    return anCard('an-funnel', 'Воронка', 'Как далеко доходят отклики · справа — сколько прошло с прошлого шага', rows, i);
+  }
+  function anTime(d, i) {
+    const max = Math.max(1, ...d.timeline.map(t => t.sent));
+    const unit = d.period === 'all' ? 'неделя с ' : '';
+    const cols = d.timeline.map((t, j) => {
+      const tip = unit + t.label + ': ' + plural(t.sent, 'отклик', 'отклика', 'откликов') + (t.sent ? ', ответили на ' + t.replied : '');
+      return '<button type="button" class="an-col" style="--h:' + (t.sent / max * 100).toFixed(1) + '%;--r:' + (t.sent ? t.replied / t.sent * 100 : 0).toFixed(1) + '%;--j:' + j + '" data-tip="' + esc(tip) + '" aria-label="' + esc(tip) + '">' +
+        '<i class="an-colbar"><i class="an-colrep"></i></i><small>' + (j % Math.ceil(d.timeline.length / 8) === 0 || j === d.timeline.length - 1 ? esc(t.label) : '') + '</small></button>';
+    }).join('');
+    const legend = '<div class="an-legend"><span><i style="background:#338ced"></i>Отклики</span><span><i style="background:#e76624"></i>из них ответили</span></div>';
+    return anCard('an-time', 'Ход поиска', d.period === 'all' ? 'Отклики по неделям' : 'Отклики по дням', legend + '<div class="an-cols" role="group" aria-label="Отклики по ' + (d.period === 'all' ? 'неделям' : 'дням') + '">' + cols + '<span class="an-tip" hidden></span></div>', i);
+  }
+  function anPlatforms(d, i) {
+    if (!d.platforms.length) return '';
+    const max = Math.max(1, ...d.platforms.map(p => p.sent));
+    const rows = d.platforms.slice(0, 8).map((p, j) => '<div class="an-prow" style="--w:' + (p.sent / max * 100).toFixed(1) + '%;--j:' + j + '">' +
+      '<span class="an-plabel">' + brand(p.id, 16) + '<span>' + esc(sourceLabel(p.id) || p.label) + '</span></span><span class="an-ptrack"><i></i></span>' +
+      countHtml(p.sent, 'an-pn') + '<span class="an-prate' + (p.replied ? '' : ' none') + '">' + (p.replied ? pct(p.replied, p.sent) + '% ответов' : 'ответов нет') + '</span></div>').join('');
+    return anCard('an-plat', 'Площадки', 'Куда ушли отклики и где отвечают', rows, i);
+  }
+  function anScores(d, i) {
+    const bands = d.scores.filter(b => b.sent);
+    if (bands.reduce((s, b) => s + b.sent, 0) < 10) return '';
+    const rates = d.scores.map(b => b.sent ? b.replied / b.sent * 100 : 0), max = Math.max(1, ...rates);
+    // вывод — только если разница заметная, а не шум в пару процентов
+    const solid = d.scores.map((b, j) => b.sent >= 20 ? rates[j] : null).filter(v => v != null);
+    const best = d.scores[rates.indexOf(Math.max(...rates))];
+    const note = solid.length > 1 && Math.max(...solid) - Math.min(...solid) < 4
+      ? 'Ответы почти не зависят от оценки — работодатели отвечают одинаково часто'
+      : 'Чаще всего отвечают на отклики с оценкой ' + best.band;
+    const cols = d.scores.map((b, j) => '<div class="an-scol" style="--h:' + (rates[j] / max * 100).toFixed(1) + '%;--j:' + j + '"><b class="mono">' + (b.sent ? Math.round(rates[j]) + '%' : '—') + '</b>' +
+      '<i class="an-sbar"></i><span>' + esc(b.band) + '</span><small>' + plural(b.sent, 'отклик', 'отклика', 'откликов') + '</small></div>').join('');
+    return anCard('an-score', 'Оценка ИИ и ответы', 'Как часто отвечают при разной оценке совпадения', '<div class="an-scols">' + cols + '</div>' +
+      '<p class="an-note">' + icon('spark', 13) + esc(note) + '</p>', i);
+  }
+  function anScreened(d, i) {
+    const total = d.screened.reduce((s, r) => s + r.count, 0);
+    if (!total) return anCard('an-screen', 'Агент отсеял', '', '<p class="an-empty-line">' + esc(PER_WORD[d.period][0].toUpperCase() + PER_WORD[d.period].slice(1)) + ' агент ничего не отсеивал.</p>', i);
+    const segs = d.screened.map((r, j) => '<i style="--w:' + (r.count / total * 100).toFixed(2) + '%;--c:' + SCREEN_COLORS[j % 4] + ';--j:' + j + '" title="' + esc(r.reason + ': ' + num(r.count)) + '"></i>').join('');
+    const list = d.screened.map((r, j) => '<li><i style="background:' + SCREEN_COLORS[j % 4] + '"></i><span>' + esc(r.reason) + '</span><b class="mono">' + num(r.count) + '</b><small>' + pct(r.count, total) + '%</small></li>').join('');
+    return anCard('an-screen', 'Агент отсеял', 'Вакансии, на которые агент не стал откликаться', countHtml(total, 'an-mid') + '<div class="an-seg">' + segs + '</div><ul class="an-reasons">' + list + '</ul>' +
+      '<button type="button" class="ah-link" data-act="skips">Посмотреть отсеянное</button>', i);
+  }
+  function anAgent(d, i) {
+    const a = d.agent;
+    const tile = (n, label, ic) => '<div class="an-atile">' + icon(ic, 16) + countHtml(n) + '<span>' + label + '</span></div>';
+    return anCard('an-agent', 'Кейс сделал сам', esc(PER_WORD[d.period][0].toUpperCase() + PER_WORD[d.period].slice(1)) + ' · по журналу агента',
+      '<div class="an-agent-row">' + kase(a.bot_replies + a.drafts + a.forms_sent ? 'done' : 'idle', 'Кейс') + '<div class="an-atiles">' +
+      tile(a.bot_replies, 'ответил чат-ботам', 'reply') + tile(a.drafts, 'написал черновиков', 'edit') +
+      tile(a.forms_sent, 'отправил анкет', 'send') + tile(a.learned, 'ответов помнит', 'check') + '</div></div>', i);
+  }
+  function anHtml() {
+    const d = AN.data;
+    if (!d) return AN.error ? shellOffline() : shellLoading();
+    if (!d.kpi.sent && !d.kpi.screened && d.period !== 'all') {
+      return '<div class="an">' + anHero(d) + '<div class="ah-empty"><span class="ah-empty-art">' + icon('chart', 30) + '</span><b>' + esc(PER_WORD[d.period][0].toUpperCase() + PER_WORD[d.period].slice(1)) + ' откликов не было</b>' +
+        '<p><button type="button" class="ah-link" data-ah-period="all">Показать за всё время</button></p></div>' + anAgent(d, 1) + '</div>';
+    }
+    let i = 1;
+    return '<div class="an">' + anHero(d) + anFunnel(d, i++) + anTime(d, i++) +
+      '<div class="an-two">' + anPlatforms(d, i++) + anScores(d, i++) + '</div>' +
+      '<div class="an-two">' + anScreened(d, i++) + anAgent(d, i++) + '</div></div>';
+  }
+  async function loadAnalytics() {
+    const seq = ++AN.seq;
+    try {
+      const r = await fetch('/api/analytics?period=' + encodeURIComponent(AN.period), { headers: { Accept: 'application/json' } });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const d = await r.json();
+      if (seq !== AN.seq) return;
+      AN.data = d; AN.error = '';
+    } catch (e) {
+      if (seq !== AN.seq) return;
+      AN.error = e.message || 'нет связи';
+    }
+    refreshLayer();
+  }
+  // motion: карточки всплывают по очереди, полосы растут, числа докручиваются
+  function animateAn(box) {
+    if (REDUCE) return;
+    box.classList.remove('an-in'); void box.offsetWidth; box.classList.add('an-in');
+    $$('[data-count]', box).forEach(el => {
+      const to = Number(el.dataset.count) || 0;
+      if (to < 2) return;
+      const t0 = performance.now(), dur = 900 + Math.min(500, to);
+      const step = now => { const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3); el.textContent = num(Math.round(to * e)); if (p < 1) requestAnimationFrame(step); };
+      el.textContent = '0'; requestAnimationFrame(step);
+    });
+  }
+  function updatedText() {
+    const at = AN.data && AN.data.generated_at ? new Date(AN.data.generated_at) : null;
+    return at && !isNaN(at) ? 'обновлено ' + String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0') : '';
+  }
   function layerHtml() {
-    const periods = PERIODS.map(p => '<button type="button" class="' + (AH.period === p[0] ? 'on' : '') + '" data-ah-period="' + p[0] + '" aria-pressed="' + (AH.period === p[0]) + '">' + p[1] + '</button>').join('');
-    const body = !AH.data ? (AH.error ? shellOffline() : shellLoading())
-      : '<div id="ahSum">' + summaryHtml() + '</div><div id="ahPlat">' + platformStripHtml() + '</div><div id="ahBody" class="ah-body">' + feedHtml() + '</div>';
-    return '<div class="sh-head ah-layer-head"><div class="grow"><h3>Аналитика</h3><div class="sub"><span class="ah-live" title="Обновляется сама"><i></i><span id="ahUpdated">' + esc(updatedText()) + '</span></span></div></div>' +
-      '<div class="ah-period" role="group" aria-label="Период" style="--i:' + Math.max(0, PERIODS.findIndex(p => p[0] === AH.period)) + '"><i class="ah-period-thumb"></i>' + periods + '</div>' +
+    const periods = PERIODS.map(p => '<button type="button" class="' + (AN.period === p[0] ? 'on' : '') + '" data-ah-period="' + p[0] + '" aria-pressed="' + (AN.period === p[0]) + '">' + p[1] + '</button>').join('');
+    return '<div class="sh-head ah-layer-head"><div class="grow"><h3>Аналитика</h3><div class="sub"><span class="ah-live"><i></i><span id="ahUpdated">' + esc(updatedText()) + '</span></span></div></div>' +
+      '<div class="ah-period" role="group" aria-label="Период" style="--i:' + Math.max(0, PERIODS.findIndex(p => p[0] === AN.period)) + '"><i class="ah-period-thumb"></i>' + periods + '</div>' +
       '<a class="ah-btn ghost sq" href="/api/export/applied-log" download title="Скачать журнал откликов" aria-label="Скачать журнал откликов">' + icon('down', 15) + '</a>' +
       '<button type="button" class="sq" data-close aria-label="Закрыть">' + icon('close', 18) + '</button></div>' +
-      '<div class="sh-body ah ah-an" id="ahLayer">' + body + '</div>';
+      '<div class="sh-body ah ah-an" id="ahLayer">' + anHtml() + '</div>';
   }
   function sideOn(on) {
     document.querySelectorAll('[data-act="analytics"].tab').forEach(b => b.classList.toggle('on', on));
@@ -301,63 +315,41 @@
     if (document.getElementById('ahLayer')) return;
     try { window.open(layerHtml(), { kind: 'side', cls: 'ah-side', label: 'Аналитика', onClose: () => { sideOn(false); AH.openEntry = null; } }); } catch (e) { return; }
     sideOn(true);
-    loadData(true).then(changed => { if (changed || !AH.data) refreshLayer(); });
+    const box = document.getElementById('ahLayer');
+    if (box && AN.data) animateAn(box);
+    loadAnalytics();
   }
   function refreshLayer() {
     const box = document.getElementById('ahLayer');
     if (!box) return;
-    if (!AH.data || !box.querySelector('#ahBody')) { box.innerHTML = AH.data ? '<div id="ahSum"></div><div id="ahPlat"></div><div id="ahBody" class="ah-body"></div>' : AH.error ? shellOffline() : shellLoading(); if (!AH.data) return; }
-    updateShellDataOnly();
-  }
-  function feedHtml() {
-    const counts = statusCounts();
-    const list = feedEntries();
-    const shown = list.slice(0, AH.limit);
-    const chips = STATUS_FILTERS.map(f => '<button type="button" class="ah-chip' + (AH.status === f[0] ? ' on' : '') + '" data-ah-status="' + f[0] + '" aria-pressed="' + (AH.status === f[0]) + '">' + f[1] + ' <span class="mono">' + num(counts[f[0]] || 0) + '</span></button>').join('');
-    let listHtml = '';
-    if (!shown.length) {
-      const period = AH.day ? 'в этот день' : AH.period === 'week' ? 'за неделю' : AH.period === 'month' ? 'за месяц' : '';
-      listHtml = '<div class="ah-empty"><span class="ah-empty-art">' + icon('inbox', 34) + '</span><b>' + (AH.status === 'skipped' ? 'Ничего не отсеяно ' + period : 'Здесь пока пусто') + '</b>' +
-        '<p>' + (AH.period !== 'all' && !AH.q ? 'Откликов ' + period + ' с такими условиями нет. <button type="button" class="ah-link" data-ah-period="all">Показать за всё время</button>' : AH.source !== 'all' ? 'На площадке ' + esc(sourceLabel(AH.source)) + ' подходящих записей нет.' : 'Отклики появятся здесь, как только агент начнёт отправлять заявки.') + '</p></div>';
-    } else {
-      let lastDay = null;
-      listHtml = shown.map((e, idx) => {
-        const dk = localDateKey(new Date(e.applied_at));
-        const sep = dk !== lastDay ? '<div class="ah-day-sep"><span>' + esc(fmtDate(e.applied_at, false)) + '</span><i></i><small class="mono">' + esc(new Date(e.applied_at).getFullYear()) + '</small></div>' : '';
-        lastDay = dk;
-        return sep + cardHtml(e, idx);
-      }).join('');
+    const sheet = box.closest('.sheet') || box.parentNode;
+    const per = sheet.querySelector('.ah-period');
+    if (per) {
+      per.style.setProperty('--i', Math.max(0, PERIODS.findIndex(p => p[0] === AN.period)));
+      $$('button', per).forEach(b => { const on = b.dataset.ahPeriod === AN.period; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     }
-    // C2: за «всё время» догружаем старые отклики с сервера
-    const loaded = (AH.data && AH.data.applications || []).length;
-    const older = AH.live && AH.period === 'all' && AH.status !== 'skipped' && loaded >= AH.feed && totals('all').sent > loaded;
-    const more = list.length > shown.length
-      ? '<div class="ah-more"><button type="button" class="ah-btn outline" data-ah-action="more">Показать ещё <span class="mono">' + (list.length - shown.length) + '</span></button></div>'
-      : older ? '<div class="ah-more"><button type="button" class="ah-btn outline" data-ah-action="older">Показать старые отклики</button></div>' : '';
-    return '<div class="ah-feed">' +
-      '<div class="ah-feed-tools"><div class="ah-status-chips" role="group" aria-label="Статус">' + chips + '</div>' +
-      '<label class="ah-search">' + icon('search', 15) + '<input type="search" id="ahQ" value="' + esc(AH.q) + '" placeholder="Вакансия или компания" aria-label="Поиск по откликам">' +
-      (AH.q ? '<button type="button" class="ah-search-x" data-ah-action="clear-q" aria-label="Очистить поиск">' + icon('close', 13) + '</button>' : '') + '</label></div>' +
-      '<div class="ah-list" id="ahList">' + listHtml + '</div>' + more +
-      '</div>';
+    const up = document.getElementById('ahUpdated');
+    if (up) up.textContent = updatedText();
+    const html = anHtml();
+    if (box._html === html) return;
+    box._html = html;
+    box.innerHTML = html;
+    animateAn(box);
   }
-  function cardHtml(e, idx) {
-    const o = outcomeOf(e);
-    const sal = fmtSalary(e.salary);
-    const logo = typeof coLogo === 'function' ? coLogo(e.company || e.title, '', 40) : '<i class="colg" style="--s:40px"><b>' + esc((e.company || '?').slice(0, 1).toUpperCase()) + '</b></i>';
-    const score = e.score != null ? '<span class="ah-score" title="Оценка соответствия ИИ">' + scoreText(e.score) + '</span>' : '';
-    const gap = (e.gaps && e.gaps.length) ? '<span class="ah-card-gap">' + esc(String(e.gaps[0]).slice(0, 74)) + '</span>' : '';
-    const again = o.key !== 'skipped' && ((AH.repeat || {})[String(e.company || '').trim().toLowerCase()] || 0) > 1 ? '<span class="ah-tag">уже откликались</span>' : '';
-    const verdict = e.feedback && e.feedback.verdict ? '<span class="ah-tag ' + (e.feedback.verdict === 'should_skip' ? 'bad' : 'good') + '">' + (e.feedback.verdict === 'should_skip' ? 'лишний' : 'стоило') + '</span>' : '';
-    return '<button type="button" class="ah-card ah-out-' + o.cls + '" data-ah-app="' + esc(e.source + ':' + e.external_id) + '" style="--d:' + Math.min(idx, 10) * 28 + 'ms">' +
-      '<span class="ah-card-logo">' + logo + '</span>' +
-      '<span class="ah-card-main"><b class="ah-card-title">' + esc(e.title || 'Вакансия') + '</b>' +
-      '<span class="ah-card-sub"><span class="ah-card-co">' + esc(e.company || 'Компания не указана') + '</span>' + (sal ? '<span class="ah-card-sal mono">' + esc(sal) + '</span>' : '') + '</span>' +
-      gap + '</span>' +
-      '<span class="ah-card-side"><span class="ah-card-plat">' + brand(e.source, 14) + '<span>' + esc(sourceLabel(e.source)) + '</span></span>' +
-      '<span class="ah-card-date">' + esc(fmtDate(e.applied_at, true)) + '</span></span>' +
-      '<span class="ah-card-foot"><span class="ah-stamp ah-stamp-' + o.cls + '">' + esc(o.label) + '</span>' + again + verdict + score + '</span>' +
-      '</button>';
+  function setPeriod(p) {
+    AN.period = p; localStorage.setItem('cj.ah.period', p);
+    refreshLayer(); loadAnalytics();
+  }
+  // подсказка над столбиком — вместо системного title, сразу и у курсора
+  function anTip(e) {
+    const col = e.target.closest && e.target.closest('.an-col');
+    const box = col && col.closest('.an-cols');
+    const tip = (box || document).querySelector('.an-tip');
+    document.querySelectorAll('.an-tip').forEach(t => { if (t !== tip) t.hidden = true; });
+    if (!col || !tip) return;
+    tip.textContent = col.dataset.tip; tip.hidden = false;
+    const b = box.getBoundingClientRect(), c = col.getBoundingClientRect();
+    tip.style.left = Math.max(0, Math.min(b.width - tip.offsetWidth, c.left - b.left + c.width / 2 - tip.offsetWidth / 2)) + 'px';
   }
 
   /* ─────────────── переписка: одна на все площадки (M3.2) ─────────────── */
@@ -691,7 +683,7 @@
         '<p>' + (pick.connected ? 'Площадка подключена и отклики уходят, но сообщения работодателей отсюда агент пока не читает. Ответы по откликам видны в Аналитике.' : 'Подключите площадку в Настройках — после входа её отклики и переписка появятся здесь.') + '</p>' + go + '</div>';
     }
     const kchips = '<div class="ah-status-chips" role="group" aria-label="Что с диалогом">' + CHAT_KINDS.map(k =>
-      '<button type="button" class="ah-chip k-' + k[0] + (CH.kind === k[0] ? ' on' : '') + '" data-ah-chat-kind="' + k[0] + '" aria-pressed="' + (CH.kind === k[0]) + '">' + k[1] + ' <span class="mono">' + scoped.filter(k[2]).length + '</span></button>').join('') + '</div>';
+      (n => '<button type="button" class="ah-chip k-' + k[0] + (CH.kind === k[0] ? ' on' : '') + (k[0] === 'need' && n ? ' hot' : '') + '" data-ah-chat-kind="' + k[0] + '" aria-pressed="' + (CH.kind === k[0]) + '">' + k[1] + ' <span class="mono">' + n + '</span></button>')(scoped.filter(k[2]).length)).join('') + '</div>';
     const errs = Object.keys(CH.errors).filter(k => k !== 'all').map(k => '<div class="ah-d-note ah-err-note"><span>' + esc(sourceLabel(k)) + '</span><b>' + esc(CH.errors[k]) + '</b><button type="button" class="ah-btn outline" data-ah-action="chats-retry">' + icon('refresh', 13) + ' Повторить</button></div>').join('');
     const remind = CH.kind === 'silent' && typeof dueChats === 'function' && dueChats().length ? '<button type="button" class="ah-btn outline" data-ah-action="remind">' + icon('clock', 14) + '<span>Напомнить молчащим на hh · ' + dueChats().length + '</span></button>' : '';
     const rows = list.length ? list.map(chatRowHtml).join('') : '<div class="ah-empty"><span class="ah-empty-art">' + icon('chat', 30) + '</span><b>' + (CH.items.length ? 'Здесь пусто' : 'Переписок пока нет') + '</b><p>' + (CH.items.length ? 'Смените фильтр.' : 'Когда работодатель напишет на hh или в Telegram, диалог появится здесь.') + '</p></div>';
@@ -700,45 +692,14 @@
       errs + remind + '<div class="ah-chat-list" id="ahChatList">' + rows + '</div>' +
       (CH.loading ? '<div class="ah-more"><span class="ah-live"><i></i>загружаю ещё…</span></div>' : '');
   }
-  // L1: «Нужно действие» — что ждёт человека в переписке, одной строкой на дело
-  function needItems() {
-    return CH.items.filter(c => chatKind(c) === 'need').map(c => {
-      const task = chatTaskOf(c);
-      const type = task ? task.label : c.state === 'invited' ? 'Собеседование' : 'Ответить';
-      const text = task ? chatStatus(c).note : c.state === 'invited' ? 'договориться о собеседовании' : 'ответить работодателю';
-      return { c: c, task: task, type: type, text: text, fresh: !!c.unread };
-    }).sort((a, b) => String(b.c.time).localeCompare(String(a.c.time)));
-  }
-  function needHtml(onlyNew) {
-    const all = needItems(), list = onlyNew ? all.filter(n => n.fresh) : all;
-    const tabs = '<div class="ah-period ah-need-tabs" role="group" style="--n:2;--i:' + (onlyNew ? 1 : 0) + '"><i class="ah-period-thumb"></i>' +
-      '<button type="button" class="' + (onlyNew ? '' : 'on') + '" data-ah-need-tab="all">Все ' + all.length + '</button>' +
-      '<button type="button" class="' + (onlyNew ? 'on' : '') + '" data-ah-need-tab="new">Новые ' + all.filter(n => n.fresh).length + '</button></div>';
-    if (!list.length) return tabs + '<div class="ah-empty"><span class="ah-empty-art">' + icon('inbox', 30) + '</span><b>Всё сделано</b><p>' + (CH.loaded ? 'Работодатели ничего не ждут от вас прямо сейчас.' : 'Собираю переписку с площадок…') + '</p></div>';
-    let last = '';
-    return tabs + list.map((n, i) => {
-      const day = n.c.time ? fmtDate(n.c.time, false) : 'Без даты';
-      const sep = day !== last ? '<div class="ah-day-sep"><span>' + esc(day) + '</span><i></i></div>' : '';
-      last = day;
-      const logo = avatar(n.c, 38);
-      return sep + '<div class="ah-need-card" style="--d:' + Math.min(i, 10) * 26 + 'ms">' +
-        '<button type="button" class="ah-need-main" data-ah-chat="' + esc(n.c.platform + ':' + n.c.id) + '">' + logo +
-        '<span class="ah-chat-t"><b>' + (n.fresh ? '<i class="ah-new-dot" aria-label="новое"></i>' : '') + esc(n.c.platform === 'telegram' ? n.c.title : n.c.company || n.c.title) + '</b>' +
-        '<small class="ah-need-text">' + esc(n.text) + '</small><small>' + esc(n.c.platform === 'telegram' ? '' : n.c.title) + (n.c.time ? ' · ' + esc(chatTime(n.c.time)) : '') + '</small></span>' +
-        '<span class="ah-need-type t-' + esc(n.type === 'Анкета' ? 'form' : n.type === 'Написать' ? 'write' : n.type === 'Собеседование' ? 'iv' : 'reply') + '">' + esc(n.type) + '</span></button>' +
-        (n.task ? '<a class="ah-btn outline ah-chat-go" href="' + esc(n.task.url) + '" target="_blank" rel="noopener noreferrer">Открыть ' + icon('up', 12) + '</a>' : '') + '</div>';
-    }).join('');
-  }
+  // «Нужно действие» — один фильтр списка, без отдельного окна: колокольчик и значок раздела ведут сюда
   function openNeed() {
-    const html = '<div class="sh-head"><div class="grow"><h3>Нужно действие</h3><div class="sub">Что работодатели ждут от вас — из переписки на всех площадках</div></div>' +
-      '<button type="button" class="sq" data-close aria-label="Закрыть">' + icon('close', 18) + '</button></div>' +
-      '<div class="sh-body ah-need" id="ahNeed">' + needHtml(false) + '</div>';
-    try { window.open(html, { cls: 'tall ah-drawer', label: 'Нужно действие' }); } catch (e) { /* ignore */ }
+    if (typeof show === 'function') show('stats');
+    CH.kind = 'need';
+    renderChats();
+    const list = document.getElementById('ahChatList');
+    if (list) list.scrollTop = 0;
     if (!CH.loaded && !CH.loading) loadChats();
-  }
-  function needButtonHtml() {
-    const n = needItems().length;
-    return '<button type="button" class="ah-need-btn' + (n ? ' hot' : '') + '" data-ah-action="need" id="ahNeedBtn">' + icon('spark', 14) + '<span>Нужно действие</span><b class="mono">' + n + '</b></button>';
   }
   function chatsHtml() {
     return '<div class="ah-chats" id="ahChats">' + chatsListHtml() + '</div>';
@@ -747,10 +708,6 @@
     const box = document.getElementById('ahChats');
     if (box) { box.innerHTML = chatsListHtml(); markOpenRow(); }
     paintAct(false);
-    const btn = document.getElementById('ahNeedBtn');
-    if (btn) btn.outerHTML = needButtonHtml();
-    const need = document.getElementById('ahNeed');
-    if (need) need.innerHTML = needHtml(need.dataset.new === '1');
   }
   function initChats() {
     if (!CH.loaded && !CH.loading) loadChats();
@@ -968,7 +925,7 @@
   /* ────────────────────────────── detail ────────────────────────────── */
   function findEntry(source, externalId) {
     if (!AH.data) return null;
-    const lists = [AH.data.applications || [], AH.data.archive_entries || [], AH.data.skipped_recent || []];
+    const lists = [AH.data.applications || [], AH.data.skipped_recent || []];
     for (const list of lists) {
       const found = list.find(e => e.source === source && String(e.external_id) === String(externalId));
       if (found) return found;
@@ -1034,7 +991,7 @@
       '<div class="ah-d-hero-meta"><span class="ah-d-plat">' + brand(entry.source, 16) + esc(sourceLabel(entry.source)) + '</span><span>' + esc(fmtDate(entry.applied_at, true)) + '</span>' +
       (sal ? '<span class="mono">' + esc(sal) + '</span>' : '') + (entry.score != null ? '<span>совпадение ' + scoreText(entry.score) + '</span>' : '') + '</div></div>' +
       (entry.link ? '<a class="ah-btn primary w" href="' + esc(entry.link) + '" target="_blank" rel="noopener noreferrer">' + icon('up', 15) + ' Открыть вакансию</a>' : '') +
-      (chat ? '<button type="button" class="ah-btn outline w" data-ah-chat="' + esc(chat.platform + ':' + chat.id) + '">' + icon('chat', 15) + '<span>Переписка' + (chat.unread ? ' · новое' : '') + '</span></button>' : '') +
+      (chat ? '<button type="button" class="ah-btn outline w" data-ah-chat="' + esc(chat.platform + ':' + chat.id) + '">' + icon('chat', 15) + '<span>Открыть чат' + (chat.unread ? ' · новое' : '') + '</span></button>' : '') +
       appBlock(entry) + statusOnSite + gaps + letter + skippedAction;
   }
   function openDetail(entry) {
@@ -1071,7 +1028,6 @@
       eachCopy(entry, e => { e.stage = stage || null; e.outcome = outcome; e.outcome_label = label; });
       Object.assign(entry, { stage: stage || null, outcome: outcome, outcome_label: label });
       refreshDetail();
-      updateShellDataOnly();
       const name = (STAGES.find(s => s[0] === stage) || ['', ''])[1];
       if (undo) toast('Вернули этап: ' + name);
       else toastAct('Этап: ' + name + ' · Отменить', () => { AH.openEntry = entry; setStage(prev, true); });
@@ -1091,7 +1047,6 @@
       eachCopy(entry, e => { e.feedback = fb; });
       entry.feedback = fb;
       refreshDetail();
-      updateShellDataOnly();
       toast(next ? 'Отметили — ИИ учтёт это в следующих оценках' : 'Отметку сняли');
     } catch (e) {
       toast('Не удалось отметить: ' + (e.message || 'ошибка'));
@@ -1186,22 +1141,6 @@
       if (b && week) b.textContent = '+' + num(week);
     }
   }
-  function updateShellDataOnly() {
-    if (!AH.data) return;
-    const layer = document.getElementById('ahLayer');
-    if (!layer) return;
-    const box = layer.closest('.sheet') || layer;
-    const set = (id, html) => { const n = document.getElementById(id); if (n) n.innerHTML = html; };
-    set('ahSum', summaryHtml());
-    set('ahPlat', platformStripHtml());
-    set('ahUpdated', esc(updatedText()));
-    set('ahBody', feedHtml());
-    const per = box.querySelector('.ah-period');
-    if (per) {
-      per.style.setProperty('--i', Math.max(0, PERIODS.findIndex(p => p[0] === AH.period)));
-      $$('button', per).forEach(b => { const on = b.dataset.ahPeriod === AH.period; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-    }
-  }
   function toast(msg) {
     if (typeof window.toast === 'function') { try { window.toast(msg); return; } catch (e) { /* ignore */ } }
     const t = document.createElement('div');
@@ -1230,15 +1169,12 @@
       return;
     }
     const pick = (sel, fn) => { const n = target.closest(sel); if (n) { fn(n); return true; } return false; };
-    if (pick('[data-ah-source]', n => { AH.source = n.dataset.ahSource; AH.limit = 60; updateShellDataOnly(); })) return;
-    if (pick('[data-ah-status]', n => { AH.status = n.dataset.ahStatus; AH.limit = 60; updateShellDataOnly(); })) return;
-    if (pick('[data-ah-period]', n => { AH.period = n.dataset.ahPeriod; AH.day = null; AH.limit = 60; localStorage.setItem('cj.ah.period', AH.period); updateShellDataOnly(); })) return;
-    if (pick('[data-ah-day]', n => { AH.day = AH.day === n.dataset.ahDay ? null : n.dataset.ahDay; AH.limit = 60; updateShellDataOnly(); })) return;
+    if (pick('[data-ah-period]', n => setPeriod(n.dataset.ahPeriod))) return;
     if (pick('[data-ah-stage]', n => setStage(n.dataset.ahStage))) return;
     if (pick('[data-ah-fb]', n => setFeedback(n.dataset.ahFb))) return;
     if (pick('[data-ah-chat]', n => {
       const c = chatByKey(n.dataset.ahChat); if (!c) return;
-      // из шторки или слоя Аналитики — сначала к Переписке, чат откроется в ней
+      // из шторки или слоя Аналитики — сначала к Общению, чат откроется в ней
       if (n.closest('.ov')) { if (typeof closeAll === 'function') closeAll(); const st = document.getElementById('stats'); if (st && st.hidden && typeof window.show === 'function') window.show('stats'); }
       openChat(c);
     })) return;
@@ -1251,18 +1187,13 @@
     if (pick('[data-ah-form-run]', n => { const c = chatByKey(n.dataset.ahFormRun), t = c && chatTaskOf(c); if (t) runForm(c, t); })) return;
     if (pick('[data-ah-form-open]', n => { post('/api/forms/open', { link: n.dataset.ahFormOpen }).then(() => toast('Открыл заполненную анкету в окне Chrome — проверьте и нажмите «Отправить»')).catch(e => toast(e.message)); })) return;
     if (pick('[data-ah-form-mark]', n => { post('/api/forms/mark', { link: n.dataset.link, state: n.dataset.ahFormMark }).then(loadForms).catch(e => toast(e.message)); })) return;
-    if (pick('[data-ah-need-tab]', n => { const box = document.getElementById('ahNeed'); if (!box) return; box.dataset.new = n.dataset.ahNeedTab === 'new' ? '1' : ''; box.innerHTML = needHtml(!!box.dataset.new); })) return;
     if (pick('[data-ah-chat-plat]', n => { CH.platform = n.dataset.ahChatPlat; renderChats(); })) return;
     if (pick('[data-ah-connect]', n => { const tab = SETTINGS_TAB[n.dataset.ahConnect]; if (typeof window.show === 'function') window.show('set'); setTimeout(() => { try { window.CJSettingsHub.openTab(tab); } catch (err) { /* ignore */ } }, 80); })) return;
     if (pick('[data-ah-chat-kind]', n => { CH.kind = n.dataset.ahChatKind; renderChats(); })) return;
     const actEl = target.closest('[data-ah-action]');
     if (!actEl) return;
     const action = actEl.dataset.ahAction;
-    if (action === 'retry') { AH.error = ''; refreshLayer(); loadData(true).then(refreshLayer); return; }
-    if (action === 'more') { AH.limit += 60; updateShellDataOnly(); return; }
-    if (action === 'older') { AH.feed += 400; AH.limit += 60; loadData(true).then(updateShellDataOnly); return; }
-    if (action === 'clear-q') { AH.q = ''; updateShellDataOnly(); return; }
-    if (action === 'clear-day') { AH.day = null; updateShellDataOnly(); return; }
+    if (action === 'retry') { AN.error = ''; AH.error = ''; refreshLayer(); loadAnalytics(); loadData(true); return; }
     if (action === 'apply-anyway') { applyAnyway(); return; }
     if (action === 'ics') { downloadIcs(); return; }
     if (action === 'prep') { prep(actEl); return; }
@@ -1282,31 +1213,12 @@
       if (list && fresh) list.innerHTML = fresh.innerHTML;
       return;
     }
-    if (e.target && e.target.id === 'ahQ') {
-      AH.q = e.target.value;
-      AH.limit = 60;
-      const body = document.getElementById('ahBody');
-      const oldList = document.getElementById('ahList');
-      if (oldList) {
-        // сохраним фокус: перерисуем только список и кнопки, не трогая поле
-        const temp = document.createElement('div');
-        temp.innerHTML = feedHtml();
-        const newList = temp.querySelector('#ahList');
-        oldList.innerHTML = newList ? newList.innerHTML : '';
-        const moreOld = body.querySelector('.ah-more');
-        const moreNew = temp.querySelector('.ah-more');
-        if (moreOld) moreOld.remove();
-        if (moreNew) body.appendChild(moreNew);
-      }
-    }
   }
 
-  // C6: лента обновляется сама, пока экран открыт и человек ничего не вводит
+  // C6: аналитика обновляется сама, пока слой открыт
   function poll() {
-    const layer = document.getElementById('ahLayer');
-    if (!layer || document.hidden || AH.loading || AH.openEntry) return;
-    if (document.activeElement && layer.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-    loadData(true).then(changed => { if (changed) updateShellDataOnly(); else if (AH.data) { const n = document.getElementById('ahUpdated'); if (n) n.textContent = updatedText(); } });
+    if (!document.getElementById('ahLayer') || document.hidden) return;
+    loadAnalytics();
   }
   function wrapShow() {
     if (typeof window.show !== 'function' || window.show.__ahWrapped) return;
@@ -1327,6 +1239,8 @@
   function init() {
     document.addEventListener('click', onDocClick);
     document.addEventListener('input', onDocInput);
+    document.addEventListener('pointerover', anTip);
+    document.addEventListener('focusin', anTip);
     bindActs();
     window.addEventListener('cj:live-ready', () => { bindActs(); loadData(false); loadChats(); });
     setInterval(poll, POLL_MS);

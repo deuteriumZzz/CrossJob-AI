@@ -7152,7 +7152,9 @@ def post_hh_search(body: HHSearchRequest) -> dict:
 _NET_ERRORS = (
     # (признак в тексте ошибки, что сказать человеку)
     (("captcha", "капч"), "{w} просит пройти капчу — откройте окно площадки, решите её и нажмите «Повторить»"),
-    (("401", "403", "unauthorized", "forbidden", "token", "войдите"), "Вход в {w} истёк — войдите заново в Настройках"),
+    # «401» только как HTTP-статус: голые цифры бывают в адресах стека (см. _ERROR_PATTERNS)
+    (("error code: 401", "status code 401", "401 unauthorized", "403 forbidden", "status code 403", "войдите"),
+     "Вход в {w} истёк — войдите заново в Настройках"),
     (("timed out", "timeout", "timeoutexpired"), "{w} отвечает слишком долго — попробуйте через минуту"),
     (("connection aborted", "remotedisconnected", "connection reset", "connectionerror", "max retries",
       "name or service not known", "nodename nor servname", "network is unreachable", "server closed the connection"),
@@ -7615,17 +7617,6 @@ _HUB_SOURCE_LABELS = {
     "direct": "Компании напрямую",
     "email_campaign": "Рассылка",
 }
-_HUB_SOURCE_ORDER = (
-    "headhunter",
-    "habr_career",
-    "linkedin",
-    "avito",
-    "geekjob",
-    "getmatch",
-    "telegram",
-    "direct",
-    "email_campaign",
-)
 _APPLIED_STATUSES = {"applied", "dry_run", "submission_uncertain"}
 
 
@@ -7729,203 +7720,152 @@ def _hub_totals(entries: list[dict], today: Any) -> dict:
 
 
 @app.get("/api/applications/hub")
-def get_applications_hub(days: int = 7, feed: int = 400, ctx: AppContext = Depends(get_ctx)) -> dict:
-    """Агрегаты для экрана «Отклики» и архива газет: недельные счётчики
-    по площадкам, последние отклики, отказы/приглашения и отсеянные."""
-    from datetime import timedelta
-
-    days = min(max(int(days), 1), 30)
+def get_applications_hub(feed: int = 400, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Отклики для «Общения» (этап, оценка, собеседование в чате) и счётчики
+    для главной. Цифры аналитики — в /api/analytics."""
     now = datetime.now().astimezone()
-    today = now.date()
-    start_day = today - timedelta(days=days - 1)
-    since = datetime.combine(start_day, datetime.min.time()).astimezone()
-    prev_since = since - timedelta(days=days)
     entries = ctx.applied_log.find_by_company("")
-
-    def parse_at(raw: str) -> Optional[datetime]:
-        try:
-            moment = datetime.fromisoformat(raw)
-            return moment if moment.tzinfo else moment.astimezone()
-        except (TypeError, ValueError):
-            return None
-
-    summary = {
-        "today": 0,
-        "week": 0,
-        "prev_week": 0,
-        "total_applied": 0,
-        "replies": 0,
-        "invitations": 0,
-        "offers": 0,
-        "rejections": 0,
-        "skipped_today": 0,
-        "skipped_week": 0,
-        "dry_run_week": 0,
-    }
-    by_source: dict[str, dict] = {}
-    day_map = {
-        (start_day + timedelta(days=i)).isoformat(): {
-            "date": (start_day + timedelta(days=i)).isoformat(),
-            "applied": 0,
-            "replies": 0,
-            "invitations": 0,
-            "rejections": 0,
-            "offers": 0,
-            "skipped": 0,
-            "by_source": {},
-        }
-        for i in range(days)
-    }
-    applications: list[dict] = []
-    skipped_recent: list[dict] = []
-    archive_entries: list[dict] = []
-
-    for entry in entries:
-        status = entry.get("status") or ""
-        when = parse_at(entry.get("applied_at") or "")
-        is_skipped = status.startswith("skipped_")
-        is_sent = status in _APPLIED_STATUSES
-        source = entry.get("source") or "other"
-        row = by_source.setdefault(
-            source,
-            {
-                "id": source,
-                "label": _HUB_SOURCE_LABELS.get(source, source),
-                "applied_today": 0,
-                "applied_week": 0,
-                "replies_week": 0,
-                "invitations_week": 0,
-                "rejections_week": 0,
-                "skipped_week": 0,
-                "total_applied": 0,
-            },
-        )
-        if is_sent:
-            row["total_applied"] += 1
-            summary["total_applied"] += 1
-        if when is None:
-            continue
-        day_key = when.astimezone().date().isoformat()
-        if is_sent and when >= since:
-            if when.astimezone().date() == today:
-                summary["today"] += 1
-                row["applied_today"] += 1
-            if status == "dry_run":
-                summary["dry_run_week"] += 1
-            summary["week"] += 1
-            row["applied_week"] += 1
-            archive_entries.append(_hub_public_entry(entry))
-        elif is_sent and when >= prev_since:
-            summary["prev_week"] += 1
-        if is_skipped:
-            if when.astimezone().date() == today:
-                summary["skipped_today"] += 1
-            if when >= since:
-                summary["skipped_week"] += 1
-                row["skipped_week"] += 1
-        outcome, outcome_label = _hub_entry_outcome(entry)
-        if is_sent and when >= since and outcome in ("replied", "invitation", "test", "offer", "rejected"):
-            summary["replies"] += 1
-            row["replies_week"] += 1
-            if outcome in ("invitation", "offer"):
-                summary["invitations"] += 1
-                row["invitations_week"] += 1
-                if outcome == "offer":
-                    summary["offers"] += 1
-            if outcome == "rejected":
-                summary["rejections"] += 1
-                row["rejections_week"] += 1
-        if day_key in day_map:
-            day = day_map[day_key]
-            if is_sent:
-                day["applied"] += 1
-                src_day = day["by_source"].setdefault(source, {"applied": 0, "replies": 0, "invitations": 0, "rejections": 0, "skipped": 0})
-                src_day["applied"] += 1
-            if is_skipped:
-                day["skipped"] += 1
-                src_day = day["by_source"].setdefault(source, {"applied": 0, "replies": 0, "invitations": 0, "rejections": 0, "skipped": 0})
-                src_day["skipped"] += 1
-            if is_sent and outcome in ("replied", "test", "invitation", "offer", "rejected"):
-                day["replies"] += 1
-                day["by_source"].setdefault(source, {"applied": 0, "replies": 0, "invitations": 0, "rejections": 0, "skipped": 0})["replies"] += 1
-            if is_sent and outcome in ("invitation", "offer"):
-                day["invitations"] += 1
-                day["by_source"].setdefault(source, {"applied": 0, "replies": 0, "invitations": 0, "rejections": 0, "skipped": 0})["invitations"] += 1
-                if outcome == "offer":
-                    day["offers"] += 1
-            if is_sent and outcome == "rejected":
-                day["rejections"] += 1
-                day["by_source"].setdefault(source, {"applied": 0, "replies": 0, "invitations": 0, "rejections": 0, "skipped": 0})["rejections"] += 1
-
-    # Лента: последние реальные отклики (не только за неделю — если
-    # неделя пустая, пользователь видит историю), сначала свежие.
     sent_entries = [e for e in entries if (e.get("status") or "") in _APPLIED_STATUSES]
     sent_entries.sort(key=lambda e: e.get("applied_at") or "", reverse=True)
-    # feed растёт по «Показать старые»: «Всего в истории» должно быть видно целиком
-    applications = [_hub_public_entry(e) for e in sent_entries[: min(max(int(feed), 1), 5000)]]
     skipped_entries = [e for e in entries if (e.get("status") or "").startswith("skipped_")]
     skipped_entries.sort(key=lambda e: e.get("applied_at") or "", reverse=True)
-    skipped_recent = [_hub_public_entry(e) for e in skipped_entries[:120]]
-    skipped_reasons: dict[str, int] = {}
-    for e in skipped_entries:
-        if parse_at(e.get("applied_at") or "") and parse_at(e.get("applied_at") or "") >= since:
-            reason = "ИИ-фильтр"
-            gaps = e.get("gaps") or []
-            if gaps and any("недоступ" in str(g).lower() for g in gaps):
-                reason = "Оценка ИИ недоступна"
-            elif e.get("status") == "skipped_requirements":
-                reason = "Не подошло по требованиям"
-            elif e.get("status") == "skipped_easy_apply_failed":
-                reason = "Сбой формы отклика"
-            elif e.get("status") == "skipped_closed_posting":
-                reason = "Вакансия закрыта"
-            skipped_reasons[reason] = skipped_reasons.get(reason, 0) + 1
-    archive_entries.sort(key=lambda e: e.get("applied_at") or "", reverse=True)
-
-    weekday_names = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
-    month_names = (
-        "янв", "фев", "мар", "апр", "мая", "июн",
-        "июл", "авг", "сен", "окт", "ноя", "дек",
-    )
-    days_out = []
-    for date_key in sorted(day_map):
-        d = datetime.fromisoformat(date_key).date()
-        item = day_map[date_key]
-        item["weekday"] = weekday_names[d.weekday()]
-        item["label"] = f"{d.day} {month_names[d.month - 1]}"
-        item["is_today"] = d == today
-        item["is_yesterday"] = d == today - timedelta(days=1)
-        days_out.append(item)
-
-    ordered_sources = []
-    for sid in _HUB_SOURCE_ORDER:
-        row = by_source.get(sid)
-        if row:
-            ordered_sources.append(row)
-    ordered_sources.extend(
-        row for sid, row in by_source.items() if sid not in _HUB_SOURCE_ORDER
-    )
-
+    seen = {e.get("source") or "other" for e in entries}
     return {
         "generated_at": now.isoformat(),
-        "days": days,
-        "start": since.isoformat(),
-        "totals": _hub_totals(entries, today),
-        "summary": summary,
-        "sources": ordered_sources,
-        "source_order": list(_HUB_SOURCE_ORDER),
-        "daily": days_out,
-        "archive_entries": archive_entries,
-        "applications": applications,
-        "skipped_recent": skipped_recent,
-        "skipped_reasons": [
-            {"reason": k, "count": v}
-            for k, v in sorted(skipped_reasons.items(), key=lambda kv: -kv[1])
-        ],
-        "funnel": ctx.applied_log.funnel(),
-        "funnel_daily": ctx.applied_log.daily_counts(days),
+        "totals": _hub_totals(entries, now.date()),
+        "sources": [{"id": sid, "label": _HUB_SOURCE_LABELS.get(sid, sid)} for sid in sorted(seen)],
+        "applications": [_hub_public_entry(e) for e in sent_entries[: min(max(int(feed), 1), 5000)]],
+        "skipped_recent": [_hub_public_entry(e) for e in skipped_entries[:120]],
     }
 
+
+_SKIP_REASONS = {
+    "skipped_low_fit": "Не подошло по смыслу",
+    "skipped_requirements": "Не прошло ваши требования",
+    "skipped_easy_apply_failed": "Форма отклика не открылась",
+    "skipped_closed_posting": "Вакансию закрыли",
+}
+_SCORE_BANDS = (("0–4", 0, 4.99), ("5–6", 5, 6.99), ("7–8", 7, 8.99), ("9–10", 9, 10))
+
+
+@app.get("/api/analytics")
+def get_analytics(period: str = "week", ctx: AppContext = Depends(get_ctx)) -> dict:
+    """«Аналитика» — только цифры, без карточек (карточки живут в «Общении»):
+    воронка, ход по дням, площадки, что даёт оценка ИИ, что отсеял агент и
+    что агент сделал сам. Период: week | month | all; рядом — прошлый такой же."""
+    from datetime import timedelta
+
+    from src.direct.forms_agent import FormStore
+
+    now = datetime.now().astimezone()
+    today = now.date()
+    entries = ctx.applied_log.find_by_company("")
+
+    def day_of(entry: dict):
+        try:
+            moment = datetime.fromisoformat(entry.get("applied_at") or "")
+        except ValueError:
+            return None
+        return (moment if moment.tzinfo else moment.astimezone()).astimezone().date()
+
+    dated = [(e, d) for e in entries if (d := day_of(e))]
+    span = {"week": 7, "month": 30}.get(period)
+    if span:
+        start = today - timedelta(days=span - 1)
+        prev_start = start - timedelta(days=span)
+    else:
+        period = "all"
+        start = min((d for _, d in dated), default=today)
+        prev_start = None
+    cur = [(e, d) for e, d in dated if d >= start]
+    sent = [(e, d) for e, d in cur if (e.get("status") or "") in _APPLIED_STATUSES]
+    skipped = [e for e, _ in cur if (e.get("status") or "").startswith("skipped_")]
+    outcome = {id(e): _hub_entry_outcome(e)[0] for e, _ in sent}
+    replied = lambda e: outcome[id(e)] in ("replied", "test", "invitation", "offer", "rejected")
+    invited = lambda e: outcome[id(e)] in ("test", "invitation", "offer")
+    viewed = lambda e: replied(e) or (e.get("last_known_state") or "").casefold().startswith("просмотрен")
+
+    n_sent = len(sent)
+    n_replied = sum(replied(e) for e, _ in sent)
+    n_invited = sum(invited(e) for e, _ in sent)
+    prev_sent = None
+    if prev_start:
+        prev_sent = sum(1 for e, d in dated if prev_start <= d < start and (e.get("status") or "") in _APPLIED_STATUSES)
+
+    # ход: по дням за неделю/месяц, по неделям за всё время
+    if span:
+        keys = [start + timedelta(days=i) for i in range(span)]
+        bucket = lambda d: d
+    else:
+        first = start - timedelta(days=start.weekday())
+        keys = [first + timedelta(weeks=i) for i in range((today - first).days // 7 + 1)][-52:]
+        bucket = lambda d: d - timedelta(days=d.weekday())
+    months = ("янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
+    timeline = {k: {"date": k.isoformat(), "label": f"{k.day} {months[k.month - 1]}", "sent": 0, "replied": 0} for k in keys}
+    for e, d in sent:
+        row = timeline.get(bucket(d))
+        if row:
+            row["sent"] += 1
+            row["replied"] += replied(e)
+
+    platforms: dict[str, dict] = {}
+    for e, _ in sent:
+        sid = e.get("source") or "other"
+        row = platforms.setdefault(sid, {"id": sid, "label": _HUB_SOURCE_LABELS.get(sid, sid), "sent": 0, "replied": 0, "invited": 0})
+        row["sent"] += 1
+        row["replied"] += replied(e)
+        row["invited"] += invited(e)
+
+    scores = []
+    for band, lo, hi in _SCORE_BANDS:
+        rows = [e for e, _ in sent if isinstance(e.get("score"), (int, float)) and lo <= e["score"] <= hi]
+        scores.append({"band": band, "sent": len(rows), "replied": sum(map(replied, rows)), "invited": sum(map(invited, rows))})
+
+    reasons: dict[str, int] = {}
+    for e in skipped:
+        label = _SKIP_REASONS.get(e.get("status") or "", "Другое")
+        reasons[label] = reasons.get(label, 0) + 1
+
+    since = datetime.combine(start, datetime.min.time()).astimezone()
+    events = [e for e in agent_journal.recent(ctx.output_folder, limit=10_000)
+              if (lambda at: at and at >= since)(_parse_journal_at(e.get("at")))]
+    forms = [f for f in FormStore(ctx.output_folder).all().values()
+             if (lambda at: at and at >= since)(_parse_journal_at(f.get("at")))]
+    agent = {
+        "bot_replies": sum(1 for e in events if e.get("kind") == "bot" and str(e.get("text", "")).startswith("Ответил")),
+        "drafts": sum(1 for e in events if e.get("kind") == "draft"),
+        "forms_sent": sum(1 for f in forms if f.get("state") == "gone"),
+        "forms_ready": sum(1 for f in forms if f.get("state") == "check"),
+        "learned": len(hh_ai.load_learned(_data_folder / "hh")) if _data_folder else 0,
+    }
+
+    return {
+        "period": period,
+        "generated_at": now.isoformat(),
+        "since": start.isoformat(),
+        "kpi": {"sent": n_sent, "prev_sent": prev_sent, "replied": n_replied, "invited": n_invited,
+                "rejected": sum(outcome[id(e)] == "rejected" for e, _ in sent), "screened": len(skipped)},
+        "funnel": [
+            {"key": "sent", "label": "Отклики", "n": n_sent},
+            {"key": "viewed", "label": "Просмотрели", "n": sum(viewed(e) for e, _ in sent)},
+            {"key": "replied", "label": "Ответили", "n": n_replied},
+            {"key": "invited", "label": "Позвали дальше", "n": n_invited},
+            {"key": "offer", "label": "Оффер", "n": sum(outcome[id(e)] == "offer" for e, _ in sent)},
+        ],
+        "timeline": list(timeline.values()),
+        "platforms": sorted(platforms.values(), key=lambda r: -r["sent"]),
+        "scores": scores,
+        "screened": sorted(({"reason": k, "count": v} for k, v in reasons.items()), key=lambda r: -r["count"]),
+        "agent": agent,
+    }
+
+
+def _parse_journal_at(raw) -> Optional[datetime]:
+    try:
+        moment = datetime.fromisoformat(str(raw or ""))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.astimezone()
 
 if STATIC_DIR.exists():
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
