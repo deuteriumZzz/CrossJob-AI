@@ -1,7 +1,6 @@
-"""Все команды hh-applicant-tool из интерфейса.
+"""Запуск команд hh-applicant-tool из интерфейса (выход, очистка откликов).
 
-Список команд и параметров берётся из argparse самого модуля, поэтому
-ничего не пропущено и после обновления пакета новые флаги появятся сами.
+Параметры сверяются с argparse самого модуля: чужие ключи отбрасываются.
 """
 
 from __future__ import annotations
@@ -32,18 +31,6 @@ def _kind(action: argparse.Action) -> str:
     return "choice" if action.choices else "text"
 
 
-def _arg(action: argparse.Action) -> dict[str, Any]:
-    help_text = (action.help or "").replace("%%", "%")
-    return {
-        "dest": action.dest,
-        "flag": next(iter(action.option_strings), ""),  # "" — позиционный
-        "kind": _kind(action),
-        "help": help_text,
-        "choices": [str(c) for c in action.choices or []],
-        "required": action.required and bool(action.option_strings),
-    }
-
-
 def _parsers() -> tuple[list[argparse.Action], dict[str, Any]]:
     """(общие параметры, {имя команды: её парсер})."""
     parser = HHApplicantTool()._create_parser()
@@ -57,21 +44,6 @@ def _parsers() -> tuple[list[argparse.Action], dict[str, Any]]:
             commands[name] = command
     common = [a for a in actions if a is not sub and a.dest not in _HIDDEN]
     return common, commands
-
-
-def schema() -> dict[str, Any]:
-    common, commands = _parsers()
-    return {
-        "common": [_arg(a) for a in common],
-        "commands": [
-            {
-                "name": name,
-                "help": (command.description or "").strip(),
-                "args": [_arg(a) for a in command._actions if a.dest not in _HIDDEN],
-            }
-            for name, command in commands.items()
-        ],
-    }
 
 
 def _argv(

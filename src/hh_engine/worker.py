@@ -715,8 +715,6 @@ def main(argv: list[str]) -> None:
             login(config_dir, value, emit, ask)
         elif command == "areas":
             areas(config_dir, emit, ask)
-        elif command == "schema":
-            emit(done=True, result=commands.schema())
         elif command == "chat":
             tool = _open(config_dir, ask, HHApplicantTool)
             chats.run(config_dir, json.loads(value), emit, tool)

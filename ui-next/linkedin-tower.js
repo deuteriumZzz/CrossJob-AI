@@ -11,7 +11,7 @@
 //     (чип с причиной, +1 к отсеянным).
 //
 // Наружу: window.LinkedInTowerStage = { mount(el, props), update(props), unmount() },
-// как у прежних стадий (HabrPressStageMount / HabrLaserStage).
+// как у HabrLaserStage.
 (function () {
   'use strict';
 

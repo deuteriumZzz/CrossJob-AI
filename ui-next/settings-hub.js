@@ -90,8 +90,7 @@
   const GENERAL_SECTIONS = [
     { key: 'ai', label: 'ИИ и отклики', icon: 'ai', hint: 'Провайдеры ИИ, круглосуточный режим и лимиты площадок' },
     { key: 'filters', label: 'Отбор вакансий', icon: 'filter', hint: 'Формат, запросы, оценка ИИ и сопроводительные письма' },
-    { key: 'automation', label: 'Автоматизация', icon: 'bolt', hint: 'Правила, приоритет площадок, окна, квоты и проверка настроек' },
-    { key: 'app', label: 'Приложение', icon: 'sliders', hint: 'Тема оформления и резервная копия настроек' }
+    { key: 'app', label: 'Приложение', icon: 'sliders', hint: 'Тема оформления' }
   ];
   const GENERAL_SECTION_KEY = 'cj-settings-general-section';
   const TAB_LABEL = Object.fromEntries(TABS.map(t => [t.key, t.label]));
@@ -133,10 +132,8 @@
 
   /* ────────────────────────────── state ────────────────────────────── */
   const HUB = {
-    live: false,
     snap: null,
     status: null,
-    profiles: { active: '', profiles: [] },
     catalogs: { habr: [], geekjob: [], getmatch: [] },
     funnel: null,
     hhCounts: null,
@@ -147,7 +144,6 @@
       tab: localStorage.getItem(TAB_KEY) || 'general',
       generalSection: localStorage.getItem(GENERAL_SECTION_KEY) || 'ai',
       keysOpen: false,
-      presetOpen: false,
       paletteOpen: false,
       paletteSel: 0,
       drawer: null,
@@ -270,215 +266,6 @@
     return data;
   }
 
-  /* ────────────────────────────── demo fallback ────────────────────────────── */
-  function demoSnapshot() {
-    const models = {
-      gemini: [{ id: 'gemini-3.6-flash', free: true, recommended: true }, { id: 'gemini-3.7-flash', free: false }, { id: 'gemini-3.5-flash-lite', free: true }],
-      claude: [{ id: 'claude-haiku-5-5', free: false, recommended: true }],
-      deepseek: [{ id: 'deepseek-chat', free: false, recommended: true }, { id: 'deepseek-reasoner', free: false }],
-      groq: [{ id: 'openai/gpt-oss-120b', free: true, recommended: true }, { id: 'openai/gpt-oss-20b', free: true }],
-      openai: [{ id: 'gpt-5-mini', free: false, recommended: true }, { id: 'gpt-4o-mini', free: false }]
-    };
-    const queries = ['Python-разработчик', 'Python backend developer', 'AI/ML backend engineer', 'FastAPI'];
-    const params = {
-      resume_id: '', queries: queries, salary: null, only_with_salary: false, fmt: ['remote'], emp: 'full', stop: [], city: [], city_any: false, reloc: [], excl: [], accr: false,
-      mode: 'balance', rules: [], rule_text: '', letter_always: true, letter_mode: 'ai', letter_style: 'memorable', letter_tone: 'business',
-      letter_contacts: '', letter_prompt: '', letter_own: '', letter_notes: '', letter_links: '', industry: '', metro: '', email_employer: false,
-      send: false, limit: 10, careful: true, experience: '', period: 0, title_only: false, skip_tests: false, labels: [], order_by: '',
-      schedule: '', employment_values: [], work_schedule_by_days: [], search_fields: [], currency: '', professional_role_ids: [], employer_ids: [],
-      excluded_employer_ids: [], date_from: '', date_to: '', no_magic: false, premium: null, top_lat: null, bottom_lat: null, left_lng: null,
-      right_lng: null, sort_point_lat: null, sort_point_lng: null
-    };
-    const sources = {};
-    ['headhunter', 'geekjob', 'getmatch', 'linkedin', 'habr_career', 'avito'].forEach((id, i) => {
-      sources[id] = {
-        id: id, label: PLATFORM_LABEL[id] || id, schedule_enabled: i === 0 || i === 4, auto_apply: i !== 1,
-        auto_reply: false, interval_hours: 2, effective_daily_limit: id === 'linkedin' ? 8 : 15,
-        daily_limit_override: false, applied_today: 0, last_run: null, next_run: null, status: 'never_run', last_error: null
-      };
-    });
-    return {
-      llm: {
-        provider: 'gemini', model: 'gemini-3.6-flash', models: models, api_key_previews: {}, mode: 'auto',
-        fallback_enabled: true, fallback_order: ['claude', 'groq']
-      },
-      limits: {
-        daily_application_limit: 15, linkedin_daily_application_limit: 8, total_daily_application_limit: null,
-        job_max_applications: 50, job_min_score: 7.0, job_suitability_score: 8.5, application_retention_days: 0,
-        cover_letter_style: 'memorable', cover_letter_prompt: '',
-        cover_letter_style_labels: {
-          memorable: 'Запоминающийся (высокая конверсия на приглашения)',
-          neutral: 'Нейтральный (средняя конверсия на приглашения)',
-          classic: 'Классический (чуть ниже средней конверсии)'
-        },
-        continuous_cycle_enabled: false, continuous_cycle_gap_minutes: 3
-      },
-      search: {
-        positions: ['Python Developer', 'Python разработчик'], locations: [], company_blacklist: ['Crossover'],
-        title_blacklist: ['служба по контракту'], location_blacklist: [], remote: true, hybrid: false, onsite: false,
-        only_with_salary: false, apply_once_at_company: true, levels: ['middle', 'senior'], employment_types: ['full'], posted_within_days: 0
-      },
-      platform: {
-        habr_career: { search_positions: [], careful: true, qualification: '', employment_type: '', specialization_ids: ['2'], skill_ids: [], location_ids: [], company_ids: [], salary_min: 0, salary_currency: 'RUR', filter_remote: false, filter_hybrid: false, filter_onsite: false, filter_only_with_salary: false, filter_posted_within_days: 0, filter_levels: [], filter_employment_types: [] },
-        linkedin: { search_positions: [], careful: true, locations: [], work_types: ['2'], experience_codes: ['4'], job_types: ['F'], company_ids: [], industry_ids: [], function_ids: [], sort_by: '', filter_remote: false, filter_hybrid: false, filter_onsite: false, filter_only_with_salary: false, filter_levels: [], filter_employment_types: [], filter_posted_within_days: 0 },
-        avito: { search_positions: [], careful: true, qualification: '', employment_type: '', schedule: '', tags: [], salary_min: 0, salary_max: 0, filter_remote: false, filter_hybrid: false, filter_onsite: false, filter_only_with_salary: false, filter_levels: [], filter_employment_types: [], filter_posted_within_days: 0 },
-        geekjob: { search_positions: [], careful: true, search_tags: '', relocate: false, exclude_agencies: false, min_salary: 0, sort: 0, filter_remote: false, filter_hybrid: false, filter_onsite: false, filter_only_with_salary: false, filter_levels: [], filter_employment_types: [], filter_posted_within_days: 0 },
-        getmatch: { search_positions: [], careful: true, specializations: [], search_locations: [], seniority: [], salary: 0, filter_remote: false, filter_hybrid: false, filter_onsite: false, filter_only_with_salary: false, filter_levels: [], filter_employment_types: [], filter_posted_within_days: 0 },
-        headhunter: { careful: true }
-      },
-      sources: sources,
-      hh: {
-        connected: false, resumes: [],
-        schedule: { notify: false, apply: false, bump: false, reply: false, per_day: 30, days: [0, 1, 2, 3, 4, 5, 6], hours: [9, 11, 13, 15, 17, 19, 21], params: params, chat_farewell: '', chat_bump: '' },
-        today: { limit: 30, sent: 0, left: 30 },
-        letter_styles: {
-          memorable: { label: 'Запоминающийся', hint: 'Смелое письмо с переосмыслением слабого места' },
-          neutral: { label: 'Нейтральный', hint: 'Уверенное совпадение без признания слабых мест' },
-          classic: { label: 'Классический', hint: 'Привычная деловая структура' }
-        }
-      },
-      telegram: {
-        channels: [], max_post_age_days: 7, auto_message: false, daily_message_limit: 15, active_hours_start: null,
-        active_hours_end: null, intro_message_template: '', smart_greeting: true, llm_vacancy_filter: true,
-        message_delay_min_seconds: 45, message_delay_max_seconds: 180, channel_counts: {}, status: { configured: false, connected: false }
-      },
-      telegram_watch: {
-        enabled: false, keywords: [], default_keywords: ['python', 'backend'], stop_words: [], role_bonus: '',
-        forward_to: 'me', running: false, last_post_at: null, matched: 0, contacts_collected: 0, daemon_running: false,
-        channel_backfill_days: 14, preview_before_send: false, night_to_morning: false
-      },
-      outreach: { letter_instructions: '' },
-      auth: { geekjob: false, getmatch: false, habr_career: false, linkedin: false, avito: false },
-      daemon_running: false
-    };
-  }
-  function demoStatus(snap) {
-    const rows = [];
-    Object.keys(snap.sources || {}).forEach(id => {
-      const s = snap.sources[id] || {};
-      rows.push({
-        name: id, label: PLATFORM_LABEL[id] || id, schedule_enabled: !!s.schedule_enabled,
-        daily_limit: s.effective_daily_limit, applied_today: 0, status: 'never_run',
-        next_run: null, last_run: null, paused: false, readiness: { ready: true, missing: [] },
-        continuous_cycle_active: !!s.schedule_enabled
-      });
-    });
-    return { daemon_running: false, daemon_paused: false, sources: rows, continuous_cycle_enabled: !!snap.limits.continuous_cycle_enabled };
-  }
-  function loadDemoFiles() {
-    try {
-      const raw = localStorage.getItem('cj-settings-hub-demo-v2');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.llm && parsed.limits && parsed.hh) return parsed;
-      }
-    } catch (e) { /* ignore */ }
-    return demoSnapshot();
-  }
-  function saveDemoFiles() {
-    if (HUB.live) return;
-    try { localStorage.setItem('cj-settings-hub-demo-v2', JSON.stringify(HUB.snap)); } catch (e) { /* ignore */ }
-  }
-  const DEMO_PROFILES_KEY = 'cj-settings-hub-demo-profiles-v1';
-  const DEMO_BUILTINS = [
-    { id: 'builtin:python', name: 'Python Backend', description: 'Middle+ · backend-вакансии, Python/FastAPI', builtin: true },
-    { id: 'builtin:ai-llm', name: 'AI/LLM', description: 'Senior · LLM, RAG и агенты', builtin: true },
-    { id: 'builtin:remote-eu', name: 'Remote / EU', description: 'Удалёнка и Европа · лимиты помягче', builtin: true },
-    { id: 'builtin:contract-ip', name: 'Контракт / ИП', description: 'Проектная работа и контракты · осторожный режим', builtin: true }
-  ];
-  function demoProfileBase() {
-    const snap = demoSnapshot();
-    return snap;
-  }
-  function demoBuiltinData(id) {
-    const snap = demoProfileBase();
-    if (id === 'builtin:python') {
-      snap.limits.daily_application_limit = 15;
-      snap.limits.linkedin_daily_application_limit = 8;
-      return snap;
-    }
-    if (id === 'builtin:ai-llm') {
-      snap.limits.job_min_score = 8.0;
-      snap.limits.job_suitability_score = 9.0;
-      snap.search.levels = ['senior', 'lead'];
-      snap.search.positions = ['AI/LLM Engineer', 'LLM Engineer', 'Python ML Engineer'];
-      Object.keys(snap.platform || {}).forEach(site => {
-        if (Array.isArray(snap.platform[site].search_positions)) snap.platform[site].search_positions = ['LLM', 'RAG', 'AI', 'Python'];
-      });
-      snap.hh.schedule.params.queries = ['AI/LLM Engineer', 'Backend Engineer LLM', 'RAG Python', 'Python ML'];
-      snap.hh.schedule.params.fmt = ['remote', 'hybrid'];
-      snap.hh.schedule.params.salary = 250000;
-      return snap;
-    }
-    if (id === 'builtin:remote-eu') {
-      snap.limits.daily_application_limit = 12;
-      snap.limits.linkedin_daily_application_limit = 6;
-      snap.search.remote = true; snap.search.hybrid = false; snap.search.onsite = false;
-      snap.search.levels = ['middle', 'senior'];
-      snap.search.locations = ['Remote', 'European Union'];
-      snap.platform.linkedin.work_types = ['2'];
-      snap.platform.linkedin.locations = ['European Union', 'Remote'];
-      snap.platform.habr_career.filter_remote = true;
-      snap.platform.avito.tags = ['start_tomorrow'];
-      snap.hh.schedule.params.fmt = ['remote'];
-      snap.hh.schedule.params.queries = ['Python Developer Remote', 'Backend Engineer EU', 'Python Remote'];
-      return snap;
-    }
-    if (id === 'builtin:contract-ip') {
-      snap.limits.daily_application_limit = 10;
-      snap.limits.linkedin_daily_application_limit = 5;
-      snap.search.employment_types = ['full', 'project'];
-      snap.search.remote = true; snap.search.levels = ['middle', 'senior'];
-      snap.search.positions = ['Python Contractor', 'Backend Contractor', 'Python-разработчик'];
-      snap.platform.linkedin.job_types = ['C', 'F'];
-      snap.platform.avito.employment_type = 'full_time';
-      snap.platform.avito.tags = ['daily_pay', 'start_tomorrow'];
-      snap.hh.schedule.params.emp = 'full';
-      snap.hh.schedule.params.queries = ['Python контракт', 'Backend Contractor', 'Python ИП'];
-      snap.telegram_watch.keywords = ['контракт', 'ИП', 'project'];
-      return snap;
-    }
-    return snap;
-  }
-  function loadDemoProfileStore() {
-    try {
-      const raw = localStorage.getItem(DEMO_PROFILES_KEY);
-      const parsed = raw ? JSON.parse(raw) : null;
-      if (parsed && typeof parsed === 'object') {
-        return { active: String(parsed.active || ''), custom: parsed.custom && typeof parsed.custom === 'object' ? parsed.custom : {} };
-      }
-    } catch (e) { /* ignore */ }
-    return { active: 'builtin:python', custom: {} };
-  }
-  function saveDemoProfileStore(store) {
-    try { localStorage.setItem(DEMO_PROFILES_KEY, JSON.stringify(store)); } catch (e) { /* ignore */ }
-  }
-  function demoProfileData(id, store) {
-    const st = store || loadDemoProfileStore();
-    if (st.custom && st.custom[id] && st.custom[id].data) return clone(st.custom[id].data);
-    if (DEMO_BUILTINS.some(p => p.id === id)) return demoBuiltinData(id);
-    return null;
-  }
-  function demoProfilesPublic() {
-    const st = loadDemoProfileStore();
-    const custom = Object.keys(st.custom || {}).map(pid => {
-      const row = st.custom[pid];
-      return { id: pid, name: row.name || 'Профиль', description: row.description || '', builtin: false, updated_at: row.updated_at || '' };
-    });
-    const ids = new Set(DEMO_BUILTINS.map(p => p.id).concat(custom.map(p => p.id)));
-    const active = ids.has(st.active) ? st.active : '';
-    return { active: active, profiles: DEMO_BUILTINS.map(p => ({ ...p })).concat(custom) };
-  }
-  function demoProfileNameExists(name, exceptId, store) {
-    const st = store || loadDemoProfileStore();
-    const low = String(name || '').trim().toLowerCase();
-    if (DEMO_BUILTINS.some(p => p.name.toLowerCase() === low)) return true;
-    return Object.keys(st.custom || {}).some(pid => pid !== exceptId && String(st.custom[pid].name || '').trim().toLowerCase() === low);
-  }
-  function demoMakeProfileId() {
-    return 'p_' + Math.random().toString(36).slice(2, 10);
-  }
-
   /* ────────────────────────────── API save ────────────────────────────── */
   function setSaveState() {
     const el = q('#shHeaderState', HUB.root);
@@ -502,14 +289,13 @@
       HUB.ui.saving++;
       setSaveState();
       try {
-        const res = HUB.live ? await fn() : null;
+        const res = await fn();
         HUB.ui.lastError = '';
-        saveDemoFiles();
         return res;
       } catch (e) {
         HUB.ui.lastError = e.message || 'Ошибка';
         toastHub('<b>Не сохранилось</b> — ' + h(e.message || 'Проверьте соединение'));
-        if (HUB.live) scheduleResync();
+        scheduleResync();
         throw e;
       } finally {
         HUB.ui.saving = Math.max(0, HUB.ui.saving - 1);
@@ -550,7 +336,6 @@
   function scheduleResync() {
     clearTimeout(HUB.ui.refreshTimer);
     HUB.ui.refreshTimer = setTimeout(async () => {
-      if (!HUB.live) return;
       try {
         const [snap, status] = await Promise.all([api('/api/settings/hub'), api('/api/status').catch(() => HUB.status)]);
         HUB.snap = snap;
@@ -565,7 +350,6 @@
   }
 
   async function saveLLMNow() {
-    if (!HUB.live) return;
     const llm = HUB.snap.llm;
     const res = await api('/api/settings/llm', 'POST', {
       provider: llm.provider, model: llm.model, mode: llm.mode,
@@ -575,7 +359,6 @@
     HUB.snap.llm = { ...HUB.snap.llm, ...res };
   }
   async function saveLimitsNow() {
-    if (!HUB.live) return;
     const l = HUB.snap.limits;
     const total = l.total_daily_application_limit;
     const payload = {
@@ -598,7 +381,6 @@
     HUB.snap.limits = { ...HUB.snap.limits, ...res };
   }
   async function saveSearchNow() {
-    if (!HUB.live) return;
     const s = HUB.snap.search;
     const payload = {
       positions: s.positions || [], locations: s.locations || [],
@@ -615,7 +397,6 @@
     HUB.snap.search = { ...HUB.snap.search, ...res };
   }
   async function saveSourceNow(id) {
-    if (!HUB.live) return;
     const src = HUB.snap.sources[id] || {};
     const payload = {
       source: id,
@@ -629,7 +410,6 @@
     refreshStatusSoon();
   }
   async function savePlatformNow(source, values) {
-    if (!HUB.live) return;
     const p = HUB.snap.platform[source] || {};
     const editable = PLATFORM_EDITABLE[source] || [];
     const out = {};
@@ -652,7 +432,6 @@
     }
   }
   async function saveHHNow(patch) {
-    if (!HUB.live) return;
     const res = await api('/api/settings/hh', 'POST', patch || {});
     if (res && res.hh) {
       if (res.hh.schedule) HUB.snap.hh.schedule = res.hh.schedule;
@@ -661,13 +440,11 @@
     if (res && res.limits) HUB.snap.limits = { ...HUB.snap.limits, ...res.limits };
   }
   async function saveTelegramNow(patch) {
-    if (!HUB.live) return;
     const prev = HUB.snap.telegram || {};
     const res = await api('/api/settings/telegram', 'POST', patch || {});
     HUB.snap.telegram = { ...prev, ...res };
   }
   async function saveWatchNow(patch) {
-    if (!HUB.live) return;
     const res = await api('/api/settings/telegram-watch', 'POST', patch || {});
     const prev = HUB.snap.telegram_watch || {};
     HUB.snap.telegram_watch = { ...prev, ...res };
@@ -679,7 +456,6 @@
     refreshStatusSoon();
   }
   async function saveOutreachNow(patch) {
-    if (!HUB.live) return;
     const res = await api('/api/settings/outreach', 'POST', patch || {});
     const o = HUB.snap.outreach || {};
     ['letter_instructions'].forEach(k => {
@@ -732,14 +508,10 @@
     return Promise.resolve();
   }
   function queuePathSave(path, delay) {
-    if (window.CJSettingsAutomation && typeof window.CJSettingsAutomation.guardSave === 'function') {
-      try { if (window.CJSettingsAutomation.guardSave(path) === false) return; } catch (e) { /* ignore */ }
-    }
     const key = saveKeyForPath(path);
     scheduleSave(key, () => runSaveForKey(path), delay == null ? 380 : delay);
   }
   function refreshStatusSoon() {
-    if (!HUB.live) return;
     clearTimeout(HUB.ui.refreshTimer);
     HUB.ui.refreshTimer = setTimeout(async () => {
       try {
@@ -760,7 +532,6 @@
 
   /* ────────────────────────────── data loading ────────────────────────────── */
   let catalogPromise = null;
-  const FALLBACK_CATALOGS = JSON.parse(`{"habr": [{"id": "2", "title": "Бэкенд-разработчик", "group": "Разработка"}, {"id": "1", "title": "Десктоп разработчик", "group": "Разработка"}, {"id": "3", "title": "Фронтенд-разработчик", "group": "Разработка"}, {"id": "4", "title": "Фулстек разработчик", "group": "Разработка"}, {"id": "5", "title": "Разработчик мобильных приложений", "group": "Разработка"}, {"id": "6", "title": "Разработчик игр", "group": "Разработка"}, {"id": "7", "title": "Инженер встраиваемых систем", "group": "Разработка"}, {"id": "8", "title": "Системный инженер", "group": "Разработка"}, {"id": "9", "title": "Технический директор", "group": "Топ-менеджмент"}, {"id": "10", "title": "Инженер по автоматизации тестирования", "group": "Тестирование"}, {"id": "11", "title": "Инженер по производительности", "group": "Тестирование"}, {"id": "12", "title": "Инженер по тестированию (QA)", "group": "Тестирование"}, {"id": "13", "title": "Инженер по обеспечению качества", "group": "Тестирование"}, {"id": "14", "title": "Аналитик по обеспечению качества", "group": "Тестирование"}], "geekjob": [{"id": "5", "title": "Backend", "group": "GeekJob"}, {"id": "6", "title": "Fullstack", "group": "GeekJob"}, {"id": "7", "title": "Frontend", "group": "GeekJob"}, {"id": "8", "title": "Mobile", "group": "GeekJob"}, {"id": "11", "title": "Ansible", "group": "GeekJob"}, {"id": "12", "title": "Chef", "group": "GeekJob"}, {"id": "13", "title": "Docker", "group": "GeekJob"}, {"id": "14", "title": "Kubernetes", "group": "GeekJob"}, {"id": "15", "title": "Nagios", "group": "GeekJob"}, {"id": "16", "title": "Puppet", "group": "GeekJob"}, {"id": "18", "title": "BSD", "group": "GeekJob"}, {"id": "19", "title": "Linux", "group": "GeekJob"}, {"id": "20", "title": "Mac", "group": "GeekJob"}, {"id": "21", "title": "Windows", "group": "GeekJob"}], "getmatch": [{"id": "qa_auto", "title": "QA Auto", "group": "GetMatch"}, {"id": "project_management", "title": "Project Manager", "group": "GetMatch"}, {"id": "engineering_management", "title": "CTO / CIO", "group": "GetMatch"}, {"id": "qa_manual", "title": "QA Manual", "group": "GetMatch"}, {"id": "information_security", "title": "Information Security", "group": "GetMatch"}, {"id": "data_science", "title": "Data Scientist & Machine Learning", "group": "GetMatch"}, {"id": "architect", "title": "Architect", "group": "GetMatch"}, {"id": "c_language", "title": "C", "group": "GetMatch"}, {"id": "sales", "title": "Sales ", "group": "GetMatch"}, {"id": "marketing", "title": "Marketing", "group": "GetMatch"}, {"id": "systems_network_engineering", "title": "Systems & Network Engineering", "group": "GetMatch"}, {"id": "embedded", "title": "Embedded", "group": "GetMatch"}, {"id": "dev_ops", "title": "DevOps", "group": "GetMatch"}, {"id": "sre", "title": "SRE", "group": "GetMatch"}]}`);
   function ensureCatalogs() {
     if (catalogPromise) return catalogPromise;
     catalogPromise = Promise.all([
@@ -768,10 +539,11 @@
       fetch('/platform-filter-catalogs.json').then(r => (r.ok ? r.json() : {})).catch(() => ({}))
     ]).then(([habr, plat]) => {
       HUB.catalogs = {
-        habr: Array.isArray(habr) && habr.length ? habr : FALLBACK_CATALOGS.habr,
-        geekjob: Array.isArray(plat.geekjob) && plat.geekjob.length ? plat.geekjob : FALLBACK_CATALOGS.geekjob,
-        getmatch: Array.isArray(plat.getmatch) && plat.getmatch.length ? plat.getmatch : FALLBACK_CATALOGS.getmatch
+        habr: Array.isArray(habr) ? habr : [],
+        geekjob: Array.isArray(plat.geekjob) ? plat.geekjob : [],
+        getmatch: Array.isArray(plat.getmatch) ? plat.getmatch : []
       };
+      if (!HUB.catalogs.habr.length) catalogPromise = null; // не загрузилось — попробуем при следующем обновлении
       return HUB.catalogs;
     });
     return catalogPromise;
@@ -780,16 +552,14 @@
     if (HUB.ui.refreshing) return;
     HUB.ui.refreshing = true;
     try {
-      const [snap, status, profiles, funnel] = await Promise.all([
+      const [snap, status, funnel] = await Promise.all([
         api('/api/settings/hub'),
         api('/api/status').catch(() => null),
-        api('/api/settings/profiles').catch(() => ({ active: '', profiles: [] })),
         api('/api/analytics/funnel').catch(() => null)
       ]);
-      HUB.live = true;
       HUB.snap = snap;
-      HUB.status = status || demoStatus(snap);
-      HUB.profiles = profiles || { active: '', profiles: [] };
+      HUB.status = status;
+      HUB.ui.loadError = '';
       HUB.funnel = funnel || { applied: 0, replied: 0, interview: 0, test_task: 0, offer: 0, rejected: 0 };
       HUB.ui.lastError = '';
       HUB.hhCounts = null;
@@ -797,18 +567,10 @@
       updateHeaderData();
       updateSideWidgets();
     } catch (e) {
-      if (!HUB.snap) {
-        HUB.live = false;
-        HUB.snap = loadDemoFiles();
-        HUB.status = demoStatus(HUB.snap);
-        HUB.profiles = demoProfilesPublic();
-        HUB.funnel = { applied: 14, replied: 3, interview: 2, test_task: 1, offer: 0, rejected: 3 };
-        HUB.hhCounts = {};
-        ensureCatalogs();
-        updateHeaderData();
-        updateSideWidgets();
-      }
-      if (!silent) toastHub('<b>Демо-режим</b> — сервер недоступен, настройки сохраняются локально');
+      // Без сервера показывать нечего: настройки живут только в нём.
+      HUB.ui.loadError = e.message || 'Сервер не отвечает';
+      if (!HUB.snap && HUB.root) renderContent(false);
+      else if (!silent) toastHub('<b>Не обновилось</b> — ' + h(HUB.ui.loadError));
     } finally {
       HUB.ui.refreshing = false;
     }
@@ -817,9 +579,7 @@
     if (HUB.ui.refreshing) return;
     await flushSaves();
     await loadHubData(true);
-    updateProfilesUI();
     renderContent(false);
-    renderProfilesMenu();
     if (showToast) toastHub('<b>Данные обновлены</b> — настройки синхронизированы с сервером');
   }
 
@@ -858,7 +618,7 @@
       '<div class="sh-side-label">откликов осталось<br>до суточного лимита</div>' +
       '<div class="sh-side-meter"><i style="width:' + usedPct + '%"></i></div>' +
       '<div class="sh-side-foot"><span>' + h(used) + ' из ' + h(today.limit) + '</span><b class="mono">' + usedPct + '%</b></div>';
-    const f = HUB.live && HUB.funnel ? HUB.funnel : { applied: 14, replied: 1, interview: 2, test_task: 0, offer: 0, rejected: 2 };
+    const f = HUB.funnel || {};
     const applied = Number(f.applied) || 0;
     const responses = (Number(f.replied) || 0) + (Number(f.interview) || 0) + (Number(f.test_task) || 0) + (Number(f.offer) || 0) + (Number(f.rejected) || 0);
     const invites = (Number(f.interview) || 0) + (Number(f.offer) || 0);
@@ -1051,12 +811,6 @@
     }
   };
   const TAB_TO_PLATFORM_KEY = { hh: 'headhunter', telegram: 'telegram', habr: 'habr_career', linkedin: 'linkedin', avito: 'avito', geekjob: 'geekjob', getmatch: 'getmatch' };
-  function demoResumes() {
-    return [
-      { id: 'demo_resume_backend', title: 'Python Backend · основной', status: 'обновлено сегодня' },
-      { id: 'demo_resume_llm', title: 'Python AI/LLM', status: 'обновлено 2 дня назад' }
-    ];
-  }
   function isPlatformConnected(tab) {
     if (!HUB.snap) return false;
     const platform = TAB_TO_PLATFORM_KEY[tab] || tab;
@@ -1106,91 +860,43 @@
       '<button type="button" class="sh-btn outline sm" data-sh-action="platform-logout" data-tab="' + h(tab) + '">' + shUI('logout', 13) + '<span>Выйти</span></button>' +
       '</div></section>';
   }
-  function connectDemoPlatform(tab) {
-    const cfg = PLATFORM_GATE_META[tab] || PLATFORM_GATE_META[Object.keys(PLATFORM_GATE_META).find(k => PLATFORM_GATE_META[k].platform === tab)];
-    if (!cfg) return;
-    const platform = cfg.platform;
-    if (platform === 'headhunter') {
-      HUB.snap.hh.connected = true;
-      if (!(HUB.snap.hh.resumes || []).length) HUB.snap.hh.resumes = demoResumes();
-    } else if (platform === 'telegram') {
-      HUB.snap.telegram = HUB.snap.telegram || {};
-      HUB.snap.telegram.status = { configured: true, connected: true };
-    } else {
-      HUB.snap.auth = HUB.snap.auth || {};
-      HUB.snap.auth[platform] = true;
-    }
-    HUB.ui.gate = null;
-    saveDemoFiles();
-    updateHeaderData();
-    updateSideWidgets();
-    if (HUB.ui.modal === tab) {
-      HUB.ui.modal = null;
-      closeOverlay();
-      openPlatformModal(tab);
-    }
-    renderContent(true);
-    updateTabsDOM();
-    if (typeof window.CJSettingsAutomation !== 'undefined' && window.CJSettingsAutomation && typeof window.CJSettingsAutomation.onPlatformAuthChange === 'function') {
-      try { window.CJSettingsAutomation.onPlatformAuthChange(tab, true); } catch (e) { /* ignore */ }
-    }
-    toastHub('<b>' + h(cfg.label) + ' подключён</b> — настройки площадки открыты');
-  }
   async function handlePlatformConnectSubmit(form) {
     const tab = form.dataset.platformTab || '';
     const cfg = PLATFORM_GATE_META[tab] || PLATFORM_GATE_META[Object.keys(PLATFORM_GATE_META).find(k => PLATFORM_GATE_META[k].platform === tab)];
     if (!cfg) return;
-    if (HUB.live) {
-      if (tab === 'hh') {
-        if (typeof window.onboarding === 'function') window.onboarding(0);
-        else toastHub('Вход hh.ru доступен в полной версии');
-        return;
-      }
-      if (tab === 'telegram') { closeOverlay(); openTgLogin(); return; }
-      if (typeof window.openPlatformAuthLogin === 'function') {
-        window.openPlatformAuthLogin(cfg.platform, function () {
-          loadHubData(true).then(function () {
-            if (HUB.ui.modal === tab) { refreshPlatformModalBody(); }
-            renderContent(false);
-            updateTabsDOM();
-          });
-        });
-        return;
-      }
-      toastHub('Вход ' + h(cfg.label) + ' доступен в полной версии');
+    if (tab === 'hh') {
+      if (typeof window.onboarding === 'function') window.onboarding(0);
       return;
     }
-    connectDemoPlatform(tab);
+    if (tab === 'telegram') { closeOverlay(); openTgLogin(); return; }
+    if (typeof window.openPlatformAuthLogin === 'function') {
+      window.openPlatformAuthLogin(cfg.platform, function () {
+        loadHubData(true).then(function () {
+          if (HUB.ui.modal === tab) { refreshPlatformModalBody(); }
+          renderContent(false);
+          updateTabsDOM();
+        });
+      });
+    }
   }
   async function logoutPlatform(tab) {
     const cfg = PLATFORM_GATE_META[tab] || PLATFORM_GATE_META[Object.keys(PLATFORM_GATE_META).find(k => PLATFORM_GATE_META[k].platform === tab)];
     if (!cfg) return;
     const platform = cfg.platform;
-    if (HUB.live) {
-      try {
-        if (platform === 'telegram') await api('/api/telegram/logout', 'POST', {});
-        else if (platform === 'headhunter') await api('/api/hh/run', 'POST', { name: 'logout', confirm: true, args: {} }).catch(() => {});
-        else await api('/api/platform-auth/' + encodeURIComponent(platform) + '/logout', 'POST', {}).catch(() => {});
-      } catch (e) { /* ignore */ }
-      try { HUB.snap = await api('/api/settings/hub'); } catch (e) { /* keep local */ }
-      HUB.ui.gate = null;
-      renderContent(true);
-      updateTabsDOM();
-      toastHub('<b>' + h(cfg.label) + '</b> — вы вышли из аккаунта');
+    try {
+      if (platform === 'telegram') await api('/api/telegram/logout', 'POST', {});
+      else if (platform === 'headhunter') await api('/api/hh/run', 'POST', { name: 'logout', confirm: true, args: {} });
+      else await api('/api/platform-auth/' + encodeURIComponent(platform) + '/logout', 'POST', {});
+    } catch (e) {
+      toastHub('<b>Не вышли из ' + h(cfg.label) + '</b> — ' + h(e.message || ''));
       return;
     }
-    if (platform === 'headhunter') { HUB.snap.hh.connected = false; HUB.snap.hh.resumes = []; }
-    else if (platform === 'telegram') { HUB.snap.telegram.status = { configured: false, connected: false }; }
-    else { HUB.snap.auth = HUB.snap.auth || {}; HUB.snap.auth[platform] = false; }
+    try { HUB.snap = await api('/api/settings/hub'); } catch (e) { scheduleResync(); }
     HUB.ui.gate = null;
-    saveDemoFiles();
     updateHeaderData();
     updateSideWidgets();
     renderContent(true);
     updateTabsDOM();
-    if (typeof window.CJSettingsAutomation !== 'undefined' && window.CJSettingsAutomation && typeof window.CJSettingsAutomation.onPlatformAuthChange === 'function') {
-      try { window.CJSettingsAutomation.onPlatformAuthChange(tab, false); } catch (e) { /* ignore */ }
-    }
     toastHub('<b>' + h(cfg.label) + '</b> — вы вышли из аккаунта');
   }
   function platformAuthCard(source, connected, title, sub) {
@@ -1199,7 +905,7 @@
       hintLine('shield', 'Вход выполняется на сайте площадки; пароль хранится только в вашем локальном профиле.');
   }
   function mountPlatformAuth() {
-    if (!HUB.live || typeof window.renderPlatformAuth !== 'function') return;
+    if (typeof window.renderPlatformAuth !== 'function') return;
     qa('[data-sh-auth]', HUB.root).forEach(host => {
       if (host.dataset.mounted === '1') return;
       host.dataset.mounted = '1';
@@ -1472,11 +1178,7 @@
         const on = currentTheme() === t[0];
         return '<button type="button" class="' + (on ? 'on' : '') + '" data-sh-action="set-theme" data-theme="' + t[0] + '" aria-pressed="' + on + '">' + h(t[1]) + '</button>';
       }).join('') + '</div>' + hintLine('moon', 'Тема сохраняется в этом браузере и применяется ко всему приложению.') + '</div>' +
-      '<div class="sh-stack">' +
-      '<div class="sh-field">' + fieldLabel('Резервная копия', '<span class="sh-field-hint">без секретов</span>') + '</div>' +
-      '<div class="sh-json-actions"><button type="button" class="sh-btn outline w" data-sh-action="copy-json">' + shUI('copy', 14) + ' Скопировать JSON без ключей</button></div>' +
-      hintLine('braces', 'Резервная копия всех настроек без ключей и паролей — пригодится, чтобы перенести настройки на другой компьютер. Профили сохраняют и применяют наборы настроек в один клик.') +
-      '</div></div>';
+      '</div>';
   }
   function otherPlatformsBody() {
     const rows = ['geekjob', 'getmatch'].map(id => {
@@ -1524,11 +1226,9 @@
         shCard({ anchor: 'card-limits', icon: 'speedometer', color: '#22C55E', title: 'Лимиты и оценка ИИ', sub: 'Порог отсева, балл совпадения и суточные лимиты', cls: 'sh-col-6', index: 2, body: limitsBody(), search: 'лимиты оценка ии match score порог балл суточный лимит linkedin хранение история' }) +
         shCard({ anchor: 'card-letters', icon: 'letter', color: '#A855F7', title: 'Сопроводительные письма', sub: 'Стиль и свои правила для всех площадок', cls: 'sh-col-6', index: 3, body: lettersBody(), search: 'сопроводительные письма стиль промт правила cover letter prompt' }) +
         '</div>';
-    } else if (sec === 'automation') {
-      body = '<div class="sh-bento" id="shAutomationBento"></div>';
     } else {
       body = '<div class="sh-bento">' +
-        shCard({ anchor: 'card-notes', icon: 'sliders', color: '#F97316', title: 'Приложение', sub: 'Тема оформления и резервная копия настроек', cls: 'sh-col-12', index: 0, body: notesBody(), search: 'тема оформление json экспорт копировать резервная копия' }) +
+        shCard({ anchor: 'card-notes', icon: 'sliders', color: '#F97316', title: 'Приложение', sub: 'Тема оформления', cls: 'sh-col-12', index: 0, body: notesBody(), search: 'тема оформление json экспорт копировать резервная копия' }) +
         '</div>';
     }
     return renderGeneralSubnav() + body;
@@ -2242,7 +1942,7 @@
     HUB.ui.modal = null;
     HUB.ui.modalDraft = null;
     HUB.ui.login = null;
-    if (wasLogin && HUB.live) api('/api/telegram/login/cancel', 'POST', {}).catch(() => {});
+    if (wasLogin) api('/api/telegram/login/cancel', 'POST', {}).catch(() => {});
     setTimeout(() => {
       if (!ov.classList.contains('open')) { ov.hidden = true; ov.innerHTML = ''; }
     }, REDUCE ? 0 : 240);
@@ -2252,74 +1952,7 @@
     openOverlay(html, true);
   }
 
-  /* profiles menu & modals */
-  function renderProfilesMenu() {
-    const menu = q('#shPresetMenu', HUB.root);
-    if (!menu) return;
-    const profiles = HUB.profiles.profiles || [];
-    const active = HUB.profiles.active || '';
-    const rows = profiles.map(p => {
-      const custom = !p.builtin;
-      return '<div class="sh-preset-row ' + (p.id === active ? 'on' : '') + '">' +
-        '<button type="button" class="sh-preset-opt" data-sh-profile="' + h(p.id) + '">' +
-        '<span class="sh-ic" style="--ic:' + (p.builtin ? '#9B9FF5' : '#38BDF8') + ';--i:0">' + shIcon(p.builtin ? 'layers' : 'save', 18) + '</span>' +
-        '<span class="sh-preset-opt-txt"><b>' + h(p.name) + '</b><small>' + h(p.description || (p.builtin ? 'Встроенный профиль' : 'Мой профиль')) + '</small></span>' +
-        '<span class="sh-preset-opt-check">' + shUI('check', 15) + '</span></button>' +
-        '<span class="sh-preset-row-actions">' +
-          (custom
-            ? '<button type="button" data-sh-action="profile-update" data-id="' + h(p.id) + '" title="Обновить из текущих настроек" aria-label="Обновить профиль ' + h(p.name) + '">' + shUI('refresh', 13) + '</button>' +
-              '<button type="button" data-sh-action="profile-rename" data-id="' + h(p.id) + '" title="Переименовать профиль" aria-label="Переименовать профиль ' + h(p.name) + '">' + shUI('edit', 13) + '</button>' +
-              '<button type="button" data-sh-action="profile-delete" data-id="' + h(p.id) + '" data-name="' + h(p.name) + '" title="Удалить профиль" aria-label="Удалить профиль ' + h(p.name) + '">' + shUI('trash', 13) + '</button>'
-            : '<button type="button" data-sh-action="profile-fork-from" data-id="' + h(p.id) + '" title="Сделать копию профиля" aria-label="Сделать копию профиля ' + h(p.name) + '">' + shUI('copy', 13) + '</button>') +
-        '</span></div>';
-    }).join('');
-    menu.innerHTML = '<div class="sh-preset-cap">Профили под роли и рынки</div>' +
-      (rows || '<div class="sh-fb-empty">Профилей пока нет.</div>') +
-      '<div class="sh-preset-divider"></div>' +
-      '<button type="button" class="sh-preset-add sh-preset-fork" data-sh-action="profile-fork">' + shUI('layers', 14) + ' Сделать копию профиля</button>' +
-      '<button type="button" class="sh-preset-add" data-sh-action="profile-create">' + shUI('plus', 14) + ' Сохранить как новый профиль</button>';
-  }
-  function updateProfilesUI() {
-    if (!HUB.root) return;
-    const profiles = HUB.profiles.profiles || [];
-    const active = profiles.find(p => p.id === HUB.profiles.active);
-    const btn = q('#shPresetBtn', HUB.root);
-    if (btn) {
-      const b = q('.sh-preset-text b', btn);
-      const ic = q('.sh-preset-icon', btn);
-      if (b) b.textContent = active ? active.name : 'Текущие настройки';
-      if (ic) ic.innerHTML = shIcon(active ? (active.builtin ? 'layers' : 'save') : 'sliders', 15);
-    }
-    renderProfilesMenu();
-  }
-  function openCreateProfileModal() {
-    const html = '<div class="sh-modal" role="dialog" aria-modal="true" aria-label="Новый профиль настроек">' +
-      '<div class="sh-modal-head">' + icTile('save', '#FF3B30') +
-      '<div class="sh-card-titles"><h2>Сохранить профиль</h2><p>Снимок всех текущих настроек: площадки, лимиты, ИИ, Telegram и HH</p></div>' +
-      '<button type="button" class="sh-icon-btn" data-sh-action="close-overlay" aria-label="Закрыть">' + shUI('close', 16) + '</button></div>' +
-      '<form class="sh-modal-body" data-sh-form="profile-create">' +
-      '<label class="sh-field"><span class="sh-field-label"><span>Название</span></span><input class="sh-input" name="name" maxlength="60" placeholder="Например, Python Senior · удалёнка" autocomplete="off" autofocus required></label>' +
-      '<label class="sh-field"><span class="sh-field-label"><span>Описание</span><span class="sh-field-hint">необязательно</span></span><input class="sh-input" name="description" maxlength="180" placeholder="Чем отличается профиль" autocomplete="off"></label>' +
-      '<div class="sh-modal-note">' + shUI('info', 14) + '<span>Профиль сохранит текущие настройки и станет активным. Потом его можно применить в один клик из меню «Профиль».</span></div>' +
-      '<div class="sh-modal-foot"><button type="button" class="sh-btn ghost" data-sh-action="close-overlay">Отмена</button>' +
-      '<button type="submit" class="sh-btn primary">' + shUI('save', 14) + ' Сохранить профиль</button></div></form></div>';
-    openModal(html);
-  }
-  function openRenameProfileModal(id) {
-    const p = (HUB.profiles.profiles || []).find(x => x.id === id);
-    if (!p) return;
-    closePresetMenu();
-    const html = '<div class="sh-modal" role="dialog" aria-modal="true" aria-label="Переименовать профиль">' +
-      '<div class="sh-modal-head">' + icTile('save', '#6366F1') +
-      '<div class="sh-card-titles"><h2>Переименовать профиль</h2><p>Быстрое переименование без изменения текущих настроек</p></div>' +
-      '<button type="button" class="sh-icon-btn" data-sh-action="close-overlay" aria-label="Закрыть">' + shUI('close', 16) + '</button></div>' +
-      '<form class="sh-modal-body" data-sh-form="profile-rename" data-id="' + h(id) + '">' +
-      '<label class="sh-field"><span class="sh-field-label"><span>Название</span></span><input class="sh-input" name="name" maxlength="60" value="' + h(p.name || '') + '" autocomplete="off" autofocus required></label>' +
-      '<label class="sh-field"><span class="sh-field-label"><span>Описание</span><span class="sh-field-hint">необязательно</span></span><input class="sh-input" name="description" maxlength="180" value="' + h(p.description || '') + '" autocomplete="off"></label>' +
-      '<div class="sh-modal-foot"><button type="button" class="sh-btn ghost" data-sh-action="close-overlay">Отмена</button>' +
-      '<button type="submit" class="sh-btn primary">' + shUI('check', 14) + ' Сохранить название</button></div></form></div>';
-    openModal(html);
-  }
+  /* modals */
   function openConfirmModal(title, text, action, data) {
     const html = '<div class="sh-modal sh-modal-sm" role="dialog" aria-modal="true" aria-label="' + h(title) + '">' +
       '<div class="sh-modal-head">' + icTile('trash', '#FF3B30') +
@@ -2329,212 +1962,6 @@
       '<div class="sh-modal-foot"><button type="button" class="sh-btn ghost" data-sh-action="close-overlay">Отмена</button>' +
       '<button type="button" class="sh-btn danger" data-sh-action="' + h(action) + '"' + Object.entries(data || {}).map(([k, v]) => ' data-' + k + '="' + h(v) + '"').join('') + '>Подтвердить</button></div></div></div>';
     openModal(html);
-  }
-  function notifyAutomationProfile(kind, id, extra) {
-    try {
-      if (window.CJSettingsAutomation && typeof window.CJSettingsAutomation.onProfileEvent === 'function') {
-        window.CJSettingsAutomation.onProfileEvent(kind, id, extra || {});
-      }
-    } catch (e) { /* ignore */ }
-  }
-  async function applyProfileById(id) {
-    closePresetMenu();
-    await flushSaves();
-    if (!HUB.live) {
-      const snap = demoProfileData(id);
-      if (!snap) { toastHub('<b>Профиль не найден</b>'); return; }
-      const store = loadDemoProfileStore();
-      HUB.snap = snap;
-      HUB.ui.lastError = '';
-      HUB.hhCounts = null;
-      store.active = id;
-      saveDemoProfileStore(store);
-      HUB.profiles = demoProfilesPublic();
-      saveDemoFiles();
-      updateHeaderData();
-      updateProfilesUI();
-      updateSideWidgets();
-      renderContent(true);
-      toastHub('<b>Профиль применён</b> — настройки обновлены');
-      if (HUB.ui.tab === 'hh') loadHhCounts();
-      notifyAutomationProfile('applied', id);
-      return;
-    }
-    try {
-      const res = await api('/api/settings/profiles/' + encodeURIComponent(id) + '/apply', 'POST', {});
-      if (res && res.hub) {
-        HUB.snap = res.hub;
-        HUB.ui.lastError = '';
-      }
-      const status = await api('/api/status').catch(() => HUB.status);
-      if (status) HUB.status = status;
-      HUB.profiles = await api('/api/settings/profiles').catch(() => HUB.profiles);
-      HUB.hhCounts = null;
-      updateHeaderData();
-      updateProfilesUI();
-      updateSideWidgets();
-      renderContent(true);
-      toastHub('<b>Профиль применён</b> — настройки обновлены');
-      if (HUB.ui.tab === 'hh') loadHhCounts();
-      mountPlatformAuth();
-      notifyAutomationProfile('applied', id);
-    } catch (e) {
-      toastHub('<b>Не удалось применить профиль</b> — ' + h(e.message || ''));
-      await flushSaves().catch(() => {});
-      await refreshAll(false).catch(() => {});
-    }
-  }
-  async function forkProfileById(sourceId) {
-    closePresetMenu();
-    await flushSaves();
-    const src = sourceId || HUB.profiles.active || '';
-    if (!HUB.live) {
-      const store = loadDemoProfileStore();
-      const profiles = HUB.profiles.profiles || [];
-      const srcProfile = profiles.find(p => p.id === src);
-      const baseName = (srcProfile ? srcProfile.name : 'Текущие настройки') + ' (копия)';
-      let name = baseName;
-      let n = 2;
-      while (demoProfileNameExists(name, '', store)) { name = baseName + ' ' + n; n++; }
-      const id = demoMakeProfileId();
-      const data = sourceId ? demoProfileData(sourceId, store) : clone(HUB.snap);
-      store.custom[id] = {
-        name: name,
-        description: 'Копия профиля «' + (srcProfile ? srcProfile.name : 'Текущие настройки') + '»',
-        updated_at: new Date().toISOString(),
-        data: data || clone(HUB.snap)
-      };
-      store.active = id;
-      saveDemoProfileStore(store);
-      HUB.profiles = demoProfilesPublic();
-      updateProfilesUI();
-      toastHub('<b>Копия профиля создана</b> — «' + h(name) + '» со всеми текущими правилами и фильтрами');
-      notifyAutomationProfile('forked', id, { sourceId: src });
-      return;
-    }
-    try {
-      const res = await api('/api/settings/profiles/fork', 'POST', { source_id: src, name: '' });
-      if (res && res.profiles) HUB.profiles = res;
-      else HUB.profiles = await api('/api/settings/profiles').catch(() => HUB.profiles);
-      updateProfilesUI();
-      const forked = res && (res.forked || (res.profiles && res.forked_id));
-      toastHub('<b>Копия профиля создана</b> — готова к правкам');
-      notifyAutomationProfile('forked', (res && res.forked_id) || '', { sourceId: src });
-      if (res && res.forked) { /* ok */ }
-    } catch (e) {
-      toastHub('<b>Не удалось создать копию</b> — ' + h(e.message || ''));
-    }
-  }
-  async function createProfileFromForm(form) {
-    const name = (form.elements.name.value || '').trim();
-    if (!name) { form.elements.name.classList.add('is-error'); return; }
-    const description = (form.elements.description.value || '').trim();
-    await flushSaves();
-    if (!HUB.live) {
-      const store = loadDemoProfileStore();
-      if (demoProfileNameExists(name, '', store)) {
-        toastHub('<b>Профиль с таким названием уже есть</b>');
-        form.elements.name.classList.add('is-error');
-        return;
-      }
-      const id = demoMakeProfileId();
-      store.custom[id] = { name: name, description: description, updated_at: new Date().toISOString(), data: clone(HUB.snap) };
-      store.active = id;
-      saveDemoProfileStore(store);
-      HUB.profiles = demoProfilesPublic();
-      closeOverlay();
-      updateProfilesUI();
-      toastHub('<b>Профиль «' + h(name) + '» сохранён</b> — текущие настройки записаны');
-      notifyAutomationProfile('created', id);
-      return;
-    }
-    try {
-      HUB.profiles = await api('/api/settings/profiles', 'POST', { name: name, description: description });
-      closeOverlay();
-      updateProfilesUI();
-      toastHub('<b>Профиль «' + h(name) + '» сохранён</b> — текущие настройки записаны');
-      notifyAutomationProfile('created', HUB.profiles.active || '');
-    } catch (e) {
-      toastHub('<b>Не удалось сохранить профиль</b> — ' + h(e.message || ''));
-      form.elements.name.classList.add('is-error');
-    }
-  }
-  async function renameProfileFromForm(form) {
-    const id = form.dataset.id || '';
-    const name = (form.elements.name.value || '').trim();
-    const description = (form.elements.description.value || '').trim();
-    if (!name) { form.elements.name.classList.add('is-error'); return; }
-    if (!HUB.live) {
-      const store = loadDemoProfileStore();
-      if (!store.custom[id]) { toastHub('<b>Встроенный профиль нельзя переименовать</b> — сначала сделайте копию профиля'); return; }
-      if (demoProfileNameExists(name, id, store)) {
-        toastHub('<b>Профиль с таким названием уже есть</b>');
-        form.elements.name.classList.add('is-error');
-        return;
-      }
-      store.custom[id].name = name;
-      store.custom[id].description = description;
-      store.custom[id].updated_at = new Date().toISOString();
-      saveDemoProfileStore(store);
-      HUB.profiles = demoProfilesPublic();
-      closeOverlay();
-      updateProfilesUI();
-      toastHub('<b>Профиль переименован</b> — «' + h(name) + '»');
-      return;
-    }
-    try {
-      HUB.profiles = await api('/api/settings/profiles/' + encodeURIComponent(id), 'PUT', { name: name, description: description });
-      closeOverlay();
-      updateProfilesUI();
-      toastHub('<b>Профиль переименован</b> — «' + h(name) + '»');
-    } catch (e) {
-      toastHub('<b>Не удалось переименовать</b> — ' + h(e.message || ''));
-      form.elements.name.classList.add('is-error');
-    }
-  }
-  async function updateProfileById(id) {
-    await flushSaves();
-    if (!HUB.live) {
-      const store = loadDemoProfileStore();
-      if (!store.custom[id]) { toastHub('<b>Встроенный профиль нельзя перезаписать</b> — сначала сделайте копию профиля'); return; }
-      store.custom[id].data = clone(HUB.snap);
-      store.custom[id].updated_at = new Date().toISOString();
-      saveDemoProfileStore(store);
-      updateProfilesUI();
-      toastHub('<b>Профиль обновлён</b> — сохранены текущие настройки');
-      return;
-    }
-    try {
-      HUB.profiles = await api('/api/settings/profiles/' + encodeURIComponent(id), 'PUT', { save_current: true });
-      updateProfilesUI();
-      toastHub('<b>Профиль обновлён</b> — сохранены текущие настройки');
-    } catch (e) {
-      toastHub('<b>Не удалось обновить профиль</b> — ' + h(e.message || ''));
-    }
-  }
-  async function deleteProfileById(id) {
-    if (!HUB.live) {
-      const store = loadDemoProfileStore();
-      if (!store.custom[id]) { toastHub('<b>Встроенный профиль нельзя удалить</b>'); return; }
-      delete store.custom[id];
-      if (store.active === id) store.active = '';
-      saveDemoProfileStore(store);
-      HUB.profiles = demoProfilesPublic();
-      closeOverlay();
-      updateProfilesUI();
-      toastHub('Профиль удалён');
-      notifyAutomationProfile('deleted', id);
-      return;
-    }
-    try {
-      HUB.profiles = await api('/api/settings/profiles/' + encodeURIComponent(id), 'DELETE');
-      closeOverlay();
-      updateProfilesUI();
-      toastHub('Профиль удалён');
-      notifyAutomationProfile('deleted', id);
-    } catch (e) {
-      toastHub('<b>Не удалось удалить</b> — ' + h(e.message || ''));
-    }
   }
 
   /* platform modal (GeekJob / GetMatch) */
@@ -2679,7 +2106,6 @@
       '<button type="button" class="sh-btn primary" data-sh-action="tg-login-password">Войти</button></div></div>';
   }
   function openTgLogin() {
-    closePresetMenu();
     const configured = !!((HUB.snap.telegram || {}).status || {}).configured;
     HUB.ui.login = { step: configured ? 'phone' : 'keys' };
     const html = '<div class="sh-modal" role="dialog" aria-modal="true" aria-label="Подключение Telegram">' +
@@ -2703,14 +2129,7 @@
     { tab: 'general', section: 'filters', anchor: 'card-queries', color: '#F59E0B', icon: 'tag', title: 'Запросы и исключения', sub: 'Должности, стоп-слова, компании-исключения', keys: 'запросы должности стоп-слова компании исключения blacklist' },
     { tab: 'general', section: 'filters', anchor: 'card-limits', color: '#22C55E', icon: 'speedometer', title: 'Лимиты и оценка ИИ', sub: 'Порог отсева, балл совпадения, суточные лимиты', keys: 'лимиты оценка ии match score порог балл суточный лимит linkedin' },
     { tab: 'general', section: 'filters', anchor: 'card-letters', color: '#A855F7', icon: 'letter', title: 'Сопроводительные письма', sub: 'Стиль и свои правила для всех площадок', keys: 'письма стиль промт правила cover letter' },
-    { tab: 'general', section: 'app', anchor: 'card-notes', color: '#F97316', icon: 'bolt', title: 'Приложение', sub: 'Тема и резервная копия', keys: 'тема оформление json экспорт резервная копия' },
-    { tab: 'general', section: 'automation', anchor: 'aut-rules-card', color: '#B08968', icon: 'bolt', title: 'Правила «Если → То»', sub: 'Автоматизация: пропуск, приоритет и ручная проверка', keys: 'правила если то автоматизация пропуск приоритет ручная проверка' },
-    { tab: 'general', section: 'automation', anchor: 'aut-priority-card', color: '#8FA3BF', icon: 'layers', title: 'Дедупликация площадок', sub: 'Приоритет площадок при дубликатах', keys: 'дедупликация приоритет площадок дубликаты' },
-    { tab: 'general', section: 'automation', anchor: 'aut-policy-card', color: '#8FA3BF', icon: 'filter', title: 'Как работает отбор', sub: 'Обязательные условия и оценка ИИ', keys: 'отбор обязательные условия оценка ии веса фильтров' },
-    { tab: 'general', section: 'automation', anchor: 'aut-windows-card', color: '#8FA3BF', icon: 'clock', title: 'Окна парсинга и откликов', sub: 'Время работы и часовой пояс', keys: 'окна парсинг отправка часовой пояс расписание фоновый' },
-    { tab: 'general', section: 'automation', anchor: 'aut-quotas-card', color: '#B7A27A', icon: 'speedometer', title: 'Квоты по статусам ответа', sub: 'Лимиты на приглашения, интервью, офферы и отказы', keys: 'квоты статусы ответа приглашения интервью офферы отказы лимиты' },
-    { tab: 'general', section: 'automation', anchor: 'aut-bindings-card', color: '#9AA8B8', icon: 'letter', title: 'Резюме и письма по связкам', sub: 'Резюме и шаблон письма для площадки и запроса', keys: 'связки резюме шаблон письма площадка запрос привязка' },
-    { tab: 'general', section: 'automation', anchor: 'aut-reliability-card', color: '#7FA99B', icon: 'shield', title: 'Проверка настроек', sub: 'Валидация, повторы запросов и прокси', keys: 'проверка настроек валидация надёжность повторы прокси дополнительно' },
+    { tab: 'general', section: 'app', anchor: 'card-notes', color: '#F97316', icon: 'bolt', title: 'Приложение', sub: 'Тема оформления', keys: 'тема оформление json экспорт резервная копия' },
     { tab: 'hh', anchor: 'hh-account', color: '#10B981', icon: 'resume', title: 'Резюме и лимит hh.ru', sub: 'Выбор резюме и дневной лимит', keys: 'hh.ru резюме лимит 30 200' },
     { tab: 'hh', anchor: 'hh-queries', color: '#F59E0B', icon: 'tag', title: 'Ключевые запросы hh', sub: 'Запросы и живые счётчики вакансий', keys: 'hh ключевые запросы python backend счётчики' },
     { tab: 'hh', anchor: 'hh-salary', drawer: 'hh-salary', color: '#22C55E', icon: 'wallet', title: 'Зарплата на hh', sub: 'Минимум, валюта, вилка', keys: 'hh зарплата вилка валюта' },
@@ -2741,16 +2160,6 @@
   HUB.searchIndex = SEARCH_INDEX;
   function paletteGroupLabel(key) {
     return TAB_LABEL[key] || (key === 'action' ? 'Быстрые действия' : String(key || ''));
-  }
-  function registerPaletteAction(item) {
-    if (!item || !item.action) return;
-    if (SEARCH_INDEX.some(x => x.action === item.action)) return;
-    SEARCH_INDEX.push({
-      tab: item.tab || 'action', action: item.action, anchor: null, color: item.color || '#FF3B30',
-      icon: item.icon || 'bolt', title: item.title || item.action,
-      sub: item.sub || '', keys: item.keys || (item.title + ' ' + (item.sub || ''))
-    });
-    if (HUB.ui.paletteOpen) renderPaletteResults();
   }
 
   /* ────────────────────────────── skeleton / header ────────────────────────────── */
@@ -2791,13 +2200,7 @@
       '<div class="sh-tabs" role="tablist" aria-label="Площадки"><span class="sh-tab-lens"></span>' + tabsHtml() + '</div>' +
       '<div class="sh-dock-actions">' +
       '<button type="button" class="sh-search" data-sh-action="open-search" aria-label="Поиск по настройкам">' + shUI('search', 15) + '<span class="sh-search-text">Поиск по настройкам</span><kbd>⌘K</kbd></button>' +
-      '<div class="sh-preset">' +
-      '<button type="button" class="sh-preset-btn" id="shPresetBtn" data-sh-action="toggle-preset" aria-haspopup="menu" aria-expanded="false">' +
-      '<span class="sh-preset-icon">' + shIcon('sliders', 15) + '</span>' +
-      '<span class="sh-preset-text"><small>Профиль</small><b>Текущие настройки</b></span>' +
-      '<span class="sh-preset-chev">' + shUI('chev', 14) + '</span></button>' +
-      '<div class="sh-preset-menu" id="shPresetMenu" role="menu"></div>' +
-      '</div></div></div></div>' +
+      '</div></div></div>' +
       '<div class="sh-panel" id="shPanel" data-tab="' + h(HUB.ui.tab) + '"></div>' +
       '<div class="sh-overlay" id="shOverlay" hidden></div>' +
       '<div class="sh-palette" id="shPalette" hidden>' +
@@ -2816,7 +2219,10 @@
     panel.dataset.tab = HUB.ui.tab;
     panel.dataset.section = HUB.ui.tab === 'general' ? (HUB.ui.generalSection || 'ai') : '';
     if (!HUB.snap) {
-      panel.innerHTML = '<div class="sh-loading"><span class="sh-skeleton"></span><span>Загружаю настройки с сервера…</span></div>';
+      panel.innerHTML = HUB.ui.loadError
+        ? '<div class="sh-card"><div class="sh-card-body"><div class="sh-empty-line">Не удалось загрузить настройки: ' + h(HUB.ui.loadError) + '</div>' +
+          '<button type="button" class="sh-btn outline sm" data-sh-action="retry-load">Повторить</button></div></div>'
+        : '<div class="sh-loading"><span class="sh-skeleton"></span><span>Загружаю настройки с сервера…</span></div>';
       return;
     }
     let html;
@@ -2824,9 +2230,7 @@
       html = (RENDERERS[HUB.ui.tab] || renderGeneral)();
     } catch (err) {
       console.error('[settings-hub] render failed', err);
-      html = (window.CJSettingsAutomation && typeof window.CJSettingsAutomation.errorBoundaryHtml === 'function')
-        ? window.CJSettingsAutomation.errorBoundaryHtml(HUB.ui.tab, err)
-        : '<div class="sh-card"><div class="sh-card-body"><div class="sh-empty-line">Не удалось отрисовать раздел. Обновите страницу.</div></div></div>';
+      html = '<div class="sh-card"><div class="sh-card-body"><div class="sh-empty-line">Не удалось отрисовать раздел. Обновите страницу.</div></div></div>';
     }
     panel.innerHTML = html;
     if (animate && !REDUCE) {
@@ -2837,9 +2241,6 @@
       HUB.ui.tabTimer = setTimeout(() => panel.classList.remove('sh-in'), 320);
     }
     mountPlatformAuth();
-    if (window.CJSettingsAutomation && typeof window.CJSettingsAutomation.onPanelRendered === 'function') {
-      try { window.CJSettingsAutomation.onPanelRendered(panel, HUB.ui.tab); } catch (e) { /* ignore */ }
-    }
     if (HUB.ui.tab === 'hh') loadHhCounts();
     updateTabsDOM();
   }
@@ -2872,7 +2273,6 @@
   function updateHeaderData() {
     if (!HUB.root) return;
     updateTabsDOM();
-    updateProfilesUI();
     if (HUB.ui.tab === 'general' && q('#shDistRows', HUB.root)) {
       q('#shDistRows', HUB.root).innerHTML = distributionRowsHtml();
       const visual = q('.sh-cycle-visual', HUB.root);
@@ -2916,29 +2316,10 @@
     lens.style.borderColor = 'color-mix(in srgb, ' + accent + ' 32%, rgba(255,255,255,.08))';
     lens.style.background = 'linear-gradient(180deg, color-mix(in srgb, ' + accent + ' 10%, #1A1D26), #1A1D26)';
   }
-  function closePresetMenu() {
-    if (!HUB.root) return;
-    const p = q('.sh-preset', HUB.root);
-    if (p) p.classList.remove('open');
-    const btn = q('#shPresetBtn', HUB.root);
-    if (btn) btn.setAttribute('aria-expanded', 'false');
-    HUB.ui.presetOpen = false;
-  }
-  function togglePresetMenu() {
-    if (!HUB.root) return;
-    const p = q('.sh-preset', HUB.root);
-    if (!p) return;
-    HUB.ui.presetOpen = !HUB.ui.presetOpen;
-    if (HUB.ui.presetOpen) { renderProfilesMenu(); }
-    p.classList.toggle('open', HUB.ui.presetOpen);
-    const btn = q('#shPresetBtn', HUB.root);
-    if (btn) btn.setAttribute('aria-expanded', HUB.ui.presetOpen ? 'true' : 'false');
-  }
   function switchTab(key, opts) {
     opts = opts || {};
     if (!RENDERERS[key]) return;
     if (HUB.ui.tab === key && !opts.force) { updateLens(); return; }
-    closePresetMenu();
     HUB.ui.tab = key;
     try { localStorage.setItem(TAB_KEY, key); } catch (e) { /* ignore */ }
     updateTabsDOM();
@@ -3074,12 +2455,6 @@
     const it = SEARCH_INDEX[idx];
     if (!it) return;
     closePalette();
-    if (it.action) {
-      if (window.CJSettingsAutomation && typeof window.CJSettingsAutomation.runAction === 'function') {
-        window.CJSettingsAutomation.runAction(it.action);
-      }
-      return;
-    }
     const run = () => {
       if (it.drawer === 'habr-specs') { openCatalogDrawer('habr_career'); return; }
       if (it.drawer) { openDrawer(it.drawer); return; }
@@ -3105,7 +2480,7 @@
 
   /* ────────────────────────────── HH counts ────────────────────────────── */
   async function loadHhCounts(force) {
-    if (!HUB.live || HUB.hhCountsBusy) return;
+    if (HUB.hhCountsBusy) return;
     const params = hhParams();
     const queries = params.queries || [];
     if (!queries.length) { HUB.hhCounts = {}; updateQueryCountsDom(); return; }
@@ -3187,7 +2562,7 @@
       scheduleSave('limits', saveLimitsNow, 0);
       try {
         await flushSaves();
-        if (HUB.live && next) {
+        if (next) {
           const st = HUB.status || {};
           if (!st.daemon_running) await api('/api/daemon/start', 'POST', {});
           else if (st.daemon_paused) await api('/api/daemon/resume', 'POST', {});
@@ -3332,16 +2707,6 @@
       return;
     }
     if (button.classList.contains('is-checking')) return;
-    if (!HUB.live) {
-      const fake = '••••••••' + value.slice(-4);
-      HUB.snap.llm.api_key_previews = { ...(HUB.snap.llm.api_key_previews || {}), [id]: fake };
-      if (row) { row.dataset.valid = 'true'; restartClass(row, 'is-valid-pulse'); }
-      if (st) st.textContent = 'Ключ проверен и сохранён · ' + fake;
-      if (input) { input.value = ''; input.placeholder = 'Новый ключ (текущий: ' + fake + ')'; }
-      updateKeySummaryDom();
-      toastHub('<b>' + h(PROVIDER_LABEL[id] || id) + '</b> — ключ принят (демо)');
-      return;
-    }
     button.classList.add('is-checking');
     button.disabled = true;
     const oldLabel = button.textContent;
@@ -3356,7 +2721,6 @@
       if (st) st.textContent = prev ? 'Ключ проверен и сохранён · ' + prev : 'Ключ проверен и сохранён';
       if (input) { input.value = ''; input.placeholder = prev ? 'Новый ключ (текущий: ' + prev + ')' : 'Вставьте API-ключ'; }
       updateKeySummaryDom();
-      updateProfilesUI();
       toastHub('<b>' + h(PROVIDER_LABEL[id] || id) + '</b> — ключ принят' + (res && res.detected && res.detected !== id ? ' (' + h(PROVIDER_LABEL[res.detected] || res.detected) + ')' : ''));
     } catch (e) {
       if (row) { row.classList.remove('is-checking'); row.classList.add('is-error'); row.dataset.valid = 'false'; }
@@ -3448,7 +2812,7 @@
       if (src) { src.daily_limit_override = false; delete src.daily_application_limit; }
       refreshDistributionRows();
       try {
-        if (HUB.live) await api('/api/settings', 'POST', { source: id, clear_daily_application_limit: true });
+        await api('/api/settings', 'POST', { source: id, clear_daily_application_limit: true });
         HUB.status = await api('/api/status').catch(() => HUB.status);
         refreshDistributionRows();
         toastHub('<b>' + h(PLATFORM_LABEL[id]) + '</b> — снова общий лимит');
@@ -3477,8 +2841,8 @@
       return;
     }
     if (action === 'general-section') { setGeneralSection(button.dataset.shSection || '', {}); return; }
+    if (action === 'retry-load') { HUB.ui.loadError = ''; renderContent(false); loadHubData(true).then(() => renderContent(true)); return; }
     if (action === 'open-search') { openPalette(); return; }
-    if (action === 'toggle-preset') { togglePresetMenu(); return; }
     if (action === 'close-overlay') { closeOverlay(); return; }
     if (action === 'apply-drawer') { applyDrawer(); return; }
     if (action === 'apply-catalog') { applyCatalogDrawer(); return; }
@@ -3494,13 +2858,6 @@
     }
     if (action === 'open-platform') { openPlatformModal(button.dataset.platform); return; }
     if (action === 'save-platform-modal') { savePlatformModal(); return; }
-    if (action === 'profile-create') { closePresetMenu(); openCreateProfileModal(); return; }
-    if (action === 'profile-update') { updateProfileById(button.dataset.id); return; }
-    if (action === 'profile-fork') { forkProfileById(''); return; }
-    if (action === 'profile-fork-from') { forkProfileById(button.dataset.id || ''); return; }
-    if (action === 'profile-rename') { openRenameProfileModal(button.dataset.id); return; }
-    if (action === 'profile-delete') { openConfirmModal('Удалить профиль?', 'Профиль «' + h(button.dataset.name || '') + '» будет удалён. Текущие настройки останутся как есть.', 'profile-delete-confirm', { id: button.dataset.id }); return; }
-    if (action === 'profile-delete-confirm') { deleteProfileById(button.dataset.id); return; }
     if (action === 'gate-back') {
       HUB.ui.gate = null;
       renderContent(false);
@@ -3509,7 +2866,7 @@
     if (action === 'relogin-hh') {
       closeOverlay();
       if (typeof window.onboarding === 'function') window.onboarding(0);
-      else if (HUB.live) window.location.hash = '#onboarding';
+      else window.location.hash = '#onboarding';
       return;
     }
     if (action === 'hh-set-resume') {
@@ -3549,7 +2906,7 @@
     }
     if (action === 'tg-logout-confirm') {
       try {
-        if (HUB.live) await api('/api/telegram/logout', 'POST', {});
+        await api('/api/telegram/logout', 'POST', {});
         if (HUB.snap.telegram && HUB.snap.telegram.status) HUB.snap.telegram.status.connected = false;
         closeOverlay();
         rerenderKeepScroll(false);
@@ -3566,7 +2923,7 @@
       }
       button.disabled = true;
       try {
-        if (HUB.live) await api('/api/telegram/keys', 'POST', { api_id: apiId.trim(), api_hash: apiHash.trim() });
+        await api('/api/telegram/keys', 'POST', { api_id: apiId.trim(), api_hash: apiHash.trim() });
         HUB.snap.telegram.status = { ...(HUB.snap.telegram.status || {}), configured: true };
         HUB.ui.login = { step: 'phone' };
         refreshTgLoginBody();
@@ -3582,7 +2939,7 @@
       button.disabled = true;
       button.textContent = 'Отправляю код…';
       try {
-        if (HUB.live) await api('/api/telegram/login/start', 'POST', { phone: phone.trim() });
+        await api('/api/telegram/login/start', 'POST', { phone: phone.trim() });
         HUB.ui.login = { step: 'code' };
         refreshTgLoginBody();
       } catch (err) {
@@ -3596,7 +2953,7 @@
       if (!code.trim()) { toastHub('Введите код из Telegram'); return; }
       button.disabled = true;
       try {
-        const res = HUB.live ? await api('/api/telegram/login/code', 'POST', { code: code.trim() }) : { connected: true };
+        const res = await api('/api/telegram/login/code', 'POST', { code: code.trim() });
         if (res && res.needs_password) { HUB.ui.login = { step: 'password' }; refreshTgLoginBody(); return; }
         HUB.snap.telegram.status = { ...(HUB.snap.telegram.status || {}), configured: true, connected: true };
         HUB.ui.login = null;
@@ -3614,7 +2971,7 @@
       if (!pass) { toastHub('Введите пароль 2FA'); return; }
       button.disabled = true;
       try {
-        if (HUB.live) await api('/api/telegram/login/password', 'POST', { password: pass });
+        await api('/api/telegram/login/password', 'POST', { password: pass });
         HUB.snap.telegram.status = { ...(HUB.snap.telegram.status || {}), configured: true, connected: true };
         HUB.ui.login = null;
         closeOverlay();
@@ -3633,7 +2990,7 @@
       HUB.snap.telegram.channels = channels;
       renderContent(false);
       try {
-        if (HUB.live) await api('/api/settings/telegram', 'POST', { channels });
+        await api('/api/settings/telegram', 'POST', { channels });
         toastHub('<b>@' + h(ch) + '</b> убран из парсинга');
       } catch (err) {
         HUB.snap.telegram.channels = prev;
@@ -3654,19 +3011,6 @@
       });
       return;
     }
-    if (action === 'copy-json') {
-      let json;
-      if (window.CJSettingsAutomation && typeof window.CJSettingsAutomation.sanitizeJson === 'function') {
-        json = window.CJSettingsAutomation.sanitizeJson(HUB.snap, false);
-      } else {
-        json = JSON.stringify(HUB.snap, null, 2);
-      }
-      const done = () => { const old = button.innerHTML; button.innerHTML = shUI('check', 14) + ' Скопировано'; toastHub('<b>JSON скопирован без ключей</b> — секреты исключены из экспорта'); setTimeout(() => { if (button.isConnected) button.innerHTML = old; }, 1600); };
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(json).then(done, done); else done();
-      } catch (err) { done(); }
-      return;
-    }
   }
 
   /* ────────────────────────────── click handler ────────────────────────────── */
@@ -3675,12 +3019,10 @@
     const target = e.target;
     const inHub = target.closest && (target.closest('#shOverlay') || target.closest('#shPalette') || target.closest('.sh-wrap'));
     if (!inHub) {
-      if (HUB.ui.presetOpen && !target.closest('.sh-preset')) closePresetMenu();
       return;
     }
     if (target.id === 'shOverlay' || (target.classList && target.classList.contains('sh-overlay'))) { closeOverlay(); return; }
     if (target.id === 'shPalette') { closePalette(); return; }
-    if (HUB.ui.presetOpen && !target.closest('.sh-preset')) closePresetMenu();
 
     const result = target.closest('[data-sh-result]');
     if (result) { openSearchResult(Number(result.dataset.shResult)); return; }
@@ -3802,13 +3144,8 @@
       return;
     }
 
-    /* preset/profile menu */
     const actionEl = target.closest('[data-sh-action]');
-    const profileEl = target.closest('[data-sh-profile]');
-    if (actionEl && (!profileEl || actionEl.closest('.sh-preset-row-actions') || actionEl.closest('.sh-preset-add'))) {
-      handleAction(actionEl.dataset.shAction, actionEl, e); return;
-    }
-    if (profileEl) { applyProfileById(profileEl.dataset.shProfile); return; }
+    if (actionEl) { handleAction(actionEl.dataset.shAction, actionEl, e); return; }
 
     const tab = target.closest('[data-sh-tab]');
     if (tab) { switchTab(tab.dataset.shTab, {}); return; }
@@ -3979,15 +3316,13 @@
       t.classList.remove('is-error');
       const src = HUB.snap.sources[id];
       if (src) { src.daily_limit_override = true; src.daily_application_limit = num; src.effective_daily_limit = num; }
-      if (HUB.live) {
-        api('/api/settings', 'POST', { source: id, daily_application_limit: num })
-          .then(async () => {
-            HUB.status = await api('/api/status').catch(() => HUB.status);
-            refreshDistributionRows();
-            toastHub('<b>' + h(PLATFORM_LABEL[id]) + '</b> — свой лимит ' + num + ' в день');
-          })
-          .catch(err => { toastHub('<b>Лимит не сохранён</b> — ' + h(err.message || '')); scheduleResync(); });
-      } else refreshDistributionRows();
+      api('/api/settings', 'POST', { source: id, daily_application_limit: num })
+        .then(async () => {
+          HUB.status = await api('/api/status').catch(() => HUB.status);
+          refreshDistributionRows();
+          toastHub('<b>' + h(PLATFORM_LABEL[id]) + '</b> — свой лимит ' + num + ' в день');
+        })
+        .catch(err => { toastHub('<b>Лимит не сохранён</b> — ' + h(err.message || '')); scheduleResync(); });
       return;
     }
     if (t.matches('[data-sh-input]')) {
@@ -4070,7 +3405,6 @@
     if (e.key === 'Escape') {
       if (HUB.ui.paletteOpen) { e.preventDefault(); closePalette(); return; }
       if (HUB.ui.drawer || HUB.ui.modal) { e.preventDefault(); closeOverlay(); return; }
-      if (HUB.ui.presetOpen) { e.preventDefault(); closePresetMenu(); return; }
     }
     if (HUB.ui.paletteOpen) {
       const items = qa('.sh-palette-item', HUB.root);
@@ -4142,19 +3476,9 @@
       const prev = HUB.snap.telegram.channels;
       HUB.snap.telegram.channels = channels;
       renderContent(false);
-      if (HUB.live) {
-        api('/api/settings/telegram', 'POST', { channels })
-          .then(res => { HUB.snap.telegram = { ...HUB.snap.telegram, ...res }; toastHub('<b>@' + h(raw) + '</b> добавлен в парсинг'); renderContent(false); })
-          .catch(err => { HUB.snap.telegram.channels = prev; renderContent(false); toastHub('<b>Канал не добавлен</b> — ' + h(err.message || '')); });
-      } else toastHub('<b>@' + h(raw) + '</b> добавлен в парсинг');
-      return;
-    }
-    if (kind === 'profile-create') {
-      createProfileFromForm(form);
-      return;
-    }
-    if (kind === 'profile-rename') {
-      renameProfileFromForm(form);
+      api('/api/settings/telegram', 'POST', { channels })
+        .then(res => { HUB.snap.telegram = { ...HUB.snap.telegram, ...res }; toastHub('<b>@' + h(raw) + '</b> добавлен в парсинг'); renderContent(false); })
+        .catch(err => { HUB.snap.telegram.channels = prev; renderContent(false); toastHub('<b>Канал не добавлен</b> — ' + h(err.message || '')); });
       return;
     }
     if (kind === 'platform-connect') {
@@ -4170,14 +3494,12 @@
     if (q('#shRoot', set) && HUB.mounted) {
       updateLens();
       updateTabsDOM();
-      updateProfilesUI();
       return;
     }
     ensureSidebar();
     set.innerHTML = skeletonHtml();
     HUB.root = q('#shRoot', set);
     HUB.mounted = true;
-    updateProfilesUI();
     renderContent(false);
     requestAnimationFrame(() => {
       updateLens();
@@ -4196,7 +3518,6 @@
     HUB.observer.observe(set, { childList: true });
   }
   function closeHubOverlays() {
-    closePresetMenu();
     closePalette();
     closeOverlay();
   }
@@ -4213,7 +3534,7 @@
           HUB.mounted = false;
           mountHub();
         }
-        requestAnimationFrame(() => { updateLens(); setSaveState(); updateTabsDOM(); updateProfilesUI(); });
+        requestAnimationFrame(() => { updateLens(); setSaveState(); updateTabsDOM(); });
       } else {
         closeHubOverlays();
       }
@@ -4255,7 +3576,7 @@
     if (visible) {
       ensureSidebar();
       if (!q('#shRoot', setEl)) { HUB.mounted = false; mountHub(); }
-      requestAnimationFrame(() => { updateLens(); setSaveState(); updateTabsDOM(); updateProfilesUI(); });
+      requestAnimationFrame(() => { updateLens(); setSaveState(); updateTabsDOM(); });
     }
   }
   function initHub() {
@@ -4272,7 +3593,7 @@
     const tabsEl = document.getElementById('tabs');
     if (tabsEl) {
       const tabsObs = new MutationObserver(() => {
-        if (!q('.sh-side', tabsEl) || qa('.tab[data-act="forms"]', tabsEl).length > 1) { ensureSidebar(); updateProfilesUI(); }
+        if (!q('.sh-side', tabsEl) || qa('.tab[data-act="forms"]', tabsEl).length > 1) { ensureSidebar(); }
       });
       tabsObs.observe(tabsEl, { childList: true });
     }
@@ -4283,7 +3604,6 @@
     }
     syncActiveScreen();
     loadHubData(false).then(() => {
-      updateProfilesUI();
       renderContent(false);
       updateTabsDOM();
       requestAnimationFrame(() => { updateLens(); setSaveState(); });
@@ -4297,7 +3617,6 @@
           if (setNow) {
             if (!q('#shRoot', setNow)) { HUB.mounted = false; mountHub(); }
             updateTabsDOM();
-            updateProfilesUI();
             requestAnimationFrame(updateLens);
           }
         }, 1200);
@@ -4308,16 +3627,13 @@
       const setNow = document.getElementById('set');
       if (setNow && !q('#shRoot', setNow)) { HUB.mounted = false; mountHub(); }
       updateTabsDOM();
-      updateProfilesUI();
       requestAnimationFrame(updateLens);
     });
     window.CJSettingsHub = {
       refresh: () => refreshAll(false),
-      resync: () => loadHubData(true).then(() => { if (HUB.root) { renderContent(false); updateTabsDOM(); updateProfilesUI(); } }),
+      resync: () => loadHubData(true).then(() => { if (HUB.root) { renderContent(false); updateTabsDOM(); } }),
       getSnapshot: () => HUB.snap,
       getState: () => HUB,
-      isLive: () => HUB.live,
-      getProfiles: () => HUB.profiles,
       api: (path, method, body) => api(path, method, body),
       toast: (html) => toastHub(html),
       esc: (v) => h(v),
@@ -4330,20 +3646,13 @@
       flushSaves,
       runSaveForKey: (path) => runSaveForKey(path),
       setSaveState: () => setSaveState(),
-      saveDemoFiles,
       logoutPlatform,
       platformAccountLabel,
       isPlatformConnected,
-      registerPaletteAction,
-      refreshProfiles: () => {
-        if (!HUB.live) HUB.profiles = demoProfilesPublic();
-        updateProfilesUI();
-      },
       replaceSnapshot: (snap) => {
         HUB.snap = clone(snap);
         HUB.ui.lastError = '';
         HUB.hhCounts = null;
-        if (!HUB.live) saveDemoFiles();
         updateHeaderData();
         updateSideWidgets();
         if (HUB.root) renderContent(false);

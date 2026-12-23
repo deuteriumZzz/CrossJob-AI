@@ -302,15 +302,6 @@ def test_search_events_reach_status(tmp_path):
     assert session.status(tmp_path, since=1)["events"] == []
 
 
-def test_every_tool_command_is_in_ui():
-    schema = commands.schema()
-    names = {c["name"] for c in schema["commands"]}
-    assert {"apply-vacancies", "reply-chats", "clear-negotiations"} <= names
-    apply = next(c for c in schema["commands"] if c["name"] == "apply-vacancies")
-    assert len(apply["args"]) >= 40
-    assert not {"config_dir", "manual_captcha"} & {a["dest"] for a in schema["common"]}
-
-
 def test_command_values_become_argv():
     _, parsers = commands._parsers()
     flags, positional = commands._argv(

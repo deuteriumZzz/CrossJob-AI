@@ -10,7 +10,6 @@ from src.job_sources.contact_book import ContactBook
 from src.job_sources.telegram.watcher import (
     PENDING_SENDS_FILE,
     get_watch_post,
-    remember_telegram_post_contact,
     save_watch_post,
     update_watch_post,
 )
@@ -383,73 +382,6 @@ def test_removed_contact_cannot_be_selected_when_other_recipient_remains(
     assert later.status_code == 400
 
 
-def test_telegram_dialog_history_loads_more_than_forty_messages(
-    client, monkeypatch  # noqa: F811
-):  # noqa: F811
-    ctx = api.get_ctx()
-    _with_telegram_creds(ctx)
-    (ctx.output_folder / ".telegram_session.session").touch()
-    _post(ctx)
-    seen = []
-
-    class HistoryClient:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-        def dialog_history(self, contact, limit=40):
-            seen.append((contact, limit))
-            return [
-                {
-                    "id": i,
-                    "direction": "in",
-                    "text": f"Message {i}",
-                    "at": "2026-10-01T10:00:00Z",
-                }
-                for i in range(81)
-            ]
-
-    monkeypatch.setattr(api, "TelegramSourceClient", HistoryClient)
-    response = client.get("/api/telegram/history/anna_hr").json()
-    assert response["source"] == "telegram"
-    assert len(response["messages"]) == 81
-    assert seen == [("anna_hr", 200)]
-
-
-def test_telegram_dialog_history_can_load_older_pages(
-    client, monkeypatch  # noqa: F811
-):  # noqa: F811
-    ctx = api.get_ctx()
-    _with_telegram_creds(ctx)
-    (ctx.output_folder / ".telegram_session.session").touch()
-    seen = []
-
-    class HistoryClient:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-        def dialog_history(self, contact, limit=200, before_id=0):
-            seen.append((contact, limit, before_id))
-            return [{"id": 4, "text": "Older", "direction": "in"}]
-
-    monkeypatch.setattr(api, "TelegramSourceClient", HistoryClient)
-    response = client.get("/api/telegram/history/anna_hr?before_id=5").json()
-    assert response["messages"][0]["id"] == 4
-    assert response["has_more"] is False
-    assert seen == [("anna_hr", 200, 5)]
-
-
 def test_existing_parser_contact_dialog_is_visible_without_local_journal(
     client, monkeypatch  # noqa: F811
 ):  # noqa: F811
@@ -755,16 +687,6 @@ def test_block_marks_company_do_not_contact(client):  # noqa: F811
     assert client.get("/api/telegram/posts").json()["posts"] == []
 
 
-def test_history_falls_back_to_app_log_without_gateway(client):  # noqa: F811
-    ctx = api.get_ctx()
-    _conversations(ctx).record_outbound("anna_hr", "Здравствуйте!")
-
-    body = client.get("/api/telegram/history/@anna_hr").json()
-
-    assert body["source"] == "local"
-    assert [m["text"] for m in body["messages"]] == ["Здравствуйте!"]
-
-
 def test_remove_post_locally_survives_resync_and_cancels_pending_send(
     client,  # noqa: F811
 ):  # noqa: F811
@@ -796,140 +718,3 @@ def test_remove_post_locally_survives_resync_and_cancels_pending_send(
         == 409
     )
 
-
-def test_remove_contact_locally_hides_its_posts_and_remote_dialog(
-    client, monkeypatch  # noqa: F811
-):  # noqa: F811
-    ctx = api.get_ctx()
-    _with_telegram_creds(ctx)
-    (ctx.output_folder / ".telegram_session.session").touch()
-    removed_post = _post(ctx)
-    kept_post = _post(
-        ctx,
-        post={
-            "link": "https://t.me/rabotapython/2",
-            "contacts": [{"kind": "telegram", "value": "other_hr"}],
-        },
-    )
-    _conversations(ctx).record_outbound("anna_hr", "Уже писали")
-    remote_calls = []
-
-    class DialogClient:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-        def dialog_summaries(self, relevant_contacts):
-            remote_calls.append(set(relevant_contacts))
-            return [
-                {
-                    "contact": "other_hr",
-                    "last_activity_at": "2026-10-01T10:00:00Z",
-                    "last_message": {"direction": "in", "text": "Reply"},
-                    "message_count": 1,
-                    "unread": False,
-                }
-            ]
-
-        def delete_dialog(self, contact):
-            raise AssertionError("Local removal must not delete Telegram dialog")
-
-    monkeypatch.setattr(api, "TelegramSourceClient", DialogClient)
-    removed = client.delete("/api/telegram/contacts/anna_hr/local")
-    assert removed.status_code == 200, removed.text
-    assert removed.json()["removed"] == "anna_hr"
-    assert _conversations(ctx).get("anna_hr") is None
-    assert _conversations(ctx).already_contacted("anna_hr")
-    assert _conversations(ctx).sent_today_count() == 1
-    assert get_watch_post(ctx.output_folder, removed_post) is not None
-    _conversations(ctx).record_inbound(
-        "anna_hr", "Новый ответ", 99, datetime.now().astimezone()
-    )
-    save_watch_post(ctx.output_folder, POST)
-    posts = client.get("/api/telegram/posts?scope=all").json()
-    assert [post["id"] for post in posts["posts"]] == [kept_post]
-    dialogs = client.get("/api/telegram/conversations").json()
-    assert [row["contact"] for row in dialogs] == ["other_hr"]
-    assert remote_calls == [{"other_hr"}]
-    assert client.get("/api/telegram/conversations/anna_hr").status_code == 404
-    assert not any(
-        row.get("contact") == "anna_hr" for row in client.get("/api/inbox").json()
-    )
-
-
-def test_remove_contact_cleans_company_book_and_parser_cannot_readd(
-    client,  # noqa: F811
-):  # noqa: F811
-    ctx = api.get_ctx()
-    book = ContactBook(ctx.output_folder)
-    book.add(
-        "Acme",
-        [
-            {"kind": "telegram", "value": "anna_hr", "source": "telegram"},
-            {"kind": "telegram", "value": "other_hr", "source": "telegram"},
-            {"kind": "email", "value": "hr@acme.io", "source": "telegram"},
-        ],
-    )
-    book.add(
-        "",
-        [{"kind": "telegram", "value": "anna_hr", "source": "telegram"}],
-    )
-    _post(ctx)
-    response = client.delete("/api/telegram/contacts/anna_hr/local")
-    assert response.status_code == 200, response.text
-    assert [c["value"] for c in book.get("acme")["contacts"]] == [
-        "other_hr",
-        "hr@acme.io",
-    ]
-    assert book.get("@anna_hr") is None
-
-    remember_telegram_post_contact(
-        ctx.output_folder,
-        POST["contacts"] + [{"kind": "email", "value": "hr@acme.io"}],
-        {**POST, "company": "Acme"},
-    )
-    assert [c["value"] for c in book.get("acme")["contacts"]] == [
-        "other_hr",
-        "hr@acme.io",
-    ]
-    assert book.add("", POST["contacts"]) == ""
-    assert book.add("Newco", POST["contacts"]) == ""
-    assert book.get("newco") is None
-    assert book.add("Manual", []) == "manual"
-    assert book.get("manual") is not None
-
-
-def test_remove_contact_present_only_in_company_book(client):  # noqa: F811
-    ctx = api.get_ctx()
-    book = ContactBook(ctx.output_folder)
-    book.add(
-        "Acme",
-        [
-            {"kind": "telegram", "value": "anna_hr", "source": "telegram"},
-            {"kind": "email", "value": "hr@acme.io", "source": "telegram"},
-        ],
-    )
-
-    removed = client.delete("/api/telegram/contacts/anna_hr/local")
-    assert removed.status_code == 200, removed.text
-    assert removed.json() == {"removed": "anna_hr"}
-    assert [c["value"] for c in book.get("acme")["contacts"]] == ["hr@acme.io"]
-    assert _conversations(ctx).is_dismissed("anna_hr")
-    assert _conversations(ctx).already_contacted("anna_hr")
-
-
-def test_remove_contact_does_not_match_email_with_same_value(
-    client,  # noqa: F811
-):  # noqa: F811
-    ctx = api.get_ctx()
-    book = ContactBook(ctx.output_folder)
-    book.add("Acme", [{"kind": "email", "value": "anna_hr", "source": "manual"}])
-
-    removed = client.delete("/api/telegram/contacts/anna_hr/local")
-    assert removed.status_code == 404
-    assert book.get("acme")["contacts"][0]["value"] == "anna_hr"

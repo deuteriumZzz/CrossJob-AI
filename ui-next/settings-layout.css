@@ -3,110 +3,21 @@
   gap: 24px;
 }
 
-#set .settings-title {
-  color: var(--t1);
-  font: 650 clamp(25px, 3vw, 32px)/1.2 var(--f);
-  letter-spacing: -.025em;
-}
 
-#set .wrap.set > section {
-  scroll-margin-top: 20px;
-}
 
-#set .sec .sech {
-  gap: 12px;
-  justify-content: flex-start;
-  padding: 0 2px;
-}
 
-#set .sech .cap,
-#set .wrap.set > section > .cap {
-  color: var(--t1);
-  font: 650 16px/1.35 var(--f);
-  letter-spacing: 0;
-  text-transform: none;
-}
 
-#set .wrap.set > section > .cap {
-  margin-bottom: 8px;
-}
 
-#set .wrap.set > section > .card {
-  border-color: var(--strong);
-  border-radius: 17px;
-  box-shadow: var(--shadow);
-}
 
-#set .settings-queries {
-  --query-accent: color-mix(in srgb, var(--red) 67%, var(--t1));
-  --query-edge: color-mix(in srgb, var(--red) 42%, var(--strong));
-  gap: 12px;
-}
 
-#set .settings-queries > .card {
-  background: color-mix(in srgb, var(--red) 5%, var(--s1));
-  border-color: var(--query-edge);
-  border-inline-start: 3px solid var(--query-edge);
-}
 
-#set .query-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-inline-start: auto;
-  min-height: 36px;
-  padding: 5px 10px;
-  border: 1px solid var(--query-edge);
-  border-radius: 9px;
-  background: var(--red-dim);
-  color: var(--query-accent);
-  font: 600 13px/1.25 var(--f);
-}
 
-#set .query-add:hover {
-  background: color-mix(in srgb, var(--red) 19%, var(--s1));
-}
 
-#set .qchips .qc {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  animation: none;
-}
 
-#set .query-empty {
-  color: var(--t2);
-}
 
-#set .set-nav {
-  display: flex;
-  gap: 4px;
-  min-width: 0;
-  overflow-x: auto;
-  padding: 4px;
-  scrollbar-width: thin;
-  border: 1px solid var(--strong);
-  border-radius: 13px;
-  background: var(--bg-1);
-}
 
-#set .set-nav button {
-  min-height: 35px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  color: var(--t2);
-  font: 550 13px/1.3 var(--f);
-  white-space: nowrap;
-}
 
-#set .set-nav button[aria-current="location"] {
-  background: var(--s2);
-  color: var(--t1);
-  box-shadow: inset 0 -2px var(--red);
-}
 
-#set .set-nav button:hover {
-  color: var(--t1);
-}
 
 #set :is(.set-nav button, .query-add):focus-visible {
   outline: 2px solid var(--t1);
@@ -114,38 +25,11 @@
 }
 
 @media (min-width: 1024px) {
-  #set .wrap.set {
-    display: flex;
-    max-width: 1050px;
-  }
 
-  #set .wrap.set:has(> .set-nav:not([hidden])) {
-    display: grid;
-    grid-template-columns: minmax(150px, 184px) minmax(0, 1fr);
-  }
 
-  #set .wrap.set > .settings-title {
-    grid-column: 1 / -1;
-  }
 
-  #set .wrap.set > .set-nav {
-    grid-column: 1;
-    grid-row: 2 / span var(--settings-rows, 7);
-    position: sticky;
-    top: 24px;
-    flex-direction: column;
-    align-self: start;
-    overflow: auto;
-    max-height: calc(100dvh - 48px);
-  }
 
-  #set .set-nav button {
-    white-space: normal;
-  }
 
-  #set .set-nav button[aria-current="location"] {
-    box-shadow: inset 2px 0 var(--red);
-  }
 }
 
 #layer .query-form {

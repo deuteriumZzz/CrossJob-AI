@@ -19,7 +19,6 @@ const I = {
   // шестерёнка разделов — рисунок Lucide «settings» (ISC)
   cog: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
-  filter: '<path d="M4 7h16M7 12h10M10 17h4"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   back: '<path d="m15 5-7 7 7 7"/>', chev: '<path d="m6 9 6 6 6-6"/>', right: '<path d="m9 5 7 7-7 7"/>',
   out: '<path d="M7 17 17 7M9 7h8v8"/>',
@@ -126,7 +125,6 @@ const SUM = {
   rating: () => ST.rating === '0' ? 'любой' : 'от ' + ST.rating.replace('.', ','),
   excl: () => ST.excl.length ? plural(ST.excl.length, 'компания', 'компании', 'компаний') : 'выключено',
   mode: () => MODES.find(m => m[0] === ST.mode)[1],
-  filter: () => { const n = ST.rules.length + (ST.rule_text.trim() ? 1 : 0), fit = +ST.min_fit > 0 ? `от ${ST.min_fit}%` : ''; return [n ? plural(n, 'правило', 'правила', 'правил') : '', fit].filter(Boolean).join(' · ') || 'Не задан'; },
   model: () => D.models.find(m => m[0] === ST.model)[1],
   letter: () => ST.letter_mode === 'ai' ? `ИИ · ${LSTYLE[ST.letter_style] || LSTYLE.neutral}, ${TONE[ST.letter_tone] || TONE.natural} тон` : 'свой текст для всех',
   files: () => `${ST.files.length} из 10`,
@@ -142,13 +140,9 @@ function saved() {
   const s = $('#saved'); restart(s, 'show');
   clearTimeout(savedT); savedT = setTimeout(() => s.classList.remove('show'), 1400);
 }
-const RMH = { match: 'Для каждой вакансии ИИ выберет резюме, которое подходит лучше.', turn: 'Резюме чередуются: одно отклик, другое следующий.' };
 const EFFECT = {
   theme: () => applyTheme(),
   smart: () => { if (ST.smart) { Scene.set('run'); toast('Умный отклик включён — агент снят с паузы и откликается ровно'); } },
-  res_r1: () => { D.resumes[0].on = ST.res_r1; }, res_r2: () => { D.resumes[1].on = ST.res_r2; },
-  resume_mode: () => { const h = $('#rmh'); if (h) h.textContent = RMH[ST.resume_mode]; },
-  city: () => renderCity(),
 };
 function changed(k) {
   updSum(SUMK[k] || k);
@@ -526,12 +520,6 @@ async function whyCheck(u) {
     `<div class="card pad res no"><div class="rh">${ic('x', 18)} Отсеял ИИ-фильтр</div><p>Причина: «Основной язык не Python». Java-разработчик · Демо Банк.</p><div class="two"><button type="button" class="btn red" data-act="toast" data-msg="Откликнемся в следующем круге">Всё равно откликнуться</button><button type="button" class="btn" data-act="filter">Поправить фильтр</button></div></div>`,
     `<div class="card pad res wait"><div class="rh">${ic('search', 18)} Не попала в поиск</div><p>Ваши запросы её не находят. Добавьте запрос с её названием: «Инженер платформы данных».</p><button type="button" class="btn w" data-act="queries">Добавить запрос</button></div>`][v];
 }
-function openResumes() {
-  sheet('Настройка резюме', `<div class="card">${D.resumes.map(r => `<div class="row"><span class="ric">${ic('doc', 18)}</span><span class="t">${r.title}<small>${r.updated} · заполнено на ${r.pct}%</small></span>${tg('res_' + r.id, r.title)}</div>`).join('')}</div>
-    ${cap('КАКИМ РЕЗЮМЕ ОТКЛИКАТЬСЯ')}${seg('resume_mode', [['match', 'Подходящим'], ['turn', 'По очереди']])}<p class="hint" id="rmh">${RMH[ST.resume_mode]}</p>
-    ${cap('КОНТАКТЫ В ПИСЬМЕ')}${seg('contacts_src', [['resume', 'Из резюме'], ['own', 'Свои']])}
-    <button type="button" class="btn w ghost" data-act="toast" data-msg="Новое резюме подтянем из hh, когда подключим API">${ic('plus', 16)} Добавить резюме</button>`);
-}
 function openQueries() {
   sheet('Поисковые запросы', `<form class="inl query-form" data-form="qadd"><input class="field" name="q" placeholder="Например, Python-разработчик" autocomplete="off" aria-label="Новый запрос"><button class="btn red">${ic('plus', 16)} Добавить запрос</button></form>
     ${hint('Каждый запрос — отдельный поиск на hh. Справа — сколько вакансий он находит сейчас.')}<div class="card" id="ql"></div>${cap('ПОДСКАЗКИ ИИ ПО РЕЗЮМЕ')}<div class="chips" id="qs"></div>`, { sub: 'фильтр отсеивает 87% — запросы слишком общие' });
@@ -568,77 +556,13 @@ function openCaptcha() {
 }
 
 /* ---------- настройки ---------- */
-function renderCity() {
-  const box = $('[data-tags="city"]'); if (box) box.innerHTML = tagChips('city');
-  const any = $('#cityAny'); if (any) any.hidden = !ST.city.length;
-}
 const renderQChips = () => { const b = $('#qchips'); if (b) b.innerHTML = qChips(); };
 const qChips = () => D.queries.map(q => `<span class="qc"><span class="qct">${esc(q.q)}</span><b class="qcn mono${qClass(q.n)}" title="Вакансий на hh сейчас">${q.n == null ? '…' : num(q.n)}</b></span>`).join('')
   || '<p class="query-empty">Запросов пока нет</p>';
-const filesHtml = () => ST.files.map((f, i) => `<div class="frow"><span class="ric">${ic(f.kind === 'file' ? 'file' : 'link', 18)}</span><span class="t">${esc(f.name)}<small>когда: ${esc(f.when)}</small></span><button type="button" class="pill sm" data-act="file-when" data-i="${i}">условие</button><button type="button" class="sq sm" data-act="file-del" data-i="${i}" aria-label="Удалить ${esc(f.name)}">${ic('trash', 14)}</button></div>`).join('') || '<p class="hint">Файлов пока нет.</p>';
-const profileBody = () => hint('Ответы уходят ИИ, когда работодатель задаёт вопросы в тесте или в чате.') + `<div class="meter"><i id="pmeter" style="--v:${ST.profile.filter(v => String(v).trim()).length / 12}"></i></div>` +
-  D.profile.map(([l, fromRes, , ph, ta], i) => `<label class="pf"><span>${l}${fromRes ? '<em>из резюме</em>' : ''}</span>${ta ? `<textarea class="field" rows="2" data-k="profile.${i}" placeholder="${ph}">${esc(ST.profile[i])}</textarea>` : `<input class="field" data-k="profile.${i}" placeholder="${ph}" value="${esc(ST.profile[i])}">`}</label>`).join('');
-const sec = (title, body, options = {}) => `<section class="sec${options.queries ? ' settings-queries' : ''}"><div class="sech"><h2 class="cap">${title}</h2>${options.ai ? '<span class="ai-b">AI</span>' : ''}${options.action || ''}</div><div class="card">${body}</div></section>`;
 
-function renderSet() {
-  const acct = `<div class="pad12">${seg('acct', [['hh', 'hh.ru'], ['habr', 'Хабр']], { ui: 1 })}</div>
-    <div data-pane="acct:hh" ${ST.acct !== 'hh' ? 'hidden' : ''}>
-      <div class="row"><span class="dot on"></span><span class="t">hh.ru подключён<small>${D.phone} · проверено сегодня в 09:12</small></span><button type="button" class="pill danger" data-act="logout">Выйти</button></div>
-      ${navRow('resumes', 'Настройка резюме', `${D.resumes.filter(r => r.on).length} из ${D.resumes.length}`)}
-      ${navRow('coach', 'Улучшить резюме с ИИ', '', 'разбор, вопросы, новая версия')}
-      ${navRow('resedit', 'Редактор резюме', '', 'было → стало')}
-      ${navRow('wizard', 'Мастер настройки', '5 шагов')}</div>
-    <div data-pane="acct:habr" ${ST.acct !== 'habr' ? 'hidden' : ''}><button type="button" class="row tap" data-act="toast" data-msg="Хабр подключим после hh"><span class="dot"></span><span class="t">Хабр Карьера<small>Только вакансии в IT · подключим после hh</small></span>${ic('right', 16, 't3')}</button></div>`;
-  const city = hint('Пусто — откликаемся во всех городах. Можно выбрать несколько.') + `<div class="tagbox"><div class="chips" data-tags="city">${tagChips('city')}</div><div class="sugwrap"><input class="field" id="cityIn" placeholder="Добавить город" autocomplete="off" aria-label="Добавить город"><div class="sug" id="citySug" role="listbox"></div></div></div>` +
-    `<div id="cityAny" ${ST.city.length ? '' : 'hidden'}>${tgRow('city_any', '+ удалёнка из любых городов', 'вакансии без привязки к городу')}</div>`;
-  const filters = `<div class="pad12">${seg('fpane', [['vac', 'Вакансия'], ['comp', 'Компания']], { ui: 1 })}</div>
-    <div data-pane="fpane:vac" ${ST.fpane !== 'vac' ? 'hidden' : ''}>
-      <label class="row"><span class="t">Минимальная зарплата</span><span class="sal"><input data-k="min_salary" inputmode="numeric" placeholder="любая" aria-label="Минимальная зарплата, ₽" value="${ST.min_salary ? num(ST.min_salary) : ''}"><i>₽</i></span></label>
-      ${tgRow('show_no_salary', 'Зарплата не указана', 'откликаться на такие вакансии')}
-      ${fold('city', 'Город', SUM.city(), city)}
-      ${fold('reloc', 'Переезд', SUM.reloc(), chips('reloc', D.reloc.map(c => [c, c]), true) + hint('Откликаемся на вакансии с переездом в отмеченные страны.'))}
-      ${fold('fmt', 'Формат работы', SUM.fmt(), chips('fmt', Object.entries(FMT), true) + hint('Можно выбрать несколько.'))}
-      ${fold('emp', 'Занятость', SUM.emp(), chips('emp', Object.entries(EMP)))}
-      ${fold('stop', 'Стоп-слова', SUM.stop(), hint('Не откликаться, если вакансия про эту технологию. Enter или запятая — добавить.') + tagInput('stop', 'Например, 1С'))}
-      ${tgRow('smart', 'Умный отклик', 'ровный темп круглые сутки, без пачек')}</div>
-    <div data-pane="fpane:comp" ${ST.fpane !== 'comp' ? 'hidden' : ''}>
-      ${fold('rating', 'Рейтинг работодателя', SUM.rating(), chips('rating', [['0', 'Любой'], ['3', 'от 3,0'], ['3.5', 'от 3,5'], ['4', 'от 4,0'], ['4.5', 'от 4,5']]) + hint('Оценки сотрудников на hh.'))}
-      ${tgRow('unrated', 'Компании без рейтинга', 'откликаться, если оценок ещё нет')}
-      ${tgRow('accr', 'Только аккредитованные IT', 'по реестру Минцифры')}
-      ${fold('excl', 'Компании-исключения', SUM.excl(), hint('Не откликаться в эти компании. Часть названия закроет все похожие.') + tagInput('excl', 'Введите компанию и нажмите Enter'))}</div>`;
-  const filt = hint('Готовые правила — включите нужные.') + chips('rules', D.rules.map(r => [r, r]), true) +
-    cap('ПОРОГ СОВПАДЕНИЯ') +
-    chips('min_fit', [['0', 'Не режет'], ['50', 'от 50%'], ['60', 'от 60%'], ['70', 'от 70%'], ['80', 'от 80%'], ['90', 'от 90%']]) +
-    hint('ИИ оценивает каждую вакансию в процентах — насколько она подходит резюме. Ниже порога бот не откликается, даже если ИИ ответил «да».') +
-    cap('СВОИМИ СЛОВАМИ') +
-    `<textarea class="field" rows="3" data-k="rule_text" placeholder="Например: не откликаться, если нужен переезд в другой город">${esc(ST.rule_text)}</textarea><button type="button" class="btn w" data-act="filter-test">${ic('spark', 16)} Проверить на трёх вакансиях</button><div id="ftest"></div>`;
-  const letter = seg('letter_mode', [['ai', 'ИИ под вакансию'], ['own', 'Свой текст']]) +
-    `<div data-pane="letter_mode:ai" ${ST.letter_mode !== 'ai' ? 'hidden' : ''} class="stack">${cap('СТИЛЬ ПИСЬМА')}${chips('letter_style', Object.entries(LSTYLE))}${cap('ТОН')}${chips('letter_tone', Object.entries(TONE))}${cap('КОНТАКТЫ')}
-      <textarea class="field" rows="2" data-k="letter_contacts" placeholder="Например: Телеграм @nickname">${esc(ST.letter_contacts)}</textarea>${hint('Допишутся к каждому письму дословно, нейросеть их не переписывает.')}
-      <div class="inset">${fold('instr', 'Инструкции для ИИ', ST.letter_notes ? 'заданы' : 'не заданы', `<textarea class="field" rows="3" data-k="letter_notes" placeholder="Например: упоминай опыт с платежами, если вакансия про финтех">${esc(ST.letter_notes)}</textarea>`, { sub: 'что важно сказать' })}
-      ${fold('style', 'Ваш стиль', ST.letter_prompt ? 'задан' : 'заводской', `<textarea class="field" rows="3" data-k="letter_prompt" maxlength="4000" placeholder="Например: пиши сдержанно, без восклицаний, с лёгкой иронией">${esc(ST.letter_prompt)}</textarea><button type="button" class="btn ghost" data-act="style-reset">Очистить стиль</button>`, { sub: 'манера поверх заводских правил' })}</div></div>
-    <div data-pane="letter_mode:own" ${ST.letter_mode !== 'own' ? 'hidden' : ''} class="stack"><textarea class="field" rows="5" data-k="letter_own" placeholder="Здравствуйте! Заинтересовала ваша вакансия…">${esc(ST.letter_own)}</textarea>${hint('Уйдёт во все отклики без изменений — ИИ его не трогает.')}</div>`;
-  const files = `<div class="files" id="files">${filesHtml()}</div><div class="two"><button type="button" class="btn" data-act="file-add">${ic('clip', 16)} Добавить файл</button><button type="button" class="btn" data-act="link-add">${ic('link', 16)} Ссылка</button></div><div id="linkRow"></div>${hint('До 10 файлов или ссылок. ИИ прикладывает их, когда вакансия подходит под условие.')}`;
 
-  $('#set').innerHTML = `<div class="wrap set"><h1 class="settings-title">Настройки</h1>
-    ${sec('Аккаунт', acct)}
-    ${sec('Ключевые слова', `<div class="qchips" id="qchips">${qChips()}</div>`, {
-      queries: true,
-      action: `<button type="button" class="query-add" data-act="queries">${ic('plus', 15)} Добавить запрос</button>`,
-    })}
-    ${sec('Фильтры', filters)}
-    ${sec('Отбор вакансий', fold('mode', 'Режим отбора', SUM.mode(), radio('mode', MODES)) + fold('filter', 'ИИ-фильтр', SUM.filter(), filt), { ai: 1 })}
-    ${sec('Общение с работодателем', navRow('calib', 'Калибровка писем', '', 'научим агента писать вашим стилем', '<span class="tag r">НОВОЕ</span>') +
-      fold('model', 'Нейросеть писем', SUM.model(), radio('model', D.models)) +
-      fold('letter', 'Сопроводительные письма', SUM.letter(), letter) +
-      fold('files', 'Файлы к отклику', SUM.files(), files, { sub: 'резюме PDF, портфолио, ссылки' }) +
-      fold('reply', 'Переписка', SUM.reply(), radio('reply', REPLY)), { ai: 1 })}
-    ${sec('Профиль для ИИ', fold('profile', 'Анкета о себе', SUM.profile(), profileBody()), { ai: 1 })}
-    ${sec('Оформление', `<div class="row"><span class="t">Тема</span></div><div class="pad12 pt0">${seg('theme', [['sys', 'Системная'], ['dark', 'Тёмная'], ['light', 'Светлая']])}</div>${navRow('tour', 'Обучение', '', 'покажем заново, где что в приложении')}${navRow('stories', 'Как это работает')}`)}
-    <div class="card pad help"><b>Нужна помощь?</b><p class="t2 sm">Что-то не настраивается или агент ведёт себя странно — напишите, разберёмся.</p><button type="button" class="btn w" data-act="toast" data-msg="Откроется чат поддержки">Написать в поддержку</button></div>
-    <button type="button" class="lnk danger c" data-act="delete">Удалить аккаунт и все данные</button>
-  </div>`;
-}
+// Настройки рисует settings-hub.js; старые вызовы просто обновляют его данные.
+function renderSet() { window.CJSettingsHub?.resync(); }
 
 /* ---------- страницы «позже»: анкеты, ИИ-интервью, калибровка, редактор, архив, дайджест ---------- */
 function openForms() {
@@ -648,53 +572,6 @@ function openForms() {
     <div data-pane="fseg:wait" class="stack" ${ST.fseg === 'sent' ? 'hidden' : ''}>${w.map(([c, t, all, done]) => `<div class="card pad fcard"><div class="nh"><b>${c}</b><span class="tag ${done === all ? 'g' : ''}">${done}/${all}</span></div><span class="t2 sm">${t}</span><div class="meter"><i style="--v:${done / all}"></i></div><button type="button" class="btn w" data-act="toast" data-msg="Анкета откроется на сайте работодателя">${done === all ? 'Проверить и отправить' : 'Дозаполнить'} ${ic('out', 14)}</button></div>`).join('')}</div>
     <div data-pane="fseg:sent" ${ST.fseg === 'sent' ? '' : 'hidden'} class="card list">${s.map(([c, t, d]) => `<div class="row"><span class="ric">${ic('check', 18)}</span><span class="t">${c}<small>${t}</small></span><span class="v mono">${d}</span></div>`).join('')}</div>
     ${cap('КОГДА ЖАТЬ «ОТПРАВИТЬ»')}${radio('form_send', [['me', 'Сам', 'агент заполняет, вы проверяете и отправляете'], ['agent', 'Агент, после проверки', 'отправит сам, если все поля заполнены']])}`);
-}
-async function coachRun(btn) {
-  btn.hidden = true;
-  const li = i => $(`#csteps li[data-i="${i}"]`), body = $('#cbody');
-  const step = async (i, ms) => { li(i).className = 'run'; await wait(ms); li(i).className = 'done'; };
-  await step(0, 900);
-  li(1).className = 'run';
-  body.innerHTML = `<div class="card pad in"><span class="cap red">ВОПРОС 1 ИЗ 3</span><p>Какой результат в последнем проекте вы считаете главным? Цифры приветствуются.</p><form data-form="coach-a" class="stack"><textarea class="field" name="a" rows="3" placeholder="Ответьте своими словами" aria-label="Ваш ответ"></textarea><button class="btn red w">Ответить</button></form></div>`;
-  $('textarea', body).focus();
-  await new Promise(r => { APP.coachAnswer = r; });
-  body.innerHTML = ''; li(1).className = 'done';
-  await step(2, 1000); await step(3, 1000);
-  li(4).className = 'run';
-  const facts = ['4 года коммерческой разработки на Python', 'Ускорил API с 800 до 120 мс', 'Вёл двух младших разработчиков'];
-  facts.forEach((f, i) => { ST['fact' + i] = true; });
-  body.innerHTML = `<div class="card pad in"><span class="cap">ПОДТВЕРДИТЕ ФАКТЫ</span>${facts.map((f, i) => `<div class="row"><span class="t">${f}</span>${tg('fact' + i, f)}</div>`).join('')}<button type="button" class="btn red w" data-act="coach-facts">Всё верно</button></div>`;
-  await new Promise(r => { APP.coachFacts = r; });
-  body.innerHTML = ''; li(4).className = 'done';
-  await step(5, 900);
-  body.innerHTML = `<div class="card pad res ok in"><div class="rh">${ic('check', 18)} Новая версия готова</div><p>Копия резюме создана на hh, исходное не тронуто. Можно сравнить «было → стало».</p><button type="button" class="btn w" data-act="resedit">Открыть редактор</button></div>`;
-}
-function openCoach() {
-  page('Улучшить резюме с ИИ', `<p class="t2">ИИ разберёт резюме, задаст вопросы о вашем опыте и соберёт новую версию. Факты подтверждаете вы — выдуманного в резюме не будет.</p>
-    <ol class="steps" id="csteps">${D.coach.map((s, i) => `<li data-i="${i}"><i class="sd"></i><span>${s}</span></li>`).join('')}</ol><div id="cbody"></div>
-    <button type="button" class="btn red w" data-act="coach-go">Начать разбор</button>`);
-}
-function openCalib() {
-  APP.calRound = 1;
-  page('Калибровка писем', `<p class="t2">Покажите 2–3 своих письма — агент разберёт стиль и предложит варианты. Оцените их, до 5 кругов.</p><div id="calB" class="stack">
-    <textarea class="field" rows="6" id="calIn" placeholder="Вставьте свои сопроводительные письма, каждое с новой строки" aria-label="Ваши письма"></textarea><button type="button" class="btn red w" data-act="cal-go">${ic('spark', 16)} Разобрать стиль</button></div>`);
-}
-async function calibGo() {
-  const t = $('#calIn'); if (t && t.value.trim().length < 40) { shake(t); toast('Нужно хотя бы одно письмо целиком'); return; }
-  const b = $('#calB'); b.innerHTML = `<div class="card pad">${spinner('Разбираем стиль…')}</div>`; await wait(1100);
-  b.innerHTML = `${cap('ВАШ СТИЛЬ')}<div class="chips">${D.calib.traits.map((x, i) => `<span class="chip on static pop" style="--d:${i * 80}ms">${x}</span>`).join('')}</div>
-    ${cap(`ВАРИАНТЫ · КРУГ ${APP.calRound} ИЗ 5`)}${D.calib.vars.map((v, i) => `<div class="card pad cvar in" style="--d:${i * 90}ms"><p>${v}</p><div class="rate"><button type="button" class="sq" data-act="cal-rate" aria-label="Нравится">${ic('up', 18)}</button><button type="button" class="sq down" data-act="cal-rate" aria-label="Не нравится">${ic('up', 18)}</button></div></div>`).join('')}
-    <div class="two"><button type="button" class="btn" data-act="cal-next">Ещё круг</button><button type="button" class="btn red" data-act="cal-done">Готово</button></div>`;
-}
-function openResedit() {
-  page('Редактор резюме', D.resedit.map((s, i) => `<div class="card pad rs" data-i="${i}"><b>${s.h}</b><p class="rs-t">${s.was}</p><div class="rs-diff"></div><div class="two rs-b"><button type="button" class="btn" data-act="rs" data-m="better" data-i="${i}">${ic('spark', 16)} Улучшить</button><button type="button" class="btn" data-act="rs" data-m="short" data-i="${i}">Сократить</button></div></div>`).join('') +
-    hint('Цифры в примерах выдуманы. В рабочей версии ИИ спросит настоящие и не добавит того, чего вы не делали.'));
-}
-async function resEdit(b) {
-  const i = +b.dataset.i, s = D.resedit[i], card = b.closest('.rs'), d = $('.rs-diff', card);
-  $('.rs-b', card).hidden = true; d.innerHTML = spinner('Переписываем…'); await wait(800);
-  d.innerHTML = `<div class="was">${s.was}</div><div class="now">${s[b.dataset.m]}</div><div class="two"><button type="button" class="btn red" data-act="rs-ok" data-i="${i}" data-m="${b.dataset.m}">Принять</button><button type="button" class="btn ghost" data-act="rs-no">Отменить</button></div>`;
-  $('.rs-t', card).hidden = true;
 }
 function openArchive() {
   if (window.CJAppsHub && typeof window.CJAppsHub.openArchive === 'function') {
@@ -887,9 +764,8 @@ const DEMOF = {
 const ACT = {
   toast: b => toast(b.dataset.msg),
   digest: openDigest, whynot: openWhy, archive: openArchive, stories: openStories, skips: openSkips, queries: openQueries,
-  resumes: openResumes, need: openNeed, forms: openForms, coach: openCoach, calib: openCalib, resedit: openResedit,
+  need: openNeed, forms: openForms,
   deck: openDeck, wizard: () => onboarding(5), tour: () => tour(0),
-  filter: () => { closeAll(); show('set'); setTimeout(() => openFold('filter'), 380); },
   demo: () => sheet('Сценарии прототипа', `<p class="t2">Переключают состояния без сервера, чтобы посмотреть все анимации сцены и экранов.</p><div class="demo">${DEMO.map(([k, l, i]) => `<button type="button" class="dm" data-act="demo-run" data-k="${k}">${ic(i, 18)}<span>${l}</span></button>`).join('')}</div>`),
   'demo-run': async b => { close(); await wait(240); DEMOF[b.dataset.k](); },
   'qn-ok': async () => { const q = $('#qn'); q.style.height = q.offsetHeight + 'px'; void q.offsetWidth; q.classList.add('gone'); await wait(420); q.remove(); },
@@ -906,27 +782,9 @@ const ACT = {
   'q-sug': b => { const [q, n] = D.suggest.splice(+b.dataset.i, 1)[0]; D.queries.push({ q, n }); renderQ(); saved(); },
   'cap-new': () => { $('#capimg').innerHTML = captchaSvg(); },
   'tag-del': b => { const k = b.dataset.k; ST[k].splice(+b.dataset.i, 1); const box = $(`[data-tags="${k}"]`); if (box) box.innerHTML = tagChips(k); changed(k); },
-  'filter-test': async () => {
-    const f = $('#ftest'); f.innerHTML = spinner('Проверяем…'); await wait(1000);
-    f.innerHTML = [['Python-разработчик · Тестовая Лаборатория', 1, 'подходит по резюме'], ['Тимлид бэкенда · Пробный Проект', 0, 'руководящая позиция'], ['Программист 1С · Черновик Учёт', 0, 'стоп-слово 1С']]
-      .map(([t, ok, w], i) => `<div class="ftr ${ok ? 'ok' : 'no'}" style="--d:${i * 120}ms">${ic(ok ? 'check' : 'x', 16)}<span class="t">${t}<small>${w}</small></span></div>`).join('');
-  },
-  'style-reset': () => { ST.letter_prompt = ''; const ta = $('[data-k="letter_prompt"]'); if (ta) ta.value = ''; saved(); },
-  'file-add': () => $('#fileIn').click(),
-  'link-add': () => { $('#linkRow').innerHTML = `<form class="inl in" data-form="link"><input class="field" name="l" placeholder="https://…" aria-label="Ссылка"><button class="btn red">Добавить</button></form>`; $('#linkRow input').focus(); },
-  'file-when': b => { const f = ST.files[+b.dataset.i]; f.when = WHEN[(WHEN.indexOf(f.when) + 1) % WHEN.length]; $('#files').innerHTML = filesHtml(); saved(); },
-  'file-del': b => { ST.files.splice(+b.dataset.i, 1); $('#files').innerHTML = filesHtml(); changed('files'); },
   logout: () => sheet('Выйти из hh?', `<p class="t2">Агент остановится. Отклики и переписка сохранятся — войдёте снова, и всё продолжится.</p><div class="stack"><button type="button" class="btn red w" data-act="logout-ok">Выйти</button><button type="button" class="btn w" data-close>Отмена</button></div>`),
   'logout-ok': async () => { closeAll(); Scene.set('pause'); await wait(260); onboarding(0); },
   delete: () => sheet('Удалить аккаунт?', `<p class="t2">Удалим настройки, историю откликов и переписку. Это нельзя отменить. Аккаунт hh останется как был.</p><div class="stack"><button type="button" class="btn danger w" data-act="toast" data-msg="Это прототип — ничего не удалено">Удалить навсегда</button><button type="button" class="btn w" data-close>Отмена</button></div>`),
-  'coach-go': b => coachRun(b), 'coach-facts': () => APP.coachFacts?.(),
-  'cal-go': () => calibGo(),
-  'cal-rate': b => { $$('.sq', b.parentElement).forEach(x => x.classList.toggle('on', x === b)); restart(b, 'pop'); },
-  'cal-next': () => { if (APP.calRound >= 5) { toast('Пять кругов пройдено — стиль запомнили'); close(); return; } APP.calRound++; calibGo(); },
-  'cal-done': () => { close(); toast('Стиль писем сохранён'); },
-  rs: b => resEdit(b),
-  'rs-ok': b => { const c = b.closest('.rs'), s = D.resedit[+b.dataset.i]; s.was = s[b.dataset.m]; const t = $('.rs-t', c); t.textContent = s.was; t.hidden = false; $('.rs-diff', c).innerHTML = ''; $('.rs-b', c).hidden = false; restart(t, 'flash'); toast('Принято — изменение уйдёт в копию резюме'); },
-  'rs-no': b => { const c = b.closest('.rs'); $('.rs-diff', c).innerHTML = ''; $('.rs-t', c).hidden = false; $('.rs-b', c).hidden = false; },
   swipe: b => swipe(+b.dataset.d),
   'st-go': b => storyStep(+b.dataset.d),
   'ob-next': () => obGo(1), 'ob-back': () => obBack(),
@@ -942,8 +800,6 @@ const FORMS = {
   qadd: f => { addQuery(f.q.value); f.reset(); saved(); },
   captcha: f => { if (f.c.value.trim().length < 4) { shake(f.c); return; } close(); Scene.note(false); Scene.set('run'); toast('Капча принята — агент продолжает'); },
   msg: f => { const t = f.m.value.trim(); if (!t) { shake(f.m); return; } f.reset(); sendMine(appById(f.dataset.id), t); },
-  link: f => { const v = f.l.value.trim(); if (!v) { shake(f.l); return; } if (ST.files.length >= 10) { toast('Можно до 10 файлов и ссылок'); return; } ST.files.push({ name: v.replace(/^https?:\/\//, ''), kind: 'link', when: 'всегда' }); $('#files').innerHTML = filesHtml(); $('#linkRow').innerHTML = ''; changed('files'); },
-  'coach-a': f => { if (f.a.value.trim().length < 5) { shake(f.a); return; } APP.coachAnswer?.(); },
   'ob-phone': f => { OB.phone = f.p.value; LIVE ? hhSend('login', { username: '+7' + OB.phone.replace(/\D/g, '') }) : obGo(1); },
   'ob-captcha': f => { if (f.c.value.trim().length < 4) { shake(f.c); return; } LIVE ? hhSend('answer', { value: f.c.value.trim() }) : obGo(1); },
   'ob-qadd': f => { const v = f.q.value.trim(); if (!v) return; $('#obq').append(el(`<button type="button" class="chip on pop" data-act="ob-q">${esc(v)}</button>`)); f.reset(); },
@@ -1024,7 +880,6 @@ function citySuggest(inp) {
 applyTheme();
 document.documentElement.dataset.src = APP.src;
 renderTabs(); renderHome(); renderStats(); renderSet();
-$('#fileIn').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; if (ST.files.length >= 10) { toast('Можно до 10 файлов и ссылок'); return; } ST.files.push({ name: f.name, kind: 'file', when: 'всегда' }); $('#files').innerHTML = filesHtml(); e.target.value = ''; changed('files'); });
 $('#scene').addEventListener('click', e => { if (!e.target.closest('button')) sceneTap(); });
 Scene.on('state', onState);
 Scene.on('count', (sent, cut, ev) => {

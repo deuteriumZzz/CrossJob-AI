@@ -1,7 +1,0 @@
-# Зависимости для slice_sprites.py (macOS, Python 3.11+)
-# Установка: pip install -r requirements.txt
-rembg[cpu]>=2.0.60
-opencv-python>=4.8
-numpy>=1.24
-pillow>=10
-onnxruntime>=1.16

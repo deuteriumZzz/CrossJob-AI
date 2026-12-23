@@ -1,5 +1,5 @@
 // Сцена «Хабр Карьера»: лазерная мастерская на готовом SVG.
-// Приходит на смену Canvas-сцене HabrPressStage: та же карточка, те же режимы
+// Сцена Хабра на Главной: та же карточка, те же режимы
 // (idle / sending / paused) и те же колбэки счётчиков onApprovedCountChange /
 // onRejectedCountChange, но графика — векторный SVG (см. demo/laser-stand/source.svg),
 // а анимация — свой движок на requestAnimationFrame без библиотек.
@@ -1010,7 +1010,7 @@
     }
   }
 
-  // ── Публичный API (как у HabrPressStageMount) ──────────────────────────────
+  // ── Публичный API (общий для сцен площадок) ──────────────────────────────
   function observerSync(el, root) {
     const sentEl = (root || el).querySelector('#hbSent');
     if (!sentEl) {

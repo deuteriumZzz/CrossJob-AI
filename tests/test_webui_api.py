@@ -214,11 +214,6 @@ def test_run_now_rejects_empty_and_unknown_sources(client):
     assert unknown.status_code == 400
 
 
-def test_blacklist_candidates_empty_with_no_history(client):
-    response = client.get("/api/analytics/blacklist-candidates")
-    assert response.json() == []
-
-
 def test_logs_endpoint_reports_disabled_file_logging(client):
     # LOG_TO_FILE — True по умолчанию (иначе /api/logs в интерфейсе
     # всегда пуст, файл log/app.log никто не создаёт) — здесь явно
@@ -242,143 +237,9 @@ def test_daemon_start_and_stop(client):
     assert stop.json() == {"running": False}
 
 
-def test_generate_styles_returns_style_names(client):
-    response = client.get("/api/generate/styles")
-    assert response.status_code == 200
-    assert "Default" in response.json()
-
-
-def test_generate_styles_ats_report_flags_known_risky_style(client):
-    response = client.get("/api/generate/styles/ats-report")
-    assert response.status_code == 200
-    body = response.json()
-    assert "Clean Blue" in body
-    assert body["Clean Blue"]  # известно, что двухколоночный .entry
-    assert isinstance(body["Modern Grey"], list)
-
-
-def test_generate_resume_tailored_requires_job_url(client):
-    response = client.post("/api/generate/resume-tailored", json={})
-    assert response.status_code == 400
-
-
-def test_generate_unknown_kind_is_404(client):
-    response = client.post("/api/generate/not-a-kind", json={})
-    assert response.status_code == 404
-
-
-def test_generate_resume_runs_and_reports_status(client):
-    release = threading.Event()
-    calls = []
-
-    def fake_create_resume_pdf(config, llm_api_key, style_name=None):
-        calls.append(style_name)
-        release.wait(timeout=5)
-        return Path("/tmp/resume_base.pdf")
-
-    with patch(
-        "src.webui.api._create_resume_pdf",
-        side_effect=fake_create_resume_pdf,
-    ):
-        response = client.post("/api/generate/resume", json={"style_name": "Default"})
-        assert response.status_code == 200
-
-        status = client.get("/api/generate/status").json()
-        assert status["running"] is True
-
-        conflict = client.post("/api/generate/resume", json={})
-        assert conflict.status_code == 409
-
-        release.set()
-
-    for _ in range(50):
-        if not client.get("/api/generate/status").json()["running"]:
-            break
-        time.sleep(0.05)
-    assert calls == ["Default"]
-    final = client.get("/api/generate/status").json()
-    assert final["ready"] is True
-    assert final["path"] == "/tmp/resume_base.pdf"
-
-
-def test_generate_reports_error_from_generator(client):
-    def fake_create_resume_pdf(config, llm_api_key, style_name=None):
-        raise RuntimeError("Selenium boom")
-
-    with patch(
-        "src.webui.api._create_resume_pdf",
-        side_effect=fake_create_resume_pdf,
-    ):
-        client.post("/api/generate/resume", json={})
-        for _ in range(50):
-            if not client.get("/api/generate/status").json()["running"]:
-                break
-            time.sleep(0.05)
-    final = client.get("/api/generate/status").json()
-    assert final["error"] == "Selenium boom"
-
-
 def test_generate_download_without_result_is_404(client):
     response = client.get("/api/generate/download")
     assert response.status_code == 404
-
-
-def test_generate_resume_audit_without_job_url_is_general(client):
-    """Без ссылки — общая проверка под должности из «Что ищу» (раньше 400);
-    резюме и письму под вакансию ссылка по-прежнему нужна."""
-    calls = []
-    with patch(
-        "src.webui.api._create_resume_audit",
-        side_effect=lambda config, key, job_url=None: calls.append(job_url)
-        or {"audit": "общая"},
-    ):
-        response = client.post("/api/generate/resume-audit", json={})
-        assert response.status_code == 200
-        for _ in range(50):
-            if not client.get("/api/generate/status").json()["running"]:
-                break
-            time.sleep(0.05)
-    assert calls == [""]
-    assert client.get("/api/generate/status").json()["result"] == {"audit": "общая"}
-    tailored = client.post("/api/generate/resume-tailored", json={})
-    assert tailored.status_code == 400
-
-
-def test_generate_resume_audit_runs_and_reports_result(client):
-    audit_result = {
-        "audit": "audit text",
-        "ats_hiring_manager": "ats/hm text",
-        "rewritten_experience": "rewritten text",
-    }
-
-    def fake_create_resume_audit(config, llm_api_key, job_url=None):
-        return audit_result
-
-    with patch(
-        "src.webui.api._create_resume_audit",
-        side_effect=fake_create_resume_audit,
-    ):
-        response = client.post(
-            "/api/generate/resume-audit",
-            json={"job_url": "https://example.com/job/1"},
-        )
-        assert response.status_code == 200
-
-        for _ in range(50):
-            if not client.get("/api/generate/status").json()["running"]:
-                break
-            time.sleep(0.05)
-
-    final = client.get("/api/generate/status").json()
-    assert final["ready"] is True
-    assert final["result"] == audit_result
-    assert "path" not in final
-
-
-def test_usage_endpoint_reports_zero_when_no_calls_made(client):
-    response = client.get("/api/usage")
-    assert response.status_code == 200
-    assert response.json()["today_tokens"] == 0
 
 
 def test_refresh_plain_text_resume_endpoint(client):
@@ -755,29 +616,6 @@ def test_get_llm_settings_defaults_to_config(client):
     assert "groq" in body["models"]
     assert body["api_key_previews"]["openai"]
     assert "sk-test" not in body["api_key_previews"]["openai"]
-
-
-def test_get_llm_provider_status_empty_then_populated(client):
-    response = client.get("/api/settings/llm/status")
-    assert response.status_code == 200
-    assert response.json() == {}
-
-    from src.job_sources.llm_usage import record_provider_status
-
-    output_folder = api.get_ctx().output_folder
-    record_provider_status(output_folder, "groq", "openai/gpt-oss-120b", ok=True)
-    record_provider_status(
-        output_folder,
-        "gemini",
-        "gemini-3.6-flash",
-        ok=False,
-        error=Exception("429 rate limit"),
-    )
-
-    follow_up = client.get("/api/settings/llm/status")
-    body = follow_up.json()
-    assert body["groq"]["last_ok_model"] == "openai/gpt-oss-120b"
-    assert body["gemini"]["last_error_kind"] == "rate_limit"
 
 
 def test_post_llm_settings_switches_provider(client):
