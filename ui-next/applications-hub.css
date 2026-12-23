@@ -516,15 +516,6 @@
 .ah-skel i.me { align-self: flex-end; width: 48%; border-radius: 18px 18px 6px 18px; background-color: rgba(255, 46, 61, .05); animation-delay: 0s, .08s; }
 .ah-skel i.s { height: 34px; width: 34%; animation-delay: 0s, .16s; }
 @keyframes ahShimmer { to { background-position: -200% 0; } }
-.ah-typing { display: inline-flex; align-items: center; gap: 4px; color: #9AA0AC; font-size: 13px; }
-.ah-typing i { width: 6px; height: 6px; border-radius: 50%; background: #FF5A4F; animation: ahDot 1.1s ease-in-out infinite; }
-.ah-typing i:nth-child(2) { animation-delay: .15s; } .ah-typing i:nth-child(3) { animation-delay: .3s; }
-.ah-typing span { margin-left: 6px; }
-@keyframes ahDot { 0%, 60%, 100% { transform: translateY(0); opacity: .4; } 30% { transform: translateY(-5px); opacity: 1; } }
-.draft.thinking { position: relative; overflow: hidden; }
-.draft.thinking::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 90, 79, .1) 50%, transparent 70%); transform: translateX(-100%); animation: ahSweep 1.6s ease-in-out infinite; pointer-events: none; }
-@keyframes ahSweep { to { transform: translateX(100%); } }
-.ah-w { display: inline-block; white-space: pre; animation: ahWord .38s cubic-bezier(.22, 1, .36, 1) var(--d, 0ms) both; }
 @keyframes ahWord { from { opacity: 0; transform: translateY(4px); filter: blur(3px); } }
 .bw.fly { animation: ahFly .42s cubic-bezier(.22, 1.2, .36, 1) both; transform-origin: 100% 100%; }
 @keyframes ahFly { from { opacity: 0; transform: translate(14px, 28px) scale(.86); } }
@@ -537,7 +528,7 @@
 .bw.failed .ah-sent { color: #FF5A4F; }
 .c-opts .chip { animation: apUp .35s cubic-bezier(.22, 1, .36, 1) var(--d, 0ms) backwards; }
 @media (prefers-reduced-motion: reduce) {
-  .ah-skel i, .ah-typing i, .draft.thinking::after, .ah-w, .bw.fly, .bw.failed .b, .c-opts .chip { animation: none; }
+  .ah-skel i, .bw.fly, .bw.failed .b, .c-opts .chip { animation: none; }
 }
 .ah-chat-body .b { overflow-wrap: anywhere; }
 
@@ -620,3 +611,65 @@ div.ah-act-head { cursor: default; }
 .ah-ava-plat { border-radius: 50%; }
 .ah-ava-plat svg, .ah-ava-plat img { border-radius: 50%; }
 .ah-card-logo .colg img { inset: 17%; width: 66%; height: 66%; background: transparent; }
+
+/* ── поле ответа: ✦ у самолётика — агент печатает ответ прямо в поле, рамка переливается пока он думает ── */
+@property --ah-a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.ah-compose { align-items: flex-end; }
+.ah-field { position: relative; flex: 1; min-width: 0; display: flex; }
+.ah-field .field { flex: 1; resize: none; min-height: 44px; max-height: 180px; padding: 11px 16px; border-radius: 22px; line-height: 1.4; overflow-y: auto; transition: border-color .3s, box-shadow .3s, height .15s; }
+.ai-busy .field { border-color: transparent; background: linear-gradient(#13151B, #13151B) padding-box, conic-gradient(from var(--ah-a), #FF5A4F, #FBBF24, #A78BFA, #60A5FA, #FF5A4F) border-box; box-shadow: 0 0 22px rgba(255, 90, 79, .18); animation: ahBorder 2s linear infinite; }
+.ai-busy .field::placeholder { color: #FBBF24; }
+@keyframes ahBorder { to { --ah-a: 360deg; } }
+.ai-done .field { box-shadow: 0 0 0 3px rgba(52, 211, 153, .25); border-color: rgba(52, 211, 153, .6); }
+.ah-ai-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 16px 0; font-size: 11.5px; color: #8A90A0; border-top: 1px solid rgba(255, 255, 255, .06); animation: apUp .3s cubic-bezier(.22, 1, .36, 1) both; }
+.ah-ai-bar + .ah-compose { border-top: 0; padding-top: 8px; }
+.ah-ai-bar[hidden] { display: none; }
+.ah-ai-tag { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #FF9A90; }
+.ah-ai-nav { display: inline-flex; align-items: center; gap: 2px; }
+.ah-ai-nav b { font-size: 11px; color: #B6BBC6; padding: 0 2px; }
+.ah-ai-bar button { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 12px; color: #B6BBC6; background: rgba(255, 255, 255, .05); font-size: 11.5px; }
+.ah-ai-bar button:hover { color: #fff; background: rgba(255, 255, 255, .1); }
+.ah-ai-nav button { padding: 0 7px; font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { .ai-busy .field, .ah-ai-bar { animation: none; } }
+
+/* ── талисман агента на самолётике ── */
+.ah-send-wrap { position: relative; flex: none; display: grid; }
+.ah-bot { all: unset; position: absolute; left: 50%; bottom: 33px; width: 34px; height: 34px; margin-left: -17px; cursor: pointer; z-index: 1; transform-origin: 50% 100%; animation: ahBotIdle 4s ease-in-out infinite; }
+.ah-bot:focus-visible { outline: 2px solid #FF7A6E; outline-offset: 2px; border-radius: 12px; }
+.ah-bot-svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .45)); }
+.ah-bot-pupils { transform: translate(var(--px, 0), var(--py, 0)); transition: transform .18s ease-out; }
+.ah-bot-eye, .ah-bot-pupils { transform-box: fill-box; }
+.ah-bot-eyes { transform-origin: 50% 50%; transform-box: fill-box; animation: ahBlink 4.6s infinite; }
+.ah-bot-happy, .ah-bot-thought { opacity: 0; }
+.ah-bot-thought circle { fill: rgba(255, 255, 255, .7); }
+.ah-bot-spark { transform-origin: 20px 3.7px; }
+.ah-bot:hover { animation: ahBotWave .6s ease-in-out; }
+.ah-bot:hover .ah-bot-spark { animation: ahSpin 1s linear infinite; }
+.ah-bot:active { transform: scale(.88); }
+@keyframes ahBotIdle { 0%, 100% { transform: translateY(0) scaleY(1); } 50% { transform: translateY(-1px) scaleY(1.03); } }
+@keyframes ahBlink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes ahBotWave { 30% { transform: rotate(-10deg); } 65% { transform: rotate(8deg); } }
+/* думает: прыгает, искра на антенне крутится, над головой пузырь мыслей, глаза вверх */
+.ai-busy .ah-bot { animation: ahBotThink .7s cubic-bezier(.3, 0, .4, 1) infinite; }
+.ai-busy .ah-bot-spark { animation: ahSpin .8s linear infinite; }
+.ai-busy .ah-bot-thought { opacity: 1; }
+.ai-busy .ah-bot-thought circle { animation: ahThought 1.1s ease-in-out infinite; }
+.ai-busy .ah-bot-thought circle:nth-child(2) { animation-delay: .15s; } .ai-busy .ah-bot-thought circle:nth-child(3) { animation-delay: .3s; }
+.ai-busy .ah-bot-pupils { transform: translate(1.2px, -1.8px); }
+@keyframes ahBotThink { 0%, 100% { transform: translateY(0) scale(1.06, .92); } 40% { transform: translateY(-9px) scale(.95, 1.06); } 70% { transform: translateY(-2px); } }
+@keyframes ahThought { 0%, 60%, 100% { transform: translateY(0); opacity: .4; } 30% { transform: translateY(-2px); opacity: 1; } }
+/* готово: щурится от радости и подпрыгивает */
+.ai-done .ah-bot { animation: ahBotHop .55s cubic-bezier(.3, 1.6, .5, 1); }
+.ai-done .ah-bot-eyes > :not(.ah-bot-happy), .ai-done .ah-bot-pupils { opacity: 0; }
+.ai-done .ah-bot-happy { opacity: 1; }
+.ai-done .ah-bot-eyes { animation: none; }
+@keyframes ahBotHop { 40% { transform: translateY(-12px) rotate(-8deg); } 70% { transform: translateY(0) scale(1.08, .9); } }
+/* отправка: подпрыгивает вместе с самолётиком */
+.ai-send .ah-bot { animation: ahBotHop .5s cubic-bezier(.3, 1.6, .5, 1); }
+.ai-send .send svg { animation: ahPlane .5s cubic-bezier(.4, 0, .2, 1); }
+@keyframes ahPlane { 45% { transform: translate(10px, -10px) scale(.6); opacity: 0; } 55% { transform: translate(-8px, 8px) scale(.6); opacity: 0; } }
+/* ошибка: качает головой */
+.ai-oops .ah-bot { animation: ahShake .45s ease-in-out; }
+@media (prefers-reduced-motion: reduce) {
+  .ah-bot, .ah-bot-eyes, .ai-busy .ah-bot, .ai-busy .ah-bot-spark, .ai-busy .ah-bot-thought circle, .ai-done .ah-bot, .ai-send .ah-bot, .ai-send .send svg, .ai-oops .ah-bot, .ah-bot:hover, .ah-bot:hover .ah-bot-spark { animation: none; }
+}
