@@ -946,3 +946,23 @@ def test_companies_letters_come_by_stage_newest_first(client):
     assert d["items"][0]["follow_up"] == follow and d["items"][2]["follow_up"] == ""
     assert d["counts"]["sent"] == 3 and d["counts"]["bounced"] == 1 and d["counts"]["to_write"] == 0 and d["to_write"] == []
     assert [r["company"] for r in client.get("/api/companies/letters?sent=1").json()["items"]] == ["C2", "C3"]  # страница: самые свежие
+
+
+def test_form_agent_starts_itself_for_new_site_forms_at_most_hourly(client, monkeypatch):
+    from src.direct import forms_agent
+    from src.webui import api
+
+    ctx = api.get_ctx()
+    store = forms_agent.FormStore(ctx.output_folder)
+    store.set("https://boards.greenhouse.io/a/1", state="check")  # уже заполнена — ждёт человека
+    queue = [{"link": "https://boards.greenhouse.io/a/1"}, {"link": "https://jobs.lever.co/b/2"}]
+    monkeypatch.setattr(forms_agent, "queue", lambda cards, st: queue)
+    started = []
+    monkeypatch.setattr(api, "_start_forms", lambda c, only="", new_only=False: started.append(new_only))
+    monkeypatch.setitem(api._FORMS_RUN, "thread", None)
+    monkeypatch.setitem(api._FORMS_RUN, "auto_at", 0)
+    assert forms_agent.new_site_forms(queue, store) == [{"link": "https://jobs.lever.co/b/2"}]
+    assert api._auto_forms(ctx, now=10_000) is True and started == [True]
+    assert api._auto_forms(ctx, now=10_000 + 600) is False  # не чаще раза в час
+    store.set("https://jobs.lever.co/b/2", state="need")
+    assert api._auto_forms(ctx, now=10_000 + 7200) is False and started == [True]  # новых нет — не запускаем

@@ -76,7 +76,7 @@ def test_form_run_one_link_queues_and_runs_only_it(client, monkeypatch):
     from src.direct import forms_agent
 
     seen = {}
-    monkeypatch.setattr(main, "run_direct_forms", lambda cfg, only="": seen.setdefault("only", only) and {})
+    monkeypatch.setattr(main, "run_direct_forms", lambda cfg, only="", **kw: seen.setdefault("only", only) and {})
     link = "https://forms.yandex.ru/u/abc/"
     r = client.post("/api/forms/run", json={"link": link, "company": "Электрострой", "title": "Python", "chat_id": "7", "platform": "telegram"})
     assert r.status_code == 200

@@ -466,6 +466,13 @@ def queue(book_cards: dict, store: FormStore) -> list[dict]:
     return out
 
 
+def new_site_forms(items: list[dict], store: FormStore) -> list[dict]:
+    """Из очереди — только анкеты с сайтов, которых агент ещё не касался:
+    уже заполненные ждут человека, а формы из чатов hh ведёт «Общение»."""
+    seen = store.all()
+    return [i for i in items if i["link"] not in seen]
+
+
 def open_page(driver, link: str) -> list[str]:
     """Формы из чатов: стандартных полей нет — просто открыть и дождаться."""
     driver.get(link)
