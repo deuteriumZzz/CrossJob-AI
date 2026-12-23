@@ -964,3 +964,14 @@ def test_site_search_runs_every_two_hours_from_the_mail_ticker_without_scheduler
     assert calls == ["search", "emails"] and api._bg_due(ctx, api.DIRECT) is False  # следующий — через 2 часа
     api.record_run_result(ctx.output_folder, "direct", "ok", datetime.now() - timedelta(minutes=1), datetime.now())
     assert api._bg_due(ctx, api.DIRECT) is True
+
+
+def test_web_channels_save_into_their_own_block_and_switch_the_scan_on(client):
+    from src.webui import api
+
+    res = client.post("/api/settings/telegram", json={"web_channels": ["@back_rabota", "https://t.me/ai_rabota", "back_rabota"]}).json()
+    assert res["web_channels"] == ["back_rabota", "ai_rabota"]
+    ctx = api.get_ctx()
+    assert ctx.config["telegram_web"]["schedule_enabled"] is True and api._bg_due(ctx, api.TG_WEB) is True
+    assert client.post("/api/settings/telegram", json={"web_channels": []}).json()["web_channels"] == []
+    assert api._bg_due(api.get_ctx(), api.TG_WEB) is False  # пустой список — не читаем

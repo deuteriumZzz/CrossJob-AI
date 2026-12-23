@@ -71,6 +71,7 @@ from src.job_sources.block_detection import (
     mark_blocked,
 )
 from src.job_sources.contact_book import ContactBook, contacts_from_text
+from src.job_sources.telegram.web import scan_web_channels
 from src.job_sources.cover_letter import (
     generate_cover_letter_for_job,
     set_cover_letter_options,
@@ -4234,6 +4235,7 @@ SCHEDULER_SOURCES: dict[str, Callable[..., Any]] = {
     **dict(ALL_SOURCES),
     "check_telegram_replies": check_telegram_replies,
     "check_email_replies": check_email_replies,
+    "telegram_web": scan_web_channels,
 }
 
 

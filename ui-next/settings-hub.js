@@ -1969,9 +1969,10 @@
       '<div class="sh-field"><div class="sh-field-label"><span>Парсер</span></div><div class="sh-window-line">' + (running ? 'работает' : 'не запущен') + (w.last_post_at ? ' · последний пост ' + h(fmtShort(w.last_post_at)) : '') + '</div></div>' +
       '</div>';
   }
-  function tgChannelsBody() {
+  function tgChannelsBody(list) {
+    list = list || 'channels';
     const tg = HUB.snap.telegram || {};
-    const channels = tg.channels || [];
+    const channels = tg[list] || [];
     const counts = tg.channel_counts || {};
     const ckey = s => String(s || '').trim().replace(/^@/, '').toLowerCase();
     const countMap = {};
@@ -1983,12 +1984,14 @@
         '<span class="sh-channel-ava">' + shIcon('channels', 15) + '</span>' +
         '<span class="sh-channel-meta"><b>@' + h(clean) + '</b><small><a class="sh-channel-link" href="https://t.me/' + encodeURIComponent(clean) + '" target="_blank" rel="noopener noreferrer">открыть канал ↗</a></small></span>' +
         '<span class="sh-channel-count"><span>' + shNum(count) + '</span><small>постов</small></span>' +
-        '<button type="button" class="sh-mini-x" data-sh-action="tg-remove-channel" data-channel="' + h(clean) + '" aria-label="Убрать канал @' + h(clean) + '">' + shUI('close', 13) + '</button>' +
+        '<button type="button" class="sh-mini-x" data-sh-action="tg-remove-channel" data-list="' + list + '" data-channel="' + h(clean) + '" aria-label="Убрать канал @' + h(clean) + '">' + shUI('close', 13) + '</button>' +
         '</div>';
     }).join('') : '<div class="sh-empty-line">' + shIcon('channels', 18) + '<span>Каналов пока нет — добавьте первый публичный канал.</span></div>') + '</div>' +
-      '<form class="sh-query-add" data-sh-form="tg-channel"><input class="sh-input" name="channel" placeholder="@канал или t.me/…" autocomplete="off" aria-label="Добавить канал">' +
+      '<form class="sh-query-add" data-sh-form="tg-channel" data-list="' + list + '"><input class="sh-input" name="channel" placeholder="@канал или t.me/…" autocomplete="off" aria-label="Добавить канал">' +
       '<button type="submit" class="sh-btn primary sm">' + shUI('plus', 13) + 'Добавить канал</button></form>' +
-      hintLine('info', 'Все добавленные каналы активны; чтобы выключить канал — уберите его из списка.');
+      hintLine('info', list === 'web_channels'
+        ? 'Читаются раз в час с открытой страницы t.me/s/… — без подписки и без аккаунта. Почта из проверенных вакансий попадает в Базу, письма пишет «Почтальон».'
+        : 'Все добавленные каналы активны; чтобы выключить канал — уберите его из списка.');
   }
   function tgAutoBody() {
     const tg = HUB.snap.telegram || {};
@@ -2007,7 +2010,8 @@
     const tg = HUB.snap.telegram || {};
     return platformShell('telegram', {
       search: [{ anchor: 'tg-watch', icon: 'filter', color: '#8B5CF6', title: 'Какие посты брать', sub: 'Ключевые слова, стоп-слова и отсев ИИ', body: tgWatchBody(), search: 'telegram парсер ключевые слова стоп-слова ии отсев' }],
-      filters: [{ anchor: 'tg-channels', icon: 'channels', color: '#0EA5E9', title: 'Каналы и чаты', sub: 'Откуда брать вакансии', badge: (tg.channels || []).length + ' каналов', body: tgChannelsBody(), search: 'telegram каналы чаты добавить канал' }],
+      filters: [{ anchor: 'tg-channels', icon: 'channels', color: '#0EA5E9', title: 'Каналы и чаты', sub: 'Откуда брать вакансии', badge: (tg.channels || []).length + ' каналов', body: tgChannelsBody(), search: 'telegram каналы чаты добавить канал' },
+        { anchor: 'tg-web-channels', icon: 'channels', color: '#0EA5E9', title: 'Каналы без подписки', sub: 'Только почты из вакансий, читаются через веб', badge: (tg.web_channels || []).length + ' каналов', body: tgChannelsBody('web_channels'), search: 'telegram каналы без подписки почта веб' }],
       resume: [{ anchor: 'tg-resume', icon: 'resume', color: '#8FA3BF', title: 'Резюме для откликов в Telegram', sub: 'Файл уходит HR вместе с сообщением — по языку вакансии',
         body: '<div class="sh-split">' + resumeSlot('telegram_ru') + resumeSlot('telegram_en') + '</div>' +
           '<div class="sh-field-label"><span>Ещё файлы</span><span class="sh-field-hint">для кнопки «👋 + 📎»</span></div>' + resumeExtraList(),
@@ -3328,15 +3332,16 @@
     }
     if (action === 'tg-remove-channel') {
       const ch = button.dataset.channel;
-      const channels = (HUB.snap.telegram.channels || []).filter(c => String(c).replace(/^@/, '').toLowerCase() !== String(ch).toLowerCase());
-      const prev = HUB.snap.telegram.channels;
-      HUB.snap.telegram.channels = channels;
+      const list = button.dataset.list || 'channels';
+      const channels = (HUB.snap.telegram[list] || []).filter(c => String(c).replace(/^@/, '').toLowerCase() !== String(ch).toLowerCase());
+      const prev = HUB.snap.telegram[list];
+      HUB.snap.telegram[list] = channels;
       renderContent(false);
       try {
-        await api('/api/settings/telegram', 'POST', { channels });
+        await api('/api/settings/telegram', 'POST', { [list]: channels });
         toastHub('<b>@' + h(ch) + '</b> убран из парсинга');
       } catch (err) {
-        HUB.snap.telegram.channels = prev;
+        HUB.snap.telegram[list] = prev;
         renderContent(false);
         toastHub('<b>Не удалось убрать канал</b> — ' + h(err.message || ''));
       }
@@ -3759,18 +3764,19 @@
         if (input) restartClass(input, 'is-error');
         return;
       }
-      const channels = (HUB.snap.telegram.channels || []).slice();
+      const list = form.dataset.list || 'channels';
+      const channels = (HUB.snap.telegram[list] || []).slice();
       if (channels.some(c => String(c).replace(/^@/, '').toLowerCase() === raw.toLowerCase())) {
         toastHub('Канал <b>@' + h(raw) + '</b> уже в списке');
         return;
       }
       channels.push(raw);
-      const prev = HUB.snap.telegram.channels;
-      HUB.snap.telegram.channels = channels;
+      const prev = HUB.snap.telegram[list];
+      HUB.snap.telegram[list] = channels;
       renderContent(false);
-      api('/api/settings/telegram', 'POST', { channels })
+      api('/api/settings/telegram', 'POST', { [list]: channels })
         .then(res => { HUB.snap.telegram = { ...HUB.snap.telegram, ...res }; toastHub('<b>@' + h(raw) + '</b> добавлен в парсинг'); renderContent(false); })
-        .catch(err => { HUB.snap.telegram.channels = prev; renderContent(false); toastHub('<b>Канал не добавлен</b> — ' + h(err.message || '')); });
+        .catch(err => { HUB.snap.telegram[list] = prev; renderContent(false); toastHub('<b>Канал не добавлен</b> — ' + h(err.message || '')); });
       return;
     }
     if (kind === 'platform-connect') {

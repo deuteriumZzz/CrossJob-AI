@@ -353,6 +353,8 @@ def _start_mail_ticker() -> None:
                     _start_reply_check(ctx)
                 if _bg_due(ctx, DIRECT):
                     _start_direct(ctx)
+                if _bg_due(ctx, TG_WEB):
+                    _start_tg_web(ctx)
             except Exception as e:  # noqa: BLE001 — тикер не должен падать
                 logger.warning(f"Рассылка: проверка продолжения не удалась: {e}")
             time.sleep(300)
@@ -365,9 +367,10 @@ def _start_mail_ticker() -> None:
 # навсегда остаётся нулём. Демон запущен — проверяет он, тикер молчит.
 REPLY_CHECK = "check_email_replies"
 DIRECT = "direct"
+TG_WEB = "telegram_web"
 # фоновые задания по расписанию, пока открыто приложение и планировщик не запущен:
 # проверка ответов на письма и поиск «Сайты компаний» (только HTTP, без браузера)
-_BG: dict[str, dict] = {REPLY_CHECK: {"thread": None}, DIRECT: {"thread": None}}
+_BG: dict[str, dict] = {name: {"thread": None} for name in (REPLY_CHECK, DIRECT, TG_WEB)}
 _REPLY_CHECK = _BG[REPLY_CHECK]
 
 
@@ -433,6 +436,16 @@ def _start_direct(ctx: AppContext) -> bool:
         fill_missing_emails(ctx.config)
 
     return _start_bg(ctx, DIRECT, run, 2)
+
+
+def _start_tg_web(ctx: AppContext) -> bool:
+    """Каналы Telegram без подписки (t.me/s/…): почты из вакансий — в Базу."""
+    def run() -> None:
+        from src.job_sources.telegram.web import scan_web_channels
+
+        scan_web_channels(ctx.config, ctx.llm_api_key)
+
+    return _start_bg(ctx, TG_WEB, run, 1)
 
 
 def _reply_check_state(ctx: AppContext) -> dict:
@@ -3931,6 +3944,8 @@ class TelegramSettingsUpdate(BaseModel):
     # ссылки https://t.me/username — нормализуется в
     # telegram.client.normalize_channel при поиске.
     channels: Optional[list[str]] = None
+    # каналы, которые читаются без подписки через t.me/s/… (telegram_web.channels)
+    web_channels: Optional[list[str]] = None
     max_post_age_days: Optional[int] = None
     auto_message: Optional[bool] = None
     daily_message_limit: Optional[int] = None
@@ -3972,6 +3987,7 @@ def _telegram_settings_snapshot(ctx: AppContext) -> dict:
     tg = ctx.config.get("telegram") or {}
     return {
         "channels": tg.get("channels") or [],
+        "web_channels": (ctx.config.get(TG_WEB) or {}).get("channels") or [],
         "max_post_age_days": tg.get("max_post_age_days", 7),
         "auto_message": tg.get("auto_message", False),
         "daily_message_limit": tg.get("daily_message_limit", 15),
@@ -4015,6 +4031,10 @@ def post_telegram_settings(
                     "channels",
                     _normalize_telegram_channels(body.channels),
                 )
+            if body.web_channels is not None:
+                web = _normalize_telegram_channels(body.web_channels)
+                set_source_list_field(staged, TG_WEB, "channels", web)
+                set_source_field(staged, TG_WEB, "schedule_enabled", bool(web))  # есть каналы — читаем раз в час
             for field in (
                 "max_post_age_days",
                 "auto_message",
