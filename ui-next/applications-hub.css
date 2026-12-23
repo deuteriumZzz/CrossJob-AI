@@ -1243,3 +1243,51 @@ div.ah-act-head { cursor: default; }
   .tterm-scr, .tterm-scr::before, .tterm-led::before, .tterm-out::after, .tterm-noise, .tgd.term, #deck .post.term:last-child, #deck .post.term:last-child h3, .tterm-scr .tterm-out, .tgd.term header h2, .tg-tear, .tcrt::after { animation: none; }
   .tg-tear { display: none; }
 }
+
+/* ── «Написать» по вакансии: как чат в «Общении» — лента решений агента, резюме прикрепляется карточкой ── */
+.tw-ava { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: linear-gradient(160deg, #37AEE2, #1E96C8); color: #fff; font: 700 17px/1 var(--f); }
+.tw-body { display: flex; flex-direction: column; gap: 12px; }
+.tw-post .b { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tw-post .b.is-cut { max-height: 210px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.tw-post .lnk { font-size: inherit; }
+.tw-log { list-style: none; margin: 2px 0 0; padding: 0 0 0 4px; display: flex; flex-direction: column; gap: 9px; }
+.tw-step { position: relative; padding-left: 26px; color: #C9CED8; font-size: 13.5px; line-height: 1.5; animation: twIn .35s cubic-bezier(.22, 1, .36, 1) both; }
+.tw-step b { color: #F2F4F8; font-weight: 600; }
+.tw-step::before { content: ''; position: absolute; left: 3px; top: 4px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #9887EF; border-right-color: transparent; animation: twSpin .8s linear infinite; }
+.tw-step.done::before { border: 0; width: 16px; height: 16px; left: 1px; top: 2px; animation: twPop .3s cubic-bezier(.3, 1.6, .5, 1); background: #2FBF71 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.6 2.5L12 5.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat; }
+.tw-step.you::before { background-color: #338CED; }
+.tw-step.warn::before { background-color: #E7A23A; }
+.tw-step.ask::before { border: 0; animation: twPulse 1.4s ease-in-out infinite; background: #E76624; width: 10px; height: 10px; left: 4px; top: 6px; }
+.tw-step::after { content: ''; position: absolute; left: 8px; top: 21px; bottom: -9px; width: 2px; background: rgba(255, 255, 255, .07); }
+.tw-step:last-child::after { display: none; }
+.tw-ask { display: flex; gap: 8px; margin-top: 8px; }
+.tw-ask .field { flex: 1; min-width: 0; height: 42px; }
+.tw-ask .btn { height: 42px; padding: 0 16px; }
+.tw-alt { display: inline-flex; gap: 6px; flex-wrap: wrap; margin-left: 6px; }
+.tw-alt .chip { font-size: 12px; padding: 3px 9px; }
+.tw-att { padding: 0 16px; }
+.tw-att:empty { display: none; }
+.tw-file { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: #171A21; border: 1px solid rgba(255, 255, 255, .08); }
+.tw-file.is-none { opacity: .75; border-style: dashed; }
+.tw-file .tw-fn { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tw-file .tw-fn b { font-size: 13.5px; color: #F2F4F8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tw-file .tw-fn small { font-size: 11.5px; color: #8E95A3; }
+.tw-clip { position: relative; display: grid; place-items: center; width: 38px; height: 44px; flex: none; border-radius: 6px 12px 6px 6px; background: linear-gradient(160deg, #FF6A5C, #D9392B); color: #fff; }
+.tw-clip::after { content: 'PDF'; position: absolute; bottom: 3px; font: 700 8px/1 var(--fm); letter-spacing: .06em; }
+.tw-clip svg { margin-top: -8px; }
+/* прикрепление: файл прилетает сверху, ложится и «щёлкает» скрепкой */
+.tw-file.in { animation: twAttach .6s cubic-bezier(.22, 1.3, .36, 1) both; }
+.tw-file.in .tw-clip { animation: twClip .7s .35s ease-out both; }
+.tw-pick { display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: 14px; background: #171A21; border: 1px solid rgba(255, 255, 255, .08); animation: twIn .25s ease-out both; }
+.tw-pick button { all: unset; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; color: #DCE0E8; font-size: 13.5px; cursor: pointer; }
+.tw-pick button:hover, .tw-pick button:focus-visible { background: rgba(255, 255, 255, .06); }
+.tw-pick button[aria-selected="true"] { background: rgba(51, 140, 237, .16); color: #fff; }
+.tw-pick button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ah-ai-bar + .tw-bar, .tw-att + .ah-ai-bar[hidden] + .tw-bar { border-top: 0; }
+@keyframes twIn { from { opacity: 0; transform: translateY(8px); } }
+@keyframes twSpin { to { transform: rotate(360deg); } }
+@keyframes twPop { from { transform: scale(.3); } }
+@keyframes twPulse { 50% { transform: scale(1.5); opacity: .5; } }
+@keyframes twAttach { 0% { opacity: 0; transform: translateY(-70px) rotate(-8deg) scale(.85); } 60% { opacity: 1; transform: translateY(4px) rotate(1deg); } 100% { transform: none; } }
+@keyframes twClip { 0% { transform: rotate(0); } 25% { transform: rotate(-10deg); } 55% { transform: rotate(6deg); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tw-step, .tw-step::before, .tw-file.in, .tw-file.in .tw-clip, .tw-pick { animation: none; } }

@@ -1097,6 +1097,8 @@
         (c.platform === 'headhunter' ? '<button type="button" class="ah-link ah-chat-leave" data-ah-chat-leave>Выйти из чата</button>' : '') + '</div>';
       bar.hidden = !d.writable;
       if (pre.text && d.writable) { drafts.push(pre.text); typeIn(pre.text); }
+      // резюме, которое выбрал агент, — карточкой над полем, как вложение
+      if (pre.viaPost && pre.viaPost.file && d.writable && !document.getElementById('ahChatAtt')) { aiBar.insertAdjacentHTML('beforebegin', '<div class="tw-att" id="ahChatAtt">' + pre.viaPost.file + '</div>'); if (!REDUCE) aiBar.previousElementSibling.firstElementChild.classList.add('in'); }
       box.removeAttribute('aria-busy');
       if (task) {
         const host = new URL(task.url).host;
