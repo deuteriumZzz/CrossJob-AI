@@ -3197,6 +3197,55 @@ def get_direct_summary(ctx: AppContext = Depends(get_ctx)) -> dict:
     }
 
 
+
+@app.get("/api/companies/overview")
+def get_companies_overview(ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Раздел «Компании» одним запросом: что готово для агента (почта,
+    резюме, анкета о себе, поиск) и что он уже сделал — компании, вакансии
+    с сайтов, анкеты по состояниям, письма HR."""
+    secrets = ConfigValidator.load_yaml(ctx.secrets_file)
+    email = secrets.get("email") or {}
+    mail_ok = bool(email.get("address") and email.get("app_password"))
+    summary = get_direct_summary(ctx)
+    profile = hh_ai.load_profile(_data_folder / "hh") if _data_folder else {}
+    forms = get_forms(ctx)
+    states: dict[str, int] = {}
+    for item in forms["items"]:
+        key = "fill" if item["state"] == "queued" else item["state"]
+        states[key] = states.get(key, 0) + 1
+    letters = {"sent": 0, "replied": 0, "drafts": 0}
+    for campaign in get_campaigns(ctx)["campaigns"]:
+        for item in campaign["items"]:
+            status = item.get("status")
+            if status in ("sent", "replied"):
+                letters["sent"] += 1
+            if status == "replied":
+                letters["replied"] += 1
+            if status == "draft":
+                letters["drafts"] += 1
+    found = sum(1 for e in ctx.applied_log.find_by_company("") if e.get("source") == "direct")
+    return {
+        "ready": [
+            {"key": "mail", "ok": mail_ok, "label": "Почта Gmail",
+             "note": email.get("address") if mail_ok else "Нужна, чтобы писать HR и получать ответы"},
+            {"key": "resume", "ok": bool(_data_folder and (_data_folder / RESUME_PDF).exists()), "label": "Резюме",
+             "note": "PDF прикладывается к анкетам" if _data_folder and (_data_folder / RESUME_PDF).exists() else "Загрузите PDF — агент приложит его к анкетам"},
+            {"key": "profile", "ok": any(str(v).strip() for v in profile.values()), "label": "Анкета о себе",
+             "note": "Из неё агент отвечает на вопросы форм" if any(str(v).strip() for v in profile.values()) else "Заполните — из неё агент отвечает на вопросы"},
+            {"key": "search", "ok": summary["enabled"], "label": "Поиск на сайтах",
+             "note": f"Своих компаний: {summary['companies']} · доски WWR и HN" if summary["enabled"] else "Выключен — агент не ищет вакансии на сайтах"},
+        ],
+        "flow": {
+            "companies": summary["companies"] + summary["in_base"],
+            "vacancies": found,
+            "forms": states,
+            "letters": letters,
+            "can_write": summary["ready"],
+        },
+        "running": forms["running"],
+        "mode": forms["settings"],
+    }
+
 class DirectSettings(BaseModel):
     wwr: Optional[bool] = None
     hn: Optional[bool] = None

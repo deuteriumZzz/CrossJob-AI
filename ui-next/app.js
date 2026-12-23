@@ -78,8 +78,7 @@ const ST = {
   stop: [], title_only: false, skip_tests: false, labels: [], order_by: '', clr_block: false, clr_chat: false, clr_old: '', smart: false, rating: '0', unrated: true, accr: false, excl: [], mode: 'balance', rules: [], rule_text: '', min_fit: '0',
   model: 'base', letter_mode: 'ai', letter_style: 'neutral', letter_tone: 'natural', letter_contacts: 'Телеграм: @example\nGitHub: github.com/example', letter_notes: '', letter_prompt: '', letter_links: '', letter_own: '',
   reply: 'bots', theme: localStorage.getItem('cj-theme') || 'dark', profile: D.profile.map(p => p[2]), resume_mode: 'match',
-  contacts_src: 'resume', files: D.files.map(f => ({ ...f })), res_r1: true, res_r2: false, form_send: 'me',
-};
+  contacts_src: 'resume', files: D.files.map(f => ({ ...f })), res_r1: true, res_r2: false, };
 const APP = { src: 'hh', filter: 'all', loads: 0, deckAt: 0, saved: 0, evN: 0, autoReply: false, needF: 'all', skPer: 'week', si: 0, extra: [] };
 const FMT = { any: 'Любой', remote: 'Удалёнка', office: 'Офис', hybrid: 'Гибрид', travel: 'Разъездной' }, EMP = { full: 'Полная', part: 'Подработка', all: 'Всё вместе' };
 const TONE = { business: 'деловой', natural: 'естественный', lively: 'живой' };
@@ -132,7 +131,7 @@ const SUM = {
   profile: () => `${ST.profile.filter(v => String(v).trim()).length} из 12`,
 };
 const SUMK = { rules: 'filter', rule_text: 'filter', min_fit: 'filter', letter_mode: 'letter', letter_style: 'letter', letter_tone: 'letter' };
-const UIKEYS = new Set(['acct', 'fpane', 'filter', 'skper', 'needf', 'fseg', 'ob_resume']);
+const UIKEYS = new Set(['acct', 'fpane', 'filter', 'skper', 'needf', 'ob_resume']);
 function updSum(k) { const f = SUM[k]; if (f) $$(`[data-v="${k}"]`).forEach(e => { e.textContent = f(); restart(e, 'flash'); }); }
 
 let savedT;
@@ -282,7 +281,7 @@ function renderHome() {
       <p class="qn-d">Фильтры и ИИ отсеяли 456 из 522 вакансий за 7 дней (87%): по резюме они вам не подходят.</p>
       <button type="button" class="btn w" data-act="qn-ok">Хорошо</button></div>
   </div><div class="colB">
-    <div class="hnav"><button type="button" class="rb" data-tab="set"><i>${ic('cog', 22)}</i>Настройки</button><button type="button" class="rb" data-tab="stats"><i>${ic('chat', 22)}</i>Общение</button><button type="button" class="rb" data-act="analytics"><i>${ic('stats', 22)}</i>Аналитика</button><button type="button" class="rb" data-act="need"><i>${ic('bell', 22)}<b class="rbadge" data-need></b></i>Действия</button><button type="button" class="rb" data-act="forms"><i>${ic('doc', 22)}</i>Анкеты</button></div>
+    <div class="hnav"><button type="button" class="rb" data-tab="set"><i>${ic('cog', 22)}</i>Настройки</button><button type="button" class="rb" data-tab="stats"><i>${ic('chat', 22)}</i>Общение</button><button type="button" class="rb" data-act="analytics"><i>${ic('stats', 22)}</i>Аналитика</button><button type="button" class="rb" data-act="need"><i>${ic('bell', 22)}<b class="rbadge" data-need></b></i>Действия</button><button type="button" class="rb" data-act="forms"><i>${ic('doc', 22)}</i>Компании</button></div>
     <div class="card plan"><div class="ph"><span class="cap">СЕГОДНЯ · HH.RU</span><button type="button" class="pill" data-act="archive">${ic('paper', 14)} архив</button></div>
       <div class="hero-row"><b class="hero" id="left">${D.limit}</b><span class="t2 sm">откликов осталось<br>до суточного лимита</span></div>
       <div class="meter" aria-hidden="true"><i id="meter"></i></div>
@@ -365,7 +364,7 @@ function renderStats() {
     <div class="top"><h1>Отклики</h1><span class="tools"><button type="button" class="circ" data-act="whynot" aria-label="Почему не откликнулся">${ic('search', 18)}</button><button type="button" class="pill amber" data-act="skips" aria-label="Отсеянное">${ic('filter', 16)}<span class="mono">456</span></button></span></div>
     <div class="card rcard"><div class="rt">${ic('doc', 16)} ${r.title}</div><div class="kpi"><div><b>${r.sent}</b><span>откликов</span></div><div><b class="red">${r.inv}</b><span>приглашений</span></div><div><b class="green">2,0%</b><span>в приглашение</span></div></div></div>
     <div class="ralign"><button type="button" class="pill" data-act="resumes">${ic('plus', 14, 'red')} Ещё резюме</button></div>
-    <div class="two"><button type="button" class="btn red pill" data-act="need">${ic('chat', 18)} Нужно действие <span class="badge" data-need></span></button><button type="button" class="btn pill dim" data-act="forms">${ic('lock', 16)} Анкеты</button></div>
+    <div class="two"><button type="button" class="btn red pill" data-act="need">${ic('chat', 18)} Нужно действие <span class="badge" data-need></span></button><button type="button" class="btn pill dim" data-act="forms">${ic('doc', 16)} Компании</button></div>
     <div id="afWrap"></div>
     <div class="card list" id="apps"></div>
     <button type="button" class="btn w ghost" id="moreBtn" data-act="more">Загрузить ещё</button>
@@ -565,14 +564,6 @@ const qChips = () => D.queries.map(q => `<span class="qc"><span class="qct">${es
 function renderSet() { window.CJSettingsHub?.resync(); }
 
 /* ---------- страницы «позже»: анкеты, ИИ-интервью, калибровка, редактор, архив, дайджест ---------- */
-function openForms() {
-  const w = D.forms.wait, s = D.forms.sent;
-  page('Анкеты', `<div class="soon">${ic('lock', 14)} Раздел в разработке — так он будет выглядеть</div>
-    ${seg('fseg', [['wait', `Ждут вас <span class="mono">${w.length}</span>`], ['sent', `Отправлено <span class="mono">${s.length}</span>`]], { cls: 'glass', ui: 1 })}
-    <div data-pane="fseg:wait" class="stack" ${ST.fseg === 'sent' ? 'hidden' : ''}>${w.map(([c, t, all, done]) => `<div class="card pad fcard"><div class="nh"><b>${c}</b><span class="tag ${done === all ? 'g' : ''}">${done}/${all}</span></div><span class="t2 sm">${t}</span><div class="meter"><i style="--v:${done / all}"></i></div><button type="button" class="btn w" data-act="toast" data-msg="Анкета откроется на сайте работодателя">${done === all ? 'Проверить и отправить' : 'Дозаполнить'} ${ic('out', 14)}</button></div>`).join('')}</div>
-    <div data-pane="fseg:sent" ${ST.fseg === 'sent' ? '' : 'hidden'} class="card list">${s.map(([c, t, d]) => `<div class="row"><span class="ric">${ic('check', 18)}</span><span class="t">${c}<small>${t}</small></span><span class="v mono">${d}</span></div>`).join('')}</div>
-    ${cap('КОГДА ЖАТЬ «ОТПРАВИТЬ»')}${radio('form_send', [['me', 'Сам', 'агент заполняет, вы проверяете и отправляете'], ['agent', 'Агент, после проверки', 'отправит сам, если все поля заполнены']])}`);
-}
 function openArchive() {
   if (window.CJAppsHub && typeof window.CJAppsHub.openArchive === 'function') {
     window.CJAppsHub.openArchive();
@@ -764,7 +755,7 @@ const DEMOF = {
 const ACT = {
   toast: b => toast(b.dataset.msg),
   digest: openDigest, whynot: openWhy, archive: openArchive, stories: openStories, skips: openSkips, queries: openQueries,
-  need: openNeed, forms: openForms,
+  need: openNeed,
   deck: openDeck, wizard: () => window.CJFirstRun ? CJFirstRun.open() : onboarding(5), tour: () => tour(0),
   demo: () => sheet('Сценарии прототипа', `<p class="t2">Переключают состояния без сервера, чтобы посмотреть все анимации сцены и экранов.</p><div class="demo">${DEMO.map(([k, l, i]) => `<button type="button" class="dm" data-act="demo-run" data-k="${k}">${ic(i, 18)}<span>${l}</span></button>`).join('')}</div>`),
   'demo-run': async b => { close(); await wait(240); DEMOF[b.dataset.k](); },

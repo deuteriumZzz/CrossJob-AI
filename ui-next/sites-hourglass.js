@@ -887,7 +887,7 @@
   }
   function updateJobs() {
     if (mode === 'sending' && T >= nextCardT) {
-      jobs.push({ t0: T, approved: Math.random() < APPROVED_CHANCE, decided: false, done: false, dueAt: 0 });
+      jobs.push({ t0: T, approved: Math.random() < (props.approvedChance ?? APPROVED_CHANCE), decided: false, done: false, dueAt: 0 });
       if (!REDUCE) { triggerInputCard(); spawnArrival(); }
       const iv = Math.max(0.8, (Number.isFinite(props.intervalMs) ? props.intervalMs : 1800) / 1000);
       nextCardT = T + iv;

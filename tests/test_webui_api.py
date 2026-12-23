@@ -842,3 +842,11 @@ def test_analytics_counts_funnel_platforms_and_screened(client):
     assert week["screened"] == [{"reason": "Не подошло по смыслу", "count": 1}]
     assert len(week["timeline"]) == 7 and week["timeline"][-1]["sent"] == 4
     assert client.get("/api/analytics?period=all").json()["kpi"]["sent"] == 5
+
+
+def test_companies_overview_shows_readiness_and_agent_work(client):
+    body = client.get("/api/companies/overview").json()
+    assert [r["key"] for r in body["ready"]] == ["mail", "resume", "profile", "search"]
+    assert body["ready"][0]["ok"] is False  # почты в чистой папке нет — агент просит подключить
+    assert body["flow"]["forms"] == {} and body["flow"]["letters"] == {"sent": 0, "replied": 0, "drafts": 0}
+    assert body["running"] is False and body["mode"]["form_mode"] in ("me", "sure", "agent")

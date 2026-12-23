@@ -1,99 +1,148 @@
 'use strict';
-/* Анкеты: доска из пяти колонок и шторка «Когда отправлять анкеты». Данные и режим — /api/forms. */
+/* «Компании»: агент на сайтах компаний — что готово, что он сделал, анкеты, письма HR и база компаний.
+   Сводка — /api/companies/overview, анкеты — /api/forms, письма и база — direct.js (те же контейнеры). */
 Object.assign(ST, { form_mode: 'me', form_conf: '80', form_unknown: true }); // настоящие — с сервера
-
-const FORM_COLS = [
-  ['fill', 'Агент заполняет'], ['check', 'Проверьте'], ['need', 'Нужны вы'], ['gone', 'Ушли'], ['fail', 'Не смог'],
-];
-// [колонка, компания, домен, вакансия, время, статус-строка, кнопка]
-const FORM_DEMO = [
-  ['need', 'Газпром Нефть', 'gazprom-neft.ru', 'Senior Go-разработчик backend', '18:05', ['r', 'Сайт просит войти — пройдите сами'], 'Открыть анкету'],
-  ['need', 'Глушков', 'glushkov.ru', 'Backend-разработчик (Python/FastAPI)', '17 ноя', ['r', 'Сайт не подтвердил отправку'], 'Открыть анкету'],
-  ['need', 'VK', 'vk.company', 'Frontend-разработчик', '15 ноя', ['r', 'Сайт просит капчу — пройдите сами'], 'Открыть анкету'],
-  ['need', 'Авито', 'avito.ru', 'Руководитель юнита LLM', '18 ноя', ['r', 'Проверьте, ушла ли анкета'], 'Ушла или нет?'],
-  ['gone', 'СБЕР', 'sber.ru', 'Fullstack Software engineer (Python)', '12:26', ['g', 'Агент отправил сам']],
-  ['gone', 'СБЕР', 'sber.ru', 'Fullstack Java/Kotlin разработчик', '12:25', ['g', 'Агент отправил сам']],
-  ['gone', 'Karta.io', 'karta.io', 'Backend Engineer (Python / Django)', '12:12', ['g', 'Вы проверили и отправили']],
-  ['gone', 'Авито', 'avito.ru', 'Старший бэкенд-разработчик', '18:39', ['g', 'Агент отправил сам']],
-  ['fail', 'Ozon', 'ozon.ru', 'Ведущий разработчик, Платформа AI-автоматизации', '10 ноя', ['', 'сами']],
-  ['fail', 'Ozon', 'ozon.ru', 'Frontend-разработчик, Электронный документооборот', '10 ноя', ['', 'сами']],
-  ['fail', 'Ozon', 'ozon.ru', 'Продуктовый аналитик, Группа аналитики', '10 ноя', ['', 'сами']],
-];
-
 
 const FORM_MODES = [['me', 'Только после меня', 'Заполню и подожду: вы смотрите ответы, правите и отправляете сами.'],
   ['sure', 'Сам, если уверен', 'Уверенные анкеты уходят сразу, остальные — вам на проверку.', 'СОВЕТУЕМ'],
   ['agent', 'Всегда сам', 'Отправлю всё, что смог заполнить. Вам — только то, что без вас не пройти.']];
 const formModeLabel = () => ST.form_mode === 'me' ? 'Только после меня' : ST.form_mode === 'agent' ? 'Всегда сам' : `Сам, если уверен от ${ST.form_conf}%`;
-
-function formCard(f) {
-  const [, c, dom, t, time, st, btn, id] = f; // id — ссылка на анкету
-  return `<div class="fk"><div class="fk-h">${coLogo(c, dom)}<div class="grow"><b>${esc(c)}</b><small>${esc(t)}</small></div><span class="mono t3">${time}</span></div>${st[0] ? `<div class="fk-s ${st[0]}">${esc(st[1])}</div>` : `<span class="fk-pill">${esc(st[1])}</span>`}${btn ? `<button type="button" class="btn w sm" data-act="form-open" data-l="${esc(id || '')}">${btn}</button>` : ''}</div>`;
-}
-// Живые анкеты: /api/forms — очередь агента (src/direct/forms_agent.py) и состояние каждой анкеты.
-let FORM_LIVE = null, FORM_RUN = false;
 const fmtWhen = iso => { if (!iso) return ''; const d = new Date(iso); return Date.now() - d < 864e5 ? d.toTimeString().slice(0, 5) : d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }); };
 const domainOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
-const FORM_BTN = { check: 'Открыть и отправить', need: 'Открыть анкету' };
 const formsApi = async (path = '', body) => {
   const r = await fetch('/api/forms' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.detail || 'Сервер не ответил');
   return d;
 };
-function takeForms(d) {
-  Object.assign(ST, { ...d.settings, form_conf: String(d.settings.form_conf) });
-  FORM_RUN = d.running;
-  FORM_LIVE = d.items.map(f => {
-    const col = f.state === 'queued' ? 'fill' : f.state;
-    const tone = col === 'need' ? 'r' : col === 'gone' ? 'g' : '';
-    return [col, f.company || '—', domainOf(f.link), f.title || '', fmtWhen(f.at), [tone, f.note || ''], FORM_BTN[col], f.link];
+
+// состояние анкеты → подпись, тон и порядок в списке (сначала то, что ждёт вас)
+const CO_STATES = {
+  need: ['Нужны вы', 'r', 0], check: ['Проверьте', 'y', 1], fill: ['Агент заполняет', 'b', 2],
+  gone: ['Ушла', 'g', 3], fail: ['Не смог', '', 4],
+};
+const CO = { tab: 'forms', ov: null, forms: [], err: '' };
+const coKase = mood => (window.CJAppsHub && CJAppsHub.kase) ? CJAppsHub.kase(mood, 'Кейс') : '';
+const coChatKey = id => (/^\d+$/.test(String(id)) ? 'headhunter:' : 'telegram:') + id;
+const coNum = n => Number(n || 0).toLocaleString('ru-RU');
+
+function coHero(o) {
+  const f = o.flow.forms, waiting = (f.need || 0) + (f.check || 0);
+  const mood = o.running ? 'pen' : waiting ? 'oops' : 'idle';
+  const line = o.running ? 'Заполняет анкеты прямо сейчас' : waiting ? `Ждёт вас: ${waiting} ${waiting === 1 ? 'анкета' : waiting < 5 ? 'анкеты' : 'анкет'}` : 'На месте — ищет вакансии на сайтах компаний по расписанию';
+  return `<section class="co-hero"><span class="co-kase">${coKase(mood)}</span><div class="grow"><span class="co-cap">АГЕНТ НА САЙТАХ КОМПАНИЙ</span><b>${esc(line)}</b>
+    <button type="button" class="co-mode" data-act="form-mode">${ic('cog', 14)}<span>Отправка: ${esc(formModeLabel())}</span></button></div>
+    <button type="button" class="btn red" data-act="form-run" ${o.running ? 'disabled' : ''}>${ic('play', 15)} ${o.running ? 'Работает…' : 'Запустить агента'}</button></section>`;
+}
+function coReady(o) {
+  const missing = o.ready.filter(r => !r.ok).length;
+  return `<section class="co-ready${missing ? ' warn' : ''}"><div class="co-sec-h"><b>${missing ? 'Что нужно агенту' : 'Всё готово'}</b><small>${missing ? `Не хватает: ${missing}` : 'агент может работать сам'}</small></div>
+    <div class="co-ready-row">${o.ready.map((r, i) => `<button type="button" class="co-rdy ${r.ok ? 'ok' : 'no'}" data-co-fix="${r.key}" style="--i:${i}">
+      <i>${r.ok ? ic('check', 14) : '!'}</i><span><b>${esc(r.label)}</b><small>${esc(r.note)}</small></span></button>`).join('')}</div></section>`;
+}
+function coFlow(o) {
+  const f = o.flow, forms = Object.values(f.forms).reduce((a, b) => a + b, 0);
+  const node = (n, label, sub, ic2, i) => `<div class="co-node" style="--i:${i}"><span class="co-node-ic">${ic(ic2, 18)}</span><b class="mono" data-count="${n}">${coNum(n)}</b><span>${label}</span><small>${sub}</small></div>`;
+  const pipe = i => `<i class="co-pipe" style="--i:${i}" aria-hidden="true"><i></i><i></i><i></i></i>`;
+  return `<section class="co-flow" aria-label="Что сделал агент">
+    ${node(f.companies, 'Компании', 'в списке и базе', 'home', 0)}${pipe(0)}
+    ${node(f.vacancies, 'Вакансии', 'нашёл на сайтах', 'search', 1)}${pipe(1)}
+    ${node(forms, 'Анкеты', (f.forms.gone || 0) + ' ушли · ' + ((f.forms.need || 0) + (f.forms.check || 0)) + ' ждут вас', 'doc', 2)}${pipe(2)}
+    ${node(f.letters.sent, 'Письма HR', f.letters.replied + ' ответили · можно ещё ' + f.can_write, 'send', 3)}</section>`;
+}
+function coFormsHtml() {
+  if (CO.err) return hint(esc(CO.err));
+  if (!CO.forms.length) return `<div class="co-empty">${coKase('idle')}<b>Анкет пока нет</b><p>Они появятся, когда агент найдёт вакансию с формой на сайте компании или работодатель пришлёт форму в чат.</p></div>`;
+  const rows = CO.forms.slice().sort((a, b) => (CO_STATES[a.col] || CO_STATES.fail)[2] - (CO_STATES[b.col] || CO_STATES.fail)[2] || String(b.at).localeCompare(String(a.at)));
+  return `<div class="co-forms">${rows.map((f, i) => {
+    const idle = f.state === 'queued' && !(CO.ov && CO.ov.running); // в очереди, агент не запущен
+    const [label, tone] = idle ? ['В очереди', ''] : CO_STATES[f.col] || CO_STATES.fail;
+    const act = f.col === 'check' || f.col === 'need' ? `<button type="button" class="pill" data-act="form-open" data-l="${esc(f.link)}">${f.col === 'check' ? 'Открыть и отправить' : 'Открыть анкету'}</button>` : '';
+    const chat = f.source === 'chat' && f.chat_id ? `<button type="button" class="pill ghost" data-ah-chat="${esc(coChatKey(f.chat_id))}">${ic('chat', 13)} В чат</button>` : '';
+    return `<div class="co-form s-${f.col}" style="--d:${Math.min(i, 10) * 40}ms">${coLogo(f.company || domainOf(f.link), domainOf(f.link))}
+      <div class="grow"><b>${esc(f.company || domainOf(f.link) || 'Анкета')}</b><small>${esc(f.title || domainOf(f.link))}</small>${f.note ? `<em>${esc(f.note)}</em>` : ''}</div>
+      <div class="co-form-side"><span class="co-st ${tone}">${f.col === 'fill' && !idle ? '<i class="co-dot"></i>' : ''}${label}</span><span class="mono t3">${esc(fmtWhen(f.at))}</span><div class="co-form-act">${chat}${act}</div></div></div>`;
+  }).join('')}</div>`;
+}
+function coTabHtml() {
+  if (CO.tab === 'letters') return `<div class="stack">${dPart('letters', 'Письма на проверку', true)}${dPart('mass', 'Рассылка HR', true)}${dPart('mail', 'Почта Gmail')}</div>`;
+  if (CO.tab === 'base') return `<div class="stack">${dPart('sources', 'Где агент ищет', true)}${dPart('contacts', 'База компаний и контактов', true)}${dPart('import', 'Загрузить свой список')}</div>`;
+  return `<div id="coForms">${coFormsHtml()}</div>`;
+}
+function coFillTab() {
+  if (CO.tab === 'letters') { dLetters(); dCampaigns(); dMail(); }
+  if (CO.tab === 'base') { dSources(); dContacts(); dImport(); }
+}
+function coTabs() {
+  const tabs = [['forms', 'Анкеты'], ['letters', 'Письма HR'], ['base', 'Компании']];
+  return `<div class="co-tabs ah-period" role="tablist" style="--n:3;--i:${tabs.findIndex(t => t[0] === CO.tab)}"><i class="ah-period-thumb"></i>${tabs.map(t => `<button type="button" role="tab" class="${CO.tab === t[0] ? 'on' : ''}" aria-selected="${CO.tab === t[0]}" data-co-tab="${t[0]}">${t[1]}</button>`).join('')}</div>`;
+}
+async function coLoad() {
+  const [o, f] = await Promise.all([fetch('/api/companies/overview').then(r => r.ok ? r.json() : Promise.reject(new Error('Сервер не ответил'))), formsApi().catch(e => ({ err: e.message }))]);
+  CO.ov = o;
+  if (f.err) { CO.err = f.err; return; }
+  CO.err = '';
+  Object.assign(ST, { ...f.settings, form_conf: String(f.settings.form_conf) });
+  CO.forms = f.items.map(x => ({ ...x, col: x.state === 'queued' ? 'fill' : x.state }));
+}
+function coPaint(first) {
+  const b = $('#coBody'); if (!b) return;
+  if (!CO.ov) { b.innerHTML = hint('Нет связи с приложением — запустите CrossJob и откройте раздел снова.'); return; }
+  b.innerHTML = `<div class="co${first ? ' co-in' : ''}">${coHero(CO.ov)}${coReady(CO.ov)}${coFlow(CO.ov)}${coTabs()}<div class="co-pane" id="coPane">${coTabHtml()}</div></div>`;
+  coFillTab();
+  if (first && !matchMedia('(prefers-reduced-motion: reduce)').matches) $$('.co-flow [data-count]', b).forEach(el => {
+    const to = +el.dataset.count; if (to < 2) return;
+    const t0 = performance.now(), step = now => { const p = Math.min(1, (now - t0) / 1000); el.textContent = coNum(Math.round(to * (1 - Math.pow(1 - p, 3)))); if (p < 1) requestAnimationFrame(step); };
+    el.textContent = '0'; requestAnimationFrame(step);
   });
 }
-async function loadForms() {
-  try { takeForms(await formsApi()); } catch { FORM_LIVE = null; }
-}
-const formRows = () => FORM_LIVE || FORM_DEMO;
-function formsBoard() {
-  const cnt = k => formRows().filter(f => f[0] === k).length;
-  const run = FORM_LIVE ? `<button type="button" class="btn sm red" data-act="form-run" ${FORM_RUN ? 'disabled' : ''}>${ic('play', 15)} ${FORM_RUN ? 'Агент работает…' : 'Запустить агента'}</button>` : '';
-  return `<div class="fb-top"><span class="fb-chip"><b class="r">${cnt('need') + cnt('check')}</b> ждут вас</span><span class="fb-chip"><b class="g">${cnt('gone')}</b> ушли</span>${FORM_LIVE ? '' : '<span class="fb-chip"><b>36</b><i>/50</i> за сутки</span>'}${run}<button type="button" class="fb-mode" data-act="form-mode">${ic('spark', 15)}<span>${formModeLabel()}</span>${ic('right', 14)}</button></div>
-  <div class="fb-cols">${FORM_COLS.map(([k, n]) => { const rows = formRows().filter(f => f[0] === k); return `<section class="fb-col"><h3>${n} <i class="mono">${rows.length}</i></h3>${rows.map(formCard).join('') || `<p class="fb-empty">${k === 'fill' ? 'Сейчас ничего' : 'Новых нет'}</p>`}</section>`; }).join('')}</div>
-  ${FORM_LIVE && !FORM_LIVE.length ? hint('Анкеты появятся, когда «Сайты компаний» найдут вакансии с формой на Greenhouse или Lever.') : ''}`;
-}
-function paintForms() {
-  const b = $('#fbody'); if (!b) return;
-  b.innerHTML = (FORM_LIVE ? '' : `<div class="soon">${ic('lock', 14)} Нет связи с сервером — показан пример (данные демо)</div>`) + formsBoard();
-}
-let formPoll = 0;
-async function openFormsBoard() {
-  page('Анкеты', `<div id="fbody">${spinner('Загружаю анкеты…')}</div>`, { cls: 'fbpage' });
-  await loadForms(); paintForms();
-  clearInterval(formPoll);
-  // пока агент работает, доска обновляется сама; закрыли доску — опрос стоп
-  formPoll = setInterval(async () => {
-    if (!$('#fbody')) return clearInterval(formPoll);
-    if (FORM_RUN) { await loadForms(); paintForms(); }
+let coPoll = 0;
+async function openCompanies(tab) {
+  if (tab) CO.tab = tab;
+  page('Компании', `<div id="coBody">${spinner('Собираю, что сделал агент…')}</div>`, { cls: 'copage' });
+  try { await coLoad(); } catch { CO.ov = null; }
+  coPaint(true);
+  clearInterval(coPoll);
+  // пока агент работает, раздел обновляется сам; закрыли — опрос стоп
+  coPoll = setInterval(async () => {
+    if (!$('#coBody')) return clearInterval(coPoll);
+    if (!CO.ov || !CO.ov.running) return;
+    try { await coLoad(); } catch { return; }
+    const box = $('#coForms'); if (box) box.innerHTML = coFormsHtml();
+    const hero = $('.co-hero'); if (hero) hero.outerHTML = coHero(CO.ov);
   }, 4000);
 }
+document.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('[data-co-tab],[data-co-fix]');
+  if (!t || !$('#coBody')) return;
+  if (t.dataset.coTab) { CO.tab = t.dataset.coTab; coPaint(false); return; }
+  const fix = t.dataset.coFix;
+  // почта — шаги подключения появятся в P3; пока — поля почты во вкладке «Письма HR»
+  if (fix === 'mail') { CO.tab = 'letters'; coPaint(false); const m = $('[data-part="mail"]'); if (m) { m.open = true; m.scrollIntoView({ block: 'center', behavior: 'smooth' }); } return; }
+  if (fix === 'search') { CO.tab = 'base'; coPaint(false); return; }
+  close(); // резюме и «Анкета о себе» — в Настройках hh, из них агент и отвечает
+  try { if (fix === 'profile') CJSettingsHub.openProfile(); else { show('set'); CJSettingsHub.openTab('hh'); } } catch { show('set'); }
+});
 ACT['form-run'] = async () => {
-  try { takeForms(await formsApi('/run', {})); paintForms(); toast('Агент начал заполнять анкеты'); } catch (e) { toast(e.message); }
+  try { await formsApi('/run', {}); toast('Агент начал заполнять анкеты'); await coLoad(); coPaint(false); } catch (e) { toast(e.message); }
 };
 ACT['form-open'] = async b => {
   const link = b.dataset.l;
-  if (!link) return toast('Откроется сайт работодателя');
+  if (!link) return;
   b.disabled = true;
   try {
     await formsApi('/open', { link });
     toast('Анкета открыта в окне Chrome и заполнена, что получилось');
     // после отправки руками — спросить, ушла ли анкета
-    b.outerHTML = `<div class="fk-ask"><span class="sm t2">Отправили? Ушла?</span><button type="button" class="pill" data-act="form-mark" data-l="${esc(link)}" data-v="gone">Ушла</button><button type="button" class="pill" data-act="form-mark" data-l="${esc(link)}" data-v="">Нет</button></div>`;
+    b.outerHTML = `<div class="fk-ask"><span class="sm t2">Ушла?</span><button type="button" class="pill" data-act="form-mark" data-l="${esc(link)}" data-v="gone">Ушла</button><button type="button" class="pill" data-act="form-mark" data-l="${esc(link)}" data-v="need">Нет</button></div>`;
   } catch (e) { b.disabled = false; toast(e.message); }
 };
 ACT['form-mark'] = async b => {
-  try { takeForms(await formsApi('/mark', { link: b.dataset.l, state: b.dataset.v })); paintForms(); } catch (e) { toast(e.message); }
+  try { await formsApi('/mark', { link: b.dataset.l, state: b.dataset.v }); await coLoad(); coPaint(false); } catch (e) { toast(e.message); }
 };
-ACT.forms = openFormsBoard;
+ACT.forms = () => openCompanies();
+ACT.companies = openCompanies;
+ACT.direct = () => openCompanies('base');
 ACT['form-mode'] = () => {
   sheet('Когда отправлять анкеты', `<p class="hint">Агент заполняет анкеты работодателей по вашему резюме. Решите, когда он жмёт «Отправить» сам.</p>
     ${radio('form_mode', FORM_MODES)}
@@ -104,9 +153,9 @@ ACT['form-mode'] = () => {
 document.addEventListener('click', e => {
   if (!e.target.closest('[data-k="form_mode"],[data-k="form_conf"],[data-k="form_unknown"]')) return;
   setTimeout(async () => {
-    const m = $('.fb-mode span'); if (m) m.textContent = formModeLabel();
+    const m = $('.co-mode span'); if (m) m.textContent = 'Отправка: ' + formModeLabel();
     const c = $('.fm-conf'); if (c) c.hidden = ST.form_mode !== 'sure';
-    if (!FORM_LIVE) return; // демо — без сервера
+    if (!CO.ov) return; // без сервера сохранять некуда
     try { await formsApi('/settings', { form_mode: ST.form_mode, form_conf: +ST.form_conf, form_unknown: !!ST.form_unknown }); saved(); } catch (err) { toast(err.message); }
   }, 0);
 });
