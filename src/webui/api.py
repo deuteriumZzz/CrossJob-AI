@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import random
 import re
 import smtplib
@@ -548,15 +549,18 @@ _hh_reply = HHSession(log="reply.log", on_event=_reply_journal)  # автоот�
 
 @asynccontextmanager
 async def _lifespan(_app):
-    _start_mail_ticker()
-    hh_schedule.start(
-        _data_folder / "hh",
-        _hh,
-        _hh_news,
-        _hh_reply,
-        extra=_hh_letter_defaults,
-        continuous=_hh_continuous,
-    )
+    # CROSSJOB_QUIET=1 — сервер для проверки интерфейса на ваших данных: без фоновой
+    # рассылки, поиска и проверок (ничего не отправит и не запустит сам).
+    if not os.environ.get("CROSSJOB_QUIET"):
+        _start_mail_ticker()
+        hh_schedule.start(
+            _data_folder / "hh",
+            _hh,
+            _hh_news,
+            _hh_reply,
+            extra=_hh_letter_defaults,
+            continuous=_hh_continuous,
+        )
     yield
 
 
