@@ -23,6 +23,7 @@ from src.logging import logger
 WEB_CHANNELS = "telegram_web"
 SEEN_FILE = "telegram_web_seen.json"
 PAUSE_SECONDS = 2  # ponytail: пауза между каналами; сотни каналов — заход идёт минуты, это фон
+AI_CHECKS_PER_PASS = 80  # ponytail: потолок проверок ИИ за заход; остальное — в следующий (посты не помечаем просмотренными)
 _HEADERS = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131 Safari/537.36"}
 _POST_RE = re.compile(r'data-post="([^"/]+)/(\d+)"(.*?)(?=data-post="|\Z)', re.S)
 _TEXT_RE = re.compile(r'class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>', re.S)
@@ -57,21 +58,23 @@ def fetch_channel(client: httpx.Client, channel: str) -> list[dict]:
 
 def scan_web_channels(parameters: dict, llm_api_key: str = "") -> int:
     """Один заход по telegram_web.channels. Новые посты (после прошлого захода,
-    не старше telegram.max_post_age_days) с ключевым словом и почтой — ИИ-проверка
-    как у шлюза; подтверждённый адрес для отклика — в Базу. Сколько адресов."""
-    from src.job_sources.telegram.watcher import _llm_check_post, match_keywords, remember_telegram_post_contact
+    не старше telegram.max_post_age_days) с почтой — ИИ решает, вакансия ли это
+    и подходит ли под ваши должности (слово «Python» в посте не обязательно: «Backend-
+    разработчик» тоже пройдёт); стоп-слова отсекают сразу. Подтверждённый адрес для
+    отклика — в Базу. Сколько адресов."""
+    from src.job_sources.telegram.watcher import _fingerprint, _llm_check_post, match_keywords, remember_telegram_post_contact
 
     output_folder: Path = parameters["outputFileDirectory"]
     own = parameters.get(WEB_CHANNELS) or {}
     tg = parameters.get("telegram") or {}
     watched = {channel_name(c).casefold() for c in tg.get("channels") or []} if tg.get("watch_enabled") else set()
     channels = [c for c in dict.fromkeys(channel_name(c) for c in own.get("channels") or []) if c and c.casefold() not in watched]
-    keywords = tg.get("watch_keywords") or ["python"]
     stop_words = tg.get("watch_stop_words") or []
     oldest = datetime.now(timezone.utc) - timedelta(days=int(tg.get("max_post_age_days") or 7))
     seen_path = output_folder / SEEN_FILE
     seen = json.loads(seen_path.read_text(encoding="utf-8")) if seen_path.exists() else {}
-    found = 0
+    found = checks = 0
+    fingerprints: set[str] = set()  # тот же пост в нескольких каналах — одна проверка
     with httpx.Client(headers=_HEADERS, follow_redirects=True, timeout=20) as client:
         for i, channel in enumerate(channels):
             if i:
@@ -82,14 +85,24 @@ def scan_web_channels(parameters: dict, llm_api_key: str = "") -> int:
                 logger.warning(f"Telegram без подписки: @{channel}: {e}")
                 continue
             last = int(seen.get(channel, 0))
-            for post in posts:
-                if post["id"] <= last or not post["text"]:
+            newest = last
+            for post in sorted(posts, key=lambda p: p["id"]):
+                if post["id"] > last and checks >= AI_CHECKS_PER_PASS:
+                    break
+                if post["id"] <= last:
                     continue
-                if post["date"] and datetime.fromisoformat(post["date"]) < oldest:
+                if not post["text"] or (post["date"] and datetime.fromisoformat(post["date"]) < oldest):
+                    newest = max(newest, post["id"])
                     continue
                 emails = [c["value"] for c in contacts_from_text(post["text"], exclude=(channel,)) if c["kind"] == "email"]
-                if not emails or not match_keywords(post["text"], keywords, stop_words):
+                newest = max(newest, post["id"])
+                if not emails or not match_keywords(post["text"], ["@"], stop_words):
+                    continue  # match_keywords с «@» — только проверка стоп-слов: почта в посте есть всегда
+                fingerprint = _fingerprint(post["text"])
+                if fingerprint in fingerprints:
                     continue
+                fingerprints.add(fingerprint)
+                checks += 1
                 verdict = _llm_check_post(
                     post["text"], llm_api_key, emails,
                     effective_list(parameters, "telegram", "positions"), tg.get("role_bonus", ""),
@@ -105,7 +118,6 @@ def scan_web_channels(parameters: dict, llm_api_key: str = "") -> int:
                     sent=False,
                 )
                 found += 1
-            if posts:
-                seen[channel] = max(last, *(p["id"] for p in posts))
+            seen[channel] = newest
     seen_path.write_text(json.dumps(seen, ensure_ascii=False), encoding="utf-8")
     return found
