@@ -615,32 +615,81 @@
   }
   function paintTrees() {
     document.querySelectorAll('[data-ag-tree]').forEach(box => { box.innerHTML = treeHtml(box.dataset.agTree === 'big'); });
-    paintSide();
+    paintNav();
   }
-  /* Агенты в левом меню: та же ветка, только вертикальная. Огонёк горит, пока агент правда работает; Кейс сидит
-     у агента, где сейчас дело, и перепрыгивает к следующему. Клик по агенту — туда, где он работает; по шапке — журнал. */
-  const SIDE_HEAD = 34, SIDE_ROW = 44;
-  const sideY = () => { const i = AG.branches.findIndex(x => x.key === AG.seat); return i < 0 ? 0 : SIDE_HEAD + i * SIDE_ROW; };
-  function sideHtml() {
-    const on = AG.branches.filter(x => x.state === 'on').length;
-    const head = '<button type="button" class="sag-head" data-ah-journal title="Что делает агент — каждое решение и почему"><span class="cap">Агенты</span>' +
-      '<span class="sag-n' + (on ? ' is-on' : '') + '">' + (on ? 'работают · ' + on : 'на паузе') + '</span></button>';
-    const rows = AG.branches.map(x => '<button type="button" class="sag-row b-' + x.key + ' s-' + x.state + (x.key === AG.seat ? ' is-seat' : '') + '" data-sag="' + x.key +
-      '" title="' + esc(x.label + ' — ' + x.text) + '"><span class="sag-node"><i class="ag-light"></i>' + icon(BR_IC[x.key] || 'spark', 11) + '</span>' +
-      '<span class="sag-t"><b>' + esc(x.label) + '</b><small>' + esc(x.text) + '</small></span></button>').join('');
-    return head + '<div class="sag-list">' + rows + '</div><span class="sag-kase" style="transform:translateY(' + sideY() + 'px)">' + kase(seatMood(AG.seat)) + '</span>';
+  /* Агенты у разделов меню: у каждого агента свой персонаж рядом с разделом, где он работает (чаты — у «Общения»,
+     поиск — у «Главной», анкеты и письма — у «Компаний»). Работает — живёт своей анимацией; без дела — спит прямо
+     на названии. Наведение — карточка «что делает», клик закрепляет её с кнопками «туда» и «журнал». */
+  const NAV_HOST = { search: '[data-tab="home"]', bot: '[data-tab="stats"]', form: '[data-act="forms"]', mail: '[data-act="forms"]' };
+  const NAV_GO = { bot: ['Открыть чаты', () => show('stats')], search: ['К поиску', () => show('home')], form: ['К анкетам', () => ACT.forms()], mail: ['К рассылке', () => ACT.forms()] };
+  const NAV_SAY = { on: 'работает', armed: 'ждёт дела · дремлет', off: 'выключен · спит' };
+  const ART = {
+    bot: '<path d="M6 4.5h12a3 3 0 0 1 3 3V14a3 3 0 0 1-3 3h-5.5L8 20.5V17H6a3 3 0 0 1-3-3V7.5a3 3 0 0 1 3-3z"/><g class="p-dots" fill="currentColor" stroke="none"><circle cx="8.2" cy="10.8" r="1.3"/><circle cx="12" cy="10.8" r="1.3"/><circle cx="15.8" cy="10.8" r="1.3"/></g><path class="p-shut" d="M7 10.6q1.5 1.3 3 0M14 10.6q1.5 1.3 3 0"/>',
+    search: '<g class="p-loupe"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/><path class="p-glint" d="M7.8 8.8a3.2 3.2 0 0 1 2.8-2.2"/><path class="p-shut" d="M8.2 11q2.3 1.7 4.6 0"/></g>',
+    form: '<rect x="3.5" y="3" width="12.5" height="17" rx="2.2"/><path class="p-l p-l1" d="M6.5 8h6.5"/><path class="p-l p-l2" d="M6.5 11.5h6.5"/><path class="p-l p-l3" d="M6.5 15h3.5"/><g class="p-pen"><path d="M13.6 18.4l6.6-6.6a1.4 1.4 0 0 1 2 2l-6.6 6.6-2.6.6z"/></g>',
+    mail: '<g class="p-env"><rect x="2.5" y="8" width="15" height="11" rx="2"/><path d="M3 9.2l7 5 7-5"/></g><path class="p-plane" d="M12.5 7.6L21.5 3l-2.7 9.2-2.5-3.3z"/>'
+  };
+  const art = k => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (ART[k] || '') + '</svg><b class="nag-z" aria-hidden="true">z</b>';
+  function paintNav() {
+    if (!AG.branches.length) return;
+    AG.branches.forEach(b => {
+      const host = document.querySelector('#tabs ' + (NAV_HOST[b.key] || '#none'));
+      if (!host) return;
+      const at = NAV_HOST[b.key];
+      let box = [...document.querySelectorAll('#tabs .nags')].find(x => x.dataset.for === at);
+      if (!box) { box = document.createElement('div'); box.className = 'nags side-only'; box.dataset.for = at; }
+      if (host.nextElementSibling !== box) host.after(box); // меню дописывает разделы позже — держимся своего
+      let n = box.querySelector('[data-nag="' + b.key + '"]');
+      if (!n) { n = document.createElement('button'); n.type = 'button'; n.className = 'nag n-' + b.key; n.dataset.nag = b.key; n.innerHTML = art(b.key); box.append(n); }
+      const was = n.dataset.state;
+      if (was === b.state && n.dataset.text === b.text) return;
+      n.dataset.state = b.state; n.dataset.text = b.text;
+      ['on', 'armed', 'off'].forEach(x => n.classList.toggle('s-' + x, b.state === x));
+      n.setAttribute('aria-label', b.label + ' — ' + NAV_SAY[b.state] + ': ' + b.text);
+      // проснулся: подпрыгнул и встряхнулся
+      if (was && was !== 'on' && b.state === 'on' && !REDUCE) n.animate([{ transform: 'scale(.7) rotate(-8deg)' }, { transform: 'translateY(-5px) scale(1.2) rotate(6deg)', offset: .5 }, { transform: 'none' }], { duration: 560, easing: 'cubic-bezier(.3, .7, .4, 1)' });
+    });
+    if (POP.key) fillPop();
   }
-  function paintSide() {
-    const box = document.getElementById('sideAgents');
-    if (!box || !AG.branches.length) return;
-    const was = box.querySelector('.sag-kase'), y0 = was ? +was.dataset.y : null, y = sideY();
-    box.innerHTML = sideHtml(); box.hidden = false;
-    const k = box.querySelector('.sag-kase'); k.dataset.y = y;
-    if (REDUCE || y0 == null || Math.abs(y0 - y) < 2) return;
-    k.animate([{ transform: 'translateY(' + y0 + 'px)' }, { transform: 'translate(-9px, ' + ((y0 + y) / 2 - 6) + 'px) rotate(' + (y > y0 ? 12 : -12) + 'deg)', offset: .45 },
-      { transform: 'translate(0, ' + (y + 2) + 'px) scale(1.08, .9)', offset: .85 }, { transform: 'translateY(' + y + 'px)' }], { duration: 640, easing: 'cubic-bezier(.3, .7, .4, 1)' });
+  const POP = { key: '', pinned: false, anchor: null };
+  function popEl() {
+    let p = document.getElementById('nagPop');
+    if (!p) { p = document.createElement('div'); p.id = 'nagPop'; p.className = 'nag-pop'; p.setAttribute('role', 'dialog'); document.body.append(p); }
+    return p;
   }
-  const SIDE_GO = { bot: () => window.show('stats'), search: () => window.show('home'), form: () => ACT.forms(), mail: () => ACT.forms() };
+  function fillPop() {
+    const b = AG.branches.find(x => x.key === POP.key), p = popEl();
+    if (!b) return hidePop();
+    const sig = b.key + b.state + POP.pinned;
+    if (p.dataset.sig !== sig) {
+      p.dataset.sig = sig;
+      p.className = 'nag-pop is-in' + (POP.pinned ? ' is-pinned' : '');
+      p.setAttribute('aria-label', b.label);
+      p.innerHTML = '<span class="nag big n-' + b.key + ' s-' + b.state + '">' + art(b.key) + '</span><span class="nag-pop-t"><b></b><small></small><em class="s-' + b.state + '"></em></span>' +
+        (POP.pinned ? '<span class="nag-pop-acts"><button type="button" class="ah-btn" data-nag-go>' + esc(NAV_GO[b.key][0]) + '</button><button type="button" class="ah-btn ghost" data-ah-journal>Журнал агента</button></span>' : '');
+    }
+    p.querySelector('.nag-pop-t b').textContent = b.label;
+    p.querySelector('.nag-pop-t small').textContent = b.text;
+    p.querySelector('.nag-pop-t em').textContent = NAV_SAY[b.state];
+    const r = POP.anchor.getBoundingClientRect(), side = document.getElementById('tabs').getBoundingClientRect();
+    p.style.left = side.right + 10 + 'px';
+    p.style.top = Math.max(8, Math.min(innerHeight - p.offsetHeight - 8, r.top + r.height / 2 - p.offsetHeight / 2)) + 'px';
+  }
+  function showPop(n, pinned) { POP.key = n.dataset.nag; POP.pinned = pinned; POP.anchor = n; fillPop(); }
+  function hidePop() { POP.key = ''; POP.pinned = false; const p = document.getElementById('nagPop'); if (p) { p.className = 'nag-pop'; p.dataset.sig = ''; } }
+  document.addEventListener('pointerover', e => { const n = e.target.closest && e.target.closest('#tabs .nag'); if (n && !POP.pinned) showPop(n, false); });
+  document.addEventListener('pointerout', e => { const n = e.target.closest && e.target.closest('#tabs .nag'); if (n && !POP.pinned && !(e.relatedTarget && n.contains(e.relatedTarget))) hidePop(); });
+  document.addEventListener('focusin', e => { const n = e.target.closest && e.target.closest('#tabs .nag'); if (n && !POP.pinned) showPop(n, false); });
+  document.addEventListener('focusout', e => { if (e.target.closest && e.target.closest('#tabs .nag') && !POP.pinned) hidePop(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && POP.key) hidePop(); });
+  document.addEventListener('click', e => {
+    const t = e.target; if (!t || !t.closest) return;
+    const n = t.closest('#tabs .nag');
+    if (n) { e.stopPropagation(); if (POP.pinned && POP.key === n.dataset.nag) hidePop(); else showPop(n, true); return; }
+    if (t.closest('[data-nag-go]')) { e.stopPropagation(); const go = NAV_GO[POP.key]; hidePop(); if (go) go[1](); return; }
+    if (t.closest('#nagPop [data-ah-journal]')) { setTimeout(hidePop); return; }
+    if (POP.pinned && !t.closest('#nagPop')) hidePop();
+  }, true);
   function nowHtml() {
     const last = AG.events[AG.events.length - 1];
     const fresh = last && Date.now() - new Date(last.at) < 15 * 60e3;
@@ -649,7 +698,8 @@
     const sub = AG.now ? AG.now.step || 'работает…' : fresh ? (last.why || chatTime(last.at)) : AG.events.length ? 'что делал и почему' : 'всё, что делает агент, видно здесь';
     const seat = AG.branches.find(x => x.key === AG.seat);
     const head = seat && seat.state === 'on' && !AG.now ? seat.text : t;
-    return '<button type="button" class="ah-now' + (AG.now ? ' is-busy' : '') + '" data-ah-journal title="Что делает агент">' + kase(mood) + '<span><b>' + esc(head) + '</b><small>' + esc(sub) + '</small></span></button>';
+    const tree = AG.branches.length ? '<span class="ah-now-tree" data-ag-tree="mini">' + treeHtml(false) + '</span>' : kase(mood);
+    return '<button type="button" class="ah-now' + (AG.now ? ' is-busy' : '') + '" data-ah-journal title="Что делает агент">' + tree + '<span><b>' + esc(head) + '</b><small>' + esc(sub) + '</small></span></button>';
   }
   async function loadAgent() {
     clearTimeout(AG.timer);
@@ -675,7 +725,7 @@
     }
     const busy = AG.now || AG.branches.some(x => x.state === 'on');
     clearTimeout(AG.timer); // два обновления разом не должны заводить два опроса
-    if (slot || document.querySelector('[data-ag-tree], #sideAgents')) AG.timer = setTimeout(loadAgent, document.hidden ? 20000 : busy ? 3000 : 8000);
+    if (slot || document.querySelector('[data-ag-tree], #tabs .nags')) AG.timer = setTimeout(loadAgent, document.hidden ? 20000 : busy ? 3000 : 8000);
   }
   function openJournal() {
     const ic = { form: 'paper', draft: 'chat', learn: 'edit', bot: 'reply' };
@@ -1258,7 +1308,6 @@
     })) return;
     if (pick('[data-ah-action="pane-close"]', closePane)) return;
     if (pick('[data-ah-journal]', () => openJournal())) return;
-    if (pick('[data-sag]', n => { const go = SIDE_GO[n.dataset.sag]; if (go && typeof ACT !== 'undefined') go(); })) return;
     if (pick('[data-ah-jopen]', n => { const e = AG.events.find(x => String(x.id) === n.dataset.ahJopen), c = e && journalChat(e); if (c) { if (typeof close === 'function') close(); openChat(c); } })) return;
     if (pick('[data-ah-fq]', editAnswer)) return;
     if (pick('[data-ah-fqa]', n => { n.closest('.ah-fq-ask').classList.add('busy'); saveAnswer(+n.dataset.ahFqa, n.dataset.v); })) return;
@@ -1322,7 +1371,6 @@
     document.addEventListener('focusin', anTip);
     bindActs();
     window.addEventListener('cj:live-ready', () => { bindActs(); loadData(false); loadChats(); });
-    if (document.getElementById('sideAgents')) loadAgent();
     setInterval(poll, POLL_MS);
     renderStats();
     window.CJAppsHub = { refresh: () => loadData(false), openArchive: openLayer, openAnalytics: openLayer, render: renderStats, openNeed: openNeed, kase: kase,
