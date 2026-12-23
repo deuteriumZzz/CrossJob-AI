@@ -820,14 +820,8 @@ section.sec.key .num{color:var(--red)}
  .set-nav button{text-align:left;padding:10px 14px;border-radius:12px;color:var(--t2);font-size:14.5px}
  .set-nav button:hover{background:var(--s2);color:inherit}
 }
-.tgcard{padding:22px;display:flex;flex-direction:column;gap:14px}
-.tgtop{display:flex;align-items:center;gap:16px}
-.tgtop span{display:flex;flex-direction:column}
-.tgtop b{font:700 36px var(--fd);color:#2AABEE;line-height:1}
-.tgtop small,.tgh small{font-size:12.5px;color:var(--t2)}
 .tgava{flex:none;width:64px;height:64px;border-radius:50%;display:grid;place-items:center;background:#2AABEE;color:#fff;font-style:normal;font-weight:700}
 .tgava.sm{width:42px;height:42px}
-.tgcard .tgblue{margin-top:90px}
 .btn.tgblue{background:#2AABEE;color:#fff;height:56px}
 .ov.k-tg{background:var(--bg,#0b0b0d)}
 .ov.k-tg .sheet{position:absolute;inset:0;width:auto;max-width:none;height:100%;max-height:none;border:0;border-radius:0;background:none;display:flex;flex-direction:column}
@@ -847,41 +841,6 @@ section.sec.key .num{color:var(--red)}
 .tgd .stamp.r{color:#FFB020}
 .btn,.pill,.field:not(textarea),.seg,.seg button,.seg .lens{border-radius:999px}
 textarea.field{border-radius:20px}
-#deck{perspective:1600px}
-.post.paper{background:#f1ead9 radial-gradient(rgba(60,45,20,.07) 1px,transparent 1px) 0 0/4px 4px;color:#1d1a15;border:0;border-radius:6px;gap:10px;font-family:Georgia,"Times New Roman",serif;box-shadow:0 2px 0 #ddd3bc,0 4px 0 #cfc4ab,0 24px 50px rgba(0,0,0,.55);transform-origin:left center}
-.paper::after{content:"";position:absolute;right:0;bottom:0;width:30px;height:30px;background:linear-gradient(315deg,var(--bg,#0b0b0d) 50%,#d8cdb2 50%);border-radius:8px 0 0 0;transition:width .25s,height .25s}
-.paper:hover::after{width:54px;height:54px}
-.mast{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;border-bottom:4px double #1d1a15;padding-bottom:6px;font-size:12px;font-style:italic}
-.mast b{flex:1;text-align:center;font-size:28px;font-style:normal;text-transform:uppercase;letter-spacing:.04em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.dateline{text-align:center;font-size:11.5px;text-transform:uppercase;letter-spacing:.14em;border-bottom:1px solid #1d1a15;padding-bottom:6px}
-.paper h3{font-family:Georgia,"Times New Roman",serif;font-size:32px;line-height:1.12;text-align:center;font-weight:700}
-.paper .text{color:#2b2720;font-size:15px;line-height:1.55;white-space:normal;overflow-y:auto;-webkit-mask-image:none;mask-image:none}
-.paper .cols{white-space:pre-wrap;overflow-wrap:anywhere;column-width:300px;column-gap:28px;column-rule:1px solid rgba(29,26,21,.35)}
-.paper .cols::first-letter{float:left;font-size:46px;line-height:.95;padding:2px 8px 0 0;font-weight:700}
-.paper .pill{align-self:flex-start;background:transparent;border:1px solid #1d1a15;color:#1d1a15}
-.tgd .paper .stamp.r{color:#a86a00}
-#deck .post.paper:first-child:not(:last-child){transform:none;opacity:1;filter:brightness(.82);animation:none}
-#deck .post.paper:last-child{animation:none;touch-action:pan-y;cursor:grab}
-.post.paper{background:radial-gradient(ellipse at 18% 22%,rgba(120,85,30,.22),transparent 34%),radial-gradient(ellipse at 84% 78%,rgba(120,85,30,.2),transparent 30%),radial-gradient(ellipse at 62% 8%,rgba(140,100,40,.14),transparent 24%),radial-gradient(rgba(60,45,20,.1) 1px,transparent 1px) 0 0/4px 4px,#ddcda6;color:#2a2217;box-shadow:inset 0 0 90px rgba(90,60,15,.45),0 2px 0 #c4b287,0 4px 0 #ad9b72,0 24px 50px rgba(0,0,0,.6)}
-.paper .text,.paper .mast,.paper .dateline{color:#2a2217}
-.paper .cols{white-space:normal;column-rule:0}
-.paper .body{white-space:pre-wrap}
-.paper .cols::first-letter{float:none;font-size:inherit;padding:0;font-weight:inherit}
-.paper .body::first-letter{float:left;font-size:46px;line-height:.95;padding:2px 8px 0 0;font-weight:700}
-.paper .cols h3{margin:0 0 12px;border-bottom:3px double #2a2217;padding-bottom:10px;overflow-wrap:anywhere}
-.leaf{position:absolute;top:0;bottom:0;left:50%;width:50%;transform-origin:left center;transform-style:preserve-3d;transition:transform .9s cubic-bezier(.4,.05,.3,1);z-index:3;pointer-events:none}
-.leaf.go{transform:rotateY(-180deg)}
-.face{position:absolute;inset:0;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden}
-.face.back{transform:rotateY(180deg)}
-.face>.post.paper{width:200%;left:0;right:auto;animation:none}
-.face.front>.post.paper{left:-100%}
-#deck .post.paper.turning{clip-path:inset(0 50% 0 0)}
-@media (min-width:700px){
- .paper .cols{column-count:2;column-width:auto;column-gap:56px}
- .paper::before{content:"";position:absolute;top:0;bottom:0;left:calc(50% - 30px);width:60px;background:linear-gradient(90deg,transparent,rgba(70,45,10,.12) 35%,rgba(50,30,5,.38) 50%,rgba(255,245,215,.35) 53%,rgba(70,45,10,.1) 65%,transparent);pointer-events:none}
-}
-/* помятость: шум с боковым светом даёт рельеф, полосы дают заломы */
-.post.paper{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600'%3E%3Cfilter id='f' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.008' numOctaves='5' seed='7' stitchTiles='stitch'/%3E%3CfeDiffuseLighting surfaceScale='9' lighting-color='%23fff'%3E%3CfeDistantLight azimuth='45' elevation='58'/%3E%3C/feDiffuseLighting%3E%3C/filter%3E%3Crect width='600' height='600' filter='url(%23f)'/%3E%3C/svg%3E"),linear-gradient(112deg,transparent 23%,rgba(80,55,15,.16) 23.7%,rgba(255,248,220,.45) 24.3%,transparent 27%),linear-gradient(64deg,transparent 61%,rgba(80,55,15,.13) 61.5%,rgba(255,248,220,.4) 62%,transparent 66%),linear-gradient(171deg,transparent 71%,rgba(80,55,15,.14) 71.4%,rgba(255,248,220,.4) 72%,transparent 75%),radial-gradient(ellipse at 18% 22%,rgba(120,85,30,.22),transparent 34%),radial-gradient(ellipse at 84% 78%,rgba(120,85,30,.2),transparent 30%),#e6d6ae;background-blend-mode:multiply,normal,normal,normal,normal,normal,normal;border-radius:5px 9px 6px 11px}
 .fold[data-fold="k-silent"]{position:relative}
 .nudge{position:absolute;top:10px;right:80px;display:flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:999px;background:var(--s2);color:#e8a33d;font-size:13px;font-weight:600}
 .opt{display:flex;align-items:center;gap:12px;padding:11px 14px;border:1px solid var(--hair);border-radius:18px;cursor:pointer}
@@ -1042,16 +1001,6 @@ details[open]>:not(summary){animation:apIn .35s var(--ease)}
 .chr [data-act^=tg-del]:hover{color:var(--red)}
 .chempty{padding:18px 16px}
 
-/* ---------- газета: живее ---------- */
-#deck .post.paper:last-child:not(.drag){transform:rotateX(calc(var(--ty,0) * -5deg)) rotateY(calc(var(--tx,0) * 6deg));transition:transform .35s var(--ease)}
-#deck .post.paper.land:last-child{animation:paperLand .7s var(--spring) both}
-#deck .post.paper.land:last-child h3{animation:ink .9s .15s var(--ease) both}
-#deck .post.paper.land:last-child .body{animation:ink 1s .3s var(--ease) both}
-.paper .stamp.l{transform:rotate(12deg) scale(calc(.7 + .3 * min(var(--l,0),1)))}
-.paper .stamp.r{transform:rotate(-12deg) scale(calc(.7 + .3 * min(var(--r,0),1)))}
-.paper .stamp{transition:transform .15s}
-@keyframes paperLand{from{opacity:0;transform:translateY(-26px) rotate(-2.5deg) scale(1.03)}60%{opacity:1}}
-@keyframes ink{from{opacity:.15;filter:blur(2.5px)}}
 
 /* ---------- значки разделов ---------- */
 #set .cap{display:flex;align-items:center;gap:7px}
@@ -1113,7 +1062,7 @@ details[open]>:not(summary){animation:apIn .35s var(--ease)}
 <link rel="stylesheet" href="geekjob.css?v=1">
 <link rel="stylesheet" href="getmatch.css?v=1">
 <link rel="stylesheet" href="hh-conveyor.css?v=1">
-<link rel="stylesheet" href="applications-hub.css?v=60">
+<link rel="stylesheet" href="applications-hub.css?v=65">
 <link rel="stylesheet" href="settings-hub.css?v=20">
 </head>
 <body>
@@ -1143,11 +1092,11 @@ details[open]>:not(summary){animation:apIn .35s var(--ease)}
 <script src="geekjob.js?v=2"></script>
 <script src="getmatch-stage.js?v=1"></script>
 <script src="getmatch.js?v=2"></script>
-<script src="app.js?v=6"></script>
-<script src="polish.js?v=4"></script>
+<script src="app.js?v=7"></script>
+<script src="polish.js?v=5"></script>
 <script src="platform-auth.js?v=5"></script>
-<script src="live.js?v=16"></script>
-<script src="applications-hub.js?v=55"></script>
+<script src="live.js?v=19"></script>
+<script src="applications-hub.js?v=57"></script>
 <script src="forms.js?v=13"></script>
 <script src="settings-hub.js?v=36"></script>
 <script src="first-run.js?v=3"></script>

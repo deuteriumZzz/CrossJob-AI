@@ -203,26 +203,52 @@ async function tgApi(path, body) {
 }
 const TG = { channels: [], posts: [], total: 0 };
 
+/* ── Q2: приёмник Telegram — свой ретро-терминал в цвет Telegram. Карточка на Главной → «вход» (экран включается) → стопка вакансий.
+   Влево — мимо, вправо — написать (агент пишет первое сообщение, вы — в чате), вниз — на потом. Всё на экране — данные парсера. ── */
+const TGS = { seen: 0, wrote: 0, skipped: 0 }; // счётчик за этот вход
+const tgDirect = () => localStorage.getItem('cj-tg-direct') === '1';
+const tgContactOf = p => (p.recipient_options || []).find(c => c.kind === 'telegram') || (p.recipient_options || []).find(c => c.kind === 'email') || null;
+// «уровень сигнала» — честно из того, что знает парсер: свежесть и найден ли контакт
+function tgSignal(p) {
+  const h = p.found_at ? (Date.now() - new Date(p.found_at)) / 36e5 : Infinity, c = tgContactOf(p);
+  const n = (h < 24 ? 2 : h < 72 ? 1 : 0) + (c ? 1 : 0) + (c && c.kind === 'telegram' ? 1 : 0);
+  const why = (h < 24 ? 'свежая' : h < 72 ? 'за 3 дня' : 'старше 3 дней') + ' · ' + (c ? (c.kind === 'telegram' ? 'контакт в Telegram' : 'есть почта') : 'контакта нет');
+  return `<span class="tsig" role="img" aria-label="Сигнал ${n} из 4: ${why}">${[1, 2, 3, 4].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}<small>${why}</small></span>`;
+}
+function tgTerm(s) {
+  const off = !s.loading && !s.error && !s.connected;
+  const lines = s.loading ? ['> настраиваю приёмник…'] : s.error ? ['> нет связи с приложением', '> ' + s.error]
+    : off ? ['> нет сигнала', '> аккаунт Telegram не подключён', `> каналов в списке: ${s.channels}`]
+    : [`> каналов на приёме: ${s.channels}`, `> новых за сутки: ${s.day}`, `> ждут решения: ${s.wait}`, `> с контактом: ${s.contact}`, `> написано сегодня: ${s.sent} из ${s.limit}`];
+  return `<div class="tterm${off ? ' is-off' : ''}">
+    <div class="tterm-scr"><div class="tterm-h"><span>CJ · ПРИЁМНИК TELEGRAM</span><span class="tterm-led">${off ? 'НЕТ СИГНАЛА' : s.loading ? 'ПОИСК' : 'СИГНАЛ'}</span></div>
+      <pre class="tterm-out" data-full="${esc(lines.join('\n'))}"></pre><i class="tg-tear" aria-hidden="true"></i>${off ? '<i class="tterm-noise" aria-hidden="true"></i>' : ''}
+      <nav class="tterm-menu" aria-label="Приёмник Telegram">${off ? '<button type="button" class="tterm-go" data-act="tg-connect">[ ПОДКЛЮЧИТЬСЯ ▸ ]</button>'
+        : `<button type="button" class="tterm-go" data-act="tg-posts" ${s.loading || s.error ? 'disabled' : ''}>[ ВОЙТИ ▸ ]</button>`}
+        <button type="button" data-act="tg-channels">[ КАНАЛЫ · ${TG.channels.length} ]</button><button type="button" data-act="tg-settings">[ ОТСЕВ И ПАРСЕР ]</button></nav></div></div>`;
+}
+// строки печатаются, как на терминале
+function typeTerm(pre) {
+  const full = pre.dataset.full || '';
+  if (REDUCE) { pre.textContent = full; return; }
+  let n = 0;
+  (function next() { if (!pre.isConnected) return; n = Math.min(full.length, n + 3); pre.textContent = full.slice(0, n); if (n < full.length) setTimeout(next, 18); })();
+}
 async function tgPane() {
   const box = $('[data-pane-src="tg"]'); if (!box) return;
-  const draw = (count, note) => {
-    box.innerHTML = `<div class="card tgcard">
-      <div class="tgtop"><i class="tgava">${ic('send', 28)}</i><span><b>${count}</b><small>вакансий за сутки</small></span></div>
-      <p class="t2 sm">${note}</p>
-      <button type="button" class="btn w tgblue" data-act="tg-posts">Смотреть вакансии</button>
-      <button type="button" class="lnk c" data-act="tg-channels">Каналы · ${TG.channels.length}</button>
-      <button type="button" class="lnk c" data-act="tg-settings">Отсев и парсер</button></div>`;
-  };
-  draw('…', 'Загружаю…');
+  const draw = s => { box.innerHTML = tgTerm(s); typeTerm($('.tterm-out', box)); };
+  draw({ loading: true });
   try {
     const [settings, page, status] = await Promise.all([tgApi('settings/telegram'), tgApi('telegram/posts?scope=all&limit=200'), tgApi('telegram/status')]);
     Object.assign(TG, { channels: settings.channels, posts: page.posts, resumes: page.resume_options || [] });
-    draw(dayCount(), `Вакансии под ваш профиль из ${TG.channels.length} Telegram-каналов.${status.connected ? '' : ' Аккаунт Telegram не подключён, новые посты не приходят.'}`);
-  } catch (e) { draw('—', esc(e.message)); }
+    const fresh = TG.posts.filter(p => p.status === 'new');
+    draw({ connected: !!status.connected, channels: TG.channels.length, day: dayCount(), wait: fresh.length, contact: fresh.filter(tgContactOf).length, sent: page.sent_today || 0, limit: page.daily_limit || 0 });
+  } catch (e) { draw({ error: e.message }); }
 }
-const dayCount = () => TG.posts.filter(p => Date.now() - new Date(p.found_at) < 864e5).length;
+const dayCount = () => TG.posts.filter(p => p.found_at && Date.now() - new Date(p.found_at) < 864e5).length;
+ACT['tg-connect'] = () => { show('set'); try { CJSettingsHub.openTab('telegram'); } catch { /* вкладка откроется по умолчанию */ } };
 
-/* экран свайпа: влево — мимо, вправо — ответить HR, звезда — сохранить */
+/* стопка: влево — мимо, вправо — написать, вниз или звезда — на потом */
 const savedIds = () => new Set(JSON.parse(localStorage.getItem('cj-tg-saved') || '[]'));
 const setSaved = (id, on) => { const s = savedIds(); if (on) s.add(id); else s.delete(id); localStorage.setItem('cj-tg-saved', JSON.stringify([...s])); };
 const deckPost = () => TG.deck[TG.at];
@@ -237,120 +263,151 @@ function deckList() {
   TG.at = 0; TG.undo = [];
   renderDeck();
 }
+// вход: полоса света раскрывается из карточки во весь экран, потом — стопка
+function tgEnter(from) {
+  if (REDUCE || !from) return tgDeck();
+  const r = from.getBoundingClientRect();
+  const o = el(`<div class="tcrt" style="--x:${r.left}px;--y:${r.top}px;--w:${r.width}px;--h:${r.height}px" aria-hidden="true"><i></i></div>`);
+  document.body.append(o);
+  setTimeout(() => { tgDeck(); o.classList.add('out'); setTimeout(() => o.remove(), 450); }, 600);
+}
 function tgDeck() {
-  Object.assign(TG, { q: '', onlySaved: false });
-  open(`<div class="tgd">
+  Object.assign(TG, { q: '', onlySaved: false }); Object.assign(TGS, { seen: 0, wrote: 0, skipped: 0 });
+  open(`<div class="tgd term">
     <header><button type="button" class="sq" data-close aria-label="Назад">${ic('back', 20)}</button>
-      <div class="grow"><h2>Вакансии из Telegram</h2><div class="sub">новых за сутки ${dayCount()} · из ${TG.channels.length} каналов</div></div>
-      <input class="field" type="search" id="tgq" placeholder="Поиск" aria-label="Поиск по постам">
-      <button type="button" class="sq" data-act="tg-fav" aria-label="Сохранённые" aria-pressed="false">${ic('star', 18)}</button></header>
-    <div id="deck" tabindex="0" aria-label="Стрелка влево — мимо, вправо — написать"></div>
+      <div class="grow"><h2>&gt; ПРИЁМНИК · TELEGRAM</h2><div class="sub" id="tgsub"></div></div>
+      <input class="field" type="search" id="tgq" placeholder="поиск" aria-label="Поиск по постам">
+      <button type="button" class="sq" data-act="tg-fav" aria-label="Отложенные" aria-pressed="false">${ic('star', 18)}</button></header>
+    <div id="deck" tabindex="0" aria-label="Стрелка влево — мимо, вправо — написать, вниз — на потом"></div>
     <footer><button type="button" class="rnd" data-act="tg-undo" aria-label="Вернуть">${ic('refresh', 18)}</button>
       <button type="button" class="rnd no" data-act="tg-skip" aria-label="Мимо">${ic('x', 22)}</button>
-      <button type="button" class="btn tgblue" data-act="tg-main" id="tgmain"></button>
-      <button type="button" class="rnd star" data-act="tg-save" aria-label="Сохранить">${ic('star', 22)}</button></footer></div>`, { kind: 'tg', label: 'Вакансии из Telegram' });
+      <button type="button" class="btn tterm-go" data-act="tg-main" id="tgmain"></button>
+      <button type="button" class="rnd star" data-act="tg-save" aria-label="На потом">${ic('star', 22)}</button></footer>
+    <div class="tgd-foot"><label class="tgd-direct"><input type="checkbox" id="tgdirect" ${tgDirect() ? 'checked' : ''}> Отправлять сразу — агент пишет и отправляет сам</label><span id="tgsess"></span></div></div>`, { kind: 'tg', label: 'Вакансии из Telegram' });
   $('#tgq').oninput = e => { TG.q = e.target.value.trim(); deckList(); };
+  $('#tgdirect').onchange = e => {
+    if (e.target.checked && !confirm('Смахнули вправо — агент сам напишет и сразу отправит первое сообщение с вашего аккаунта Telegram. Включить?')) { e.target.checked = false; return; }
+    localStorage.setItem('cj-tg-direct', e.target.checked ? '1' : '0'); renderDeck();
+  };
   deckList();
+}
+function tgSess() {
+  const s = $('#tgsess'); if (s) s.textContent = `просмотрено ${TGS.seen} · написано ${TGS.wrote} · пропущено ${TGS.skipped}`;
+  const sub = $('#tgsub'); if (sub) sub.textContent = `в стопке ${Math.max(0, TG.deck.length - TG.at)} · новых за сутки ${dayCount()} · каналов ${TG.channels.length}`;
 }
 renderDeck = () => {
   const d = $('#deck'); if (!d) return;
-  const rest = TG.deck.slice(TG.at, TG.at + 2).reverse(), p = deckPost(), main = $('#tgmain');
+  const rest = TG.deck.slice(TG.at, TG.at + 3).reverse(), p = deckPost(), main = $('#tgmain');
+  const pc = p && tgContactOf(p);
   main.disabled = !p;
-  main.innerHTML = `${ic('send', 18)} Написать`;
-  if (!rest.length) { d.innerHTML = `<div class="post endp in">${ic('check', 30)}<b>${TG.onlySaved ? 'Сохранённых нет' : 'На сегодня всё'}</b><p class="t2">Новые посты появятся, когда каналы опубликуют вакансии.</p></div>`; return; }
+  main.innerHTML = `${ic('send', 18)} ${pc && pc.kind === 'telegram' && tgDirect() ? 'Отправить' : 'Написать'}`;
+  tgSess();
+  if (!rest.length) { d.innerHTML = `<div class="post term endp"><b>&gt; стопка пуста_</b><p>${TG.onlySaved ? 'Отложенных нет.' : 'Новые вакансии придут, когда каналы их опубликуют.'}</p></div>`; return; }
   d.innerHTML = '';
-  rest.forEach(x => {
-    const channel = x.channel || x.source || 'Telegram';
-    const link = String(x.link || '').startsWith('https://') ? `<a class="pill" href="${esc(x.link)}" target="_blank" rel="noopener">в браузере ↗</a>` : '';
-    const date = new Date(x.found_at).toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
-    d.append(el(`<article class="post paper"><span class="stamp l">МИМО</span><span class="stamp r">НАПИСАТЬ</span>
-      <div class="mast"><span>№ ${TG.deck.indexOf(x) + 1} из ${TG.deck.length}</span><b>${esc(channel)}</b><span>${ago(x.found_at)}</span></div>
-      <div class="dateline">${date} · газета вакансий</div>
-      <div class="text"><div class="cols"><h3>${esc(x.title || x.company || 'Вакансия')}</h3><div class="body">${esc(x.text || '')}</div></div></div>${link}</article>`));
+  rest.forEach((x, k) => {
+    const ct = tgContactOf(x), channel = String(x.channel || x.source || 'telegram').replace(/^@/, '');
+    const link = String(x.link || '').startsWith('https://') ? `<a class="pill" href="${esc(x.link)}" target="_blank" rel="noopener">пост ↗</a>` : '';
+    const to = ct ? '→ ' + esc(ct.kind === 'email' ? ct.value : '@' + String(ct.value).replace(/^@/, '')) : '→ контакта нет — впишете сами';
+    d.append(el(`<article class="post term" style="--k:${rest.length - 1 - k}"><i class="tg-tear" aria-hidden="true"></i><span class="stamp l">МИМО</span><span class="stamp r">НАПИСАТЬ</span><span class="stamp d">НА ПОТОМ</span>
+      <div class="tpost-h"><span>№ ${TG.deck.indexOf(x) + 1}/${TG.deck.length}</span><b>@${esc(channel)}</b><span>${x.found_at ? ago(x.found_at) : ''}</span></div>
+      ${tgSignal(x)}
+      <div class="text"><h3>${esc(x.title || x.company || 'Вакансия')}</h3><div class="body">${esc(x.text || '')}</div></div>
+      <div class="tpost-f"><span>${to}</span>${link}</div></article>`));
   });
-  turnByHand(d.lastElementChild);
+  flingByHand(d.lastElementChild);
   dupMark();
-  d.onkeydown = e => { if (e.key === 'ArrowLeft') swipe(-1); if (e.key === 'ArrowRight') swipe(1); };
+  d.onkeydown = e => {
+    if (e.key === 'ArrowLeft') swipe(-1);
+    if (e.key === 'ArrowRight') swipe(1);
+    if (e.key === 'ArrowDown') { e.preventDefault(); ACT['tg-save'](); }
+  };
   d.focus({ preventScroll: true });
 };
-/* перелистывание: страница поворачивается вокруг корешка слева */
-const isSpread = () => ($('#deck')?.clientWidth || 0) >= 640;
-// разворот: правый лист переворачивается через корешок, на обороте — левая полоса следующего поста
-function turnLeaf(cur, next) {
-  const face = (page, side) => {
-    const f = el(`<div class="face ${side}"></div>`), copy = page.cloneNode(true);
-    copy.classList.remove('turning'); f.append(copy); return f;
-  };
-  const leaf = el('<div class="leaf"></div>');
-  leaf.append(face(cur, 'front'), face(next, 'back'));
-  cur.classList.add('turning'); // от старого разворота остаётся левая полоса
-  $('#deck').append(leaf);
-  leaf.offsetWidth; // без этого браузер не проиграет переход
-  leaf.classList.add('go');
-}
+// карточка улетает: влево, вправо или вниз
 const nextPost = dir => {
   const c = $('#deck')?.lastElementChild;
-  const under = c?.previousElementSibling;
-  if (c && under && isSpread() && !REDUCE) {
+  TGS.seen++;
+  if (c && !REDUCE) {
     c.dataset.gone = 1;
-    c.style.setProperty(dir > 0 ? '--r' : '--l', 1);
-    turnLeaf(c, under);
-    return setTimeout(() => { TG.at++; renderDeck(); }, 900);
+    c.style.transition = 'transform .38s cubic-bezier(.5,0,.75,.3), opacity .38s';
+    c.style.transform = dir === 2 ? 'translateY(110%) scale(.92)' : `translate(${dir > 0 ? 130 : -130}%, 40px) rotate(${dir > 0 ? 16 : -16}deg)`;
+    c.style.opacity = 0;
   }
-  if (c) {
-    c.dataset.gone = 1;
-    c.style.setProperty(dir > 0 ? '--r' : '--l', 1);
-    c.style.transition = 'transform .6s cubic-bezier(.45,0,.7,.4), filter .6s, opacity .15s .45s';
-    c.style.transform = 'rotateY(-112deg)'; c.style.filter = 'brightness(.6)'; c.style.opacity = 0;
-  }
-  setTimeout(() => { TG.at++; renderDeck(); }, REDUCE ? 0 : 600);
+  setTimeout(() => { TG.at++; renderDeck(); }, REDUCE ? 0 : 380);
 };
-// тянем страницу пальцем: чем дальше, тем сильнее она перевёрнута; в любую сторону
-function turnByHand(c) {
-  let x0 = null, y0, dx = 0;
-  const flat = () => { c.style.transform = c.style.filter = c.style.transition = ''; c.style.setProperty('--l', 0); c.style.setProperty('--r', 0); };
-  c.onpointerdown = e => { if (e.target.closest('a,button')) return; x0 = e.clientX; y0 = e.clientY; dx = 0; };
+// тянем карточку: штампы проявляются по мере сдвига; вверх — прокрутка текста
+function flingByHand(c) {
+  let x0 = null, y0 = 0, dx = 0, dy = 0;
+  const vars = (l, r, d) => { c.style.setProperty('--l', l); c.style.setProperty('--r', r); c.style.setProperty('--d', d); };
+  const reset = () => { c.style.transform = ''; vars(0, 0, 0); };
+  c.onpointerdown = e => { if (e.target.closest('a,button')) return; x0 = e.clientX; y0 = e.clientY; dx = dy = 0; };
   c.onpointermove = e => {
-    if (x0 === null) return; dx = e.clientX - x0;
-    if (!c.classList.contains('drag')) { if (Math.abs(dx) < 10 || Math.abs(e.clientY - y0) > Math.abs(dx)) return; c.classList.add('drag'); c.setPointerCapture(e.pointerId); }
-    const k = Math.min(1, Math.abs(dx) / 320);
-    // на развороте лист переворачивается после того, как отпустили
-    if (!isSpread()) { c.style.transform = `rotateY(${-k * 70}deg)`; c.style.filter = `brightness(${1 - k * .3})`; }
-    c.style.setProperty('--l', Math.max(0, -dx / 120)); c.style.setProperty('--r', Math.max(0, dx / 120));
+    if (x0 === null) return; dx = e.clientX - x0; dy = e.clientY - y0;
+    if (!c.classList.contains('drag')) {
+      if (Math.hypot(dx, dy) < 10 || (dy < 0 && -dy > Math.abs(dx))) return;
+      c.classList.add('drag'); c.setPointerCapture(e.pointerId);
+    }
+    c.style.transform = `translate(${dx}px, ${Math.max(0, dy)}px) rotate(${dx / 18}deg)`;
+    vars(Math.max(0, -dx / 110), Math.max(0, dx / 110), Math.max(0, (dy - Math.abs(dx)) / 110));
   };
   c.onpointerup = c.onpointercancel = e => {
     x0 = null; const was = c.classList.contains('drag'); c.classList.remove('drag');
-    if (!was || e.type !== 'pointerup' || Math.abs(dx) <= 90) return flat();
-    if (dx > 0) flat(); // ответ открывается поверх, лист остаётся
+    if (!was || e.type !== 'pointerup') return reset();
+    if (dy > 110 && dy > Math.abs(dx)) return ACT['tg-save']();
+    if (Math.abs(dx) <= 100) return reset();
+    if (dx > 0) reset(); // «написать»: карточка ждёт, пока агент составит сообщение
     swipe(Math.sign(dx));
   };
 }
 const setStatus = (p, status) => tgApi(`telegram/posts/${encodeURIComponent(p.id)}/status`, { status }).then(() => { p.status = status; }).catch(e => toast(e.message));
+const deckBusy = () => { const c = $('#deck')?.lastElementChild; return !c || !deckPost() || c.dataset.gone || c.classList.contains('writing'); };
 swipe = dir => {
-  const c = $('#deck')?.lastElementChild, p = deckPost();
-  if (!c || !p || c.dataset.gone || c.classList.contains('leaf')) return;
-  if (dir > 0) return tgReply(p); // лист перевернётся после отправки
-  TG.undo.push([p, dir]);
+  if (deckBusy()) return;
+  const p = deckPost();
+  if (dir > 0) return tgWrite(p);
+  TG.undo.push([p, dir]); TGS.skipped++;
   setStatus(p, 'hidden');
   nextPost(dir);
 };
 ACT['tg-skip'] = () => swipe(-1);
 ACT['tg-save'] = () => {
-  const c = $('#deck')?.lastElementChild, p = deckPost();
-  if (!c || !p || c.dataset.gone || c.classList.contains('leaf')) return;
+  if (deckBusy()) return;
+  const p = deckPost();
   setSaved(p.id, !TG.onlySaved);
-  TG.undo.push([p, 1]);
-  toast(TG.onlySaved ? 'Убрано из сохранённых' : 'Сохранено');
-  nextPost(1);
+  TG.undo.push([p, 2]);
+  toast(TG.onlySaved ? 'Убрано из отложенных' : 'Отложено на потом');
+  nextPost(2);
 };
 ACT['tg-undo'] = async () => {
   const last = TG.undo.pop(); if (!last) return toast('Возвращать нечего');
   const [p, dir] = last;
-  if (dir > 0) setSaved(p.id, TG.onlySaved); else await setStatus(p, 'new');
-  TG.at--; renderDeck();
+  if (dir === 2) setSaved(p.id, TG.onlySaved); else { await setStatus(p, 'new'); TGS.skipped--; }
+  TGS.seen--; TG.at--; renderDeck();
 };
 ACT['tg-fav'] = b => { TG.onlySaved = !TG.onlySaved; b.setAttribute('aria-pressed', TG.onlySaved); deckList(); };
-ACT['tg-main'] = () => { const p = deckPost(); if (p) tgReply(p); };
+ACT['tg-main'] = () => swipe(1);
+
+// «Написать»: агент составляет первое сообщение → чат в «Общении» с этим человеком, текст уже в поле.
+// С «Отправлять сразу» — агент отправляет сам, вы попадаете в начатую переписку. Нет Telegram-контакта — окно с почтой / ручным контактом.
+async function tgWrite(p) {
+  const c = (p.recipient_options || []).find(x => x.kind === 'telegram');
+  if (!c || !window.CJAppsHub?.openChatWith) return tgReply(p);
+  const nick = String(c.value).replace(/^@/, ''), path = `telegram/posts/${encodeURIComponent(p.id)}`;
+  const top = $('#deck')?.lastElementChild, btn = $('#tgmain');
+  top?.classList.add('writing'); if (btn) { btn.disabled = true; btn.innerHTML = `${ic('spark', 16)} Агент пишет…`; }
+  try {
+    const d = await tgApi(path + '/draft', { contact: c.value, rewrite: false });
+    const resume = (TG.resumes.find(r => r.russian === p.russian) || TG.resumes[0] || {}).name || '';
+    const chat = { platform: 'telegram', id: nick, title: '@' + nick, company: p.channel ? '@' + String(p.channel).replace(/^@/, '') : 'Telegram', link: 'https://t.me/' + nick };
+    if (tgDirect()) {
+      await tgApi(path + '/send', { contact: c.value, text: d.text, resume });
+      p.status = 'sent'; toast('Агент отправил первое сообщение @' + nick);
+      CJAppsHub.openChatWith(chat);
+    } else CJAppsHub.openChatWith(chat, { text: d.text, viaPost: { id: p.id, contact: c.value, resume, done: false, onSent: () => { p.status = 'sent'; } } });
+  } catch (e) {
+    toast(e.message); top?.classList.remove('writing'); renderDeck();
+  }
+}
 
 async function tgReply(p) {
   const known = () => (p.recipient_options || []).filter(c => ['telegram', 'email'].includes(c.kind));
@@ -402,7 +459,7 @@ async function tgReply(p) {
         if (!code) await draft(false, true);
         await tgApi(`hr-drafts/${encodeURIComponent(code)}/send`, { text, resume });
       } else await tgApi(path + '/send', { contact: c.value, text, resume });
-      p.status = 'sent'; close(); toast('Отправлено'); nextPost(1);
+      p.status = 'sent'; TGS.wrote++; close(); toast('Отправлено'); nextPost(1);
     } catch (e) { button.disabled = false; toast(e.message); }
   };
   if (known().length) draft(false).catch(e => toast(e.message));
@@ -443,7 +500,7 @@ function tgChannels() {
     return save([...TG.channels, ...fresh], () => { toast(fresh.length > 1 ? `Добавлено каналов: ${fresh.length}` : 'Канал добавлен'); const last = $('.chl .chr:last-child'); if (last) restart(last, 'pop'); });
   };
 }
-ACT['tg-posts'] = tgDeck;
+ACT['tg-posts'] = b => tgEnter(b && b.closest ? b.closest('.tterm') : null);
 ACT['tg-channels'] = tgChannels;
 
 /* ---------- нейросеть, письма и прожарка резюме ---------- */
@@ -781,9 +838,9 @@ let APPLIED = [];
 function dupMark() {
   const post = $('#deck')?.lastElementChild, text = post?.textContent.toLowerCase() || '';
   const found = APPLIED.find(n => n.length > 3 && text.includes(n.toLowerCase()));
-  if (found && !$('.dup', post)) $('.dateline', post)?.insertAdjacentHTML('afterend', `<div class="dup">вы уже откликались в «${esc(found)}» на hh</div>`);
+  if (found && !$('.dup', post)) $('.tsig', post)?.insertAdjacentHTML('afterend', `<div class="dup">вы уже откликались в «${esc(found)}» на hh</div>`);
   if (post && /вступительн\S* взнос|оплат\S* обучени|внести депозит|whats ?app|инвестиц\S* не требу|доход без опыта/i.test(text) && !$('.warn', post))
-    $('.dateline', post)?.insertAdjacentHTML('afterend', '<div class="dup warn">⚠ похоже на развод: проверьте перед ответом</div>');
+    $('.tsig', post)?.insertAdjacentHTML('afterend', '<div class="dup warn">⚠ похоже на развод: проверьте перед ответом</div>');
 }
 
 /* ---------- анкета о себе и пробное письмо ---------- */

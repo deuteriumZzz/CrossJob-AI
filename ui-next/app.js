@@ -272,7 +272,7 @@ function renderHome() {
         <div class="pane" data-pane-src="avito" hidden>${avitoCard()}</div>
         <div class="pane" data-pane-src="geekjob" hidden>${geekjobCard()}</div>
         <div class="pane" data-pane-src="getmatch" hidden>${getmatchCard()}</div>
-        <div class="pane" data-pane-src="tg" hidden><div class="tgp"><div class="fan"><i class="f1"></i><i class="f2"></i><i class="f3"><b>Senior Python</b><span>280–350 тыс ₽ · удалённо</span></i></div><h3>Вакансии из Telegram</h3><p>4 новых поста под ваш профиль. Влево — пропустить, вправо — сохранить.</p><button type="button" class="btn red" data-act="deck">Смотреть вакансии</button></div></div>
+        <div class="pane" data-pane-src="tg" hidden><div class="tterm"><div class="tterm-scr"><pre class="tterm-out">&gt; приёмник выключен</pre></div></div></div>
       </div>
       <div class="sw" role="tablist" aria-label="Площадки">${SRC.map(swb).join('')}</div>
     </div>
@@ -306,7 +306,6 @@ function renderHome() {
   homeBrand('.avito-card .av-title h2', 'avito');
   homeBrand('.geekjob-card .gj-title h2', 'geekjob');
   homeBrand('.getmatch-card .gm-title h2', 'getmatch');
-  homeBrand('.pane[data-pane-src="tg"] .tgp h3', 'telegram');
   if (typeof initHabrCard === 'function') initHabrCard();
   if (typeof initLinkedInCard === 'function') initLinkedInCard();
   if (typeof initSitesCard === 'function') initSitesCard();

@@ -955,7 +955,9 @@
       });
     });
   }, { passive: true });
-  async function openChat(c) {
+  // pre.text — первое сообщение агента сразу в поле; pre.viaPost — оно уходит через пост парсера (журнал, резюме, без повторов)
+  async function openChat(c, pre) {
+    pre = pre || {};
     const api = '/api/chats/' + encodeURIComponent(c.platform) + '/' + encodeURIComponent(c.id);
     const entry0 = c.external_id ? findEntry(c.platform, c.external_id) : null;
     const st = chatStatus(c);
@@ -996,7 +998,9 @@
       b.querySelector('.b-time').insertAdjacentHTML('beforeend', '<span class="ah-sent">Отправляю…</span>');
       scroll();
       try {
-        await post(api + '/send', { text: text });
+        const via = pre.viaPost && !pre.viaPost.done ? pre.viaPost : null;
+        if (via) { await post('/api/telegram/posts/' + encodeURIComponent(via.id) + '/send', { contact: via.contact, text: text, resume: via.resume }); via.done = true; if (via.onSent) via.onSent(); }
+        else await post(api + '/send', { text: text });
         c.last = text; c.mine = true; c.time = new Date().toISOString(); c.unread = 0;
         b.classList.remove('sending');
         b.querySelector('.ah-sent').innerHTML = icon('check', 12) + 'Отправлено';
@@ -1016,7 +1020,7 @@
       const on = cur >= 0 && field.value.trim() && field.dataset.ai === '1';
       aiBar.hidden = !on;
       if (!on) return;
-      aiBar.innerHTML = '<span class="ah-ai-tag">' + icon('spark', 12) + 'Ответ агента — поправьте или отправьте</span>' +
+      aiBar.innerHTML = '<span class="ah-ai-tag">' + icon('spark', 12) + (pre.text && !(pre.viaPost && pre.viaPost.done) ? 'Первое сообщение агента — поправьте или отправьте' : 'Ответ агента — поправьте или отправьте') + '</span>' +
         (drafts.length > 1 ? '<span class="ah-ai-nav"><button type="button" data-ah-ai-go="-1" aria-label="Предыдущий вариант">‹</button><b class="mono">' + (cur + 1) + '/' + drafts.length + '</b><button type="button" data-ah-ai-go="1" aria-label="Следующий вариант">›</button></span>' : '') +
         '<button type="button" class="ah-ai-more" data-ah-ai>' + icon('refresh', 12) + 'Другой</button><button type="button" class="ah-ai-x" data-ah-ai-clear aria-label="Убрать ответ">' + icon('close', 12) + '</button>';
     }
@@ -1092,6 +1096,7 @@
         app +
         (c.platform === 'headhunter' ? '<button type="button" class="ah-link ah-chat-leave" data-ah-chat-leave>Выйти из чата</button>' : '') + '</div>';
       bar.hidden = !d.writable;
+      if (pre.text && d.writable) { drafts.push(pre.text); typeIn(pre.text); }
       box.removeAttribute('aria-busy');
       if (task) {
         const host = new URL(task.url).host;
@@ -1104,7 +1109,7 @@
       bws.forEach((n, i) => n.style.setProperty('--d', Math.max(0, i - bws.length + 8) * 45 + 'ms')); // каскадом — только последние
       scroll();
       const last = msgs[msgs.length - 1];
-      if (d.writable && last && !last.mine && c.state !== 'rejected' && !field.value && !(task && formStateOf(task) === 'gone')) draft(); // работодатель написал последним — агент сразу готовит ответ
+      if (d.writable && !pre.text && last && !last.mine && c.state !== 'rejected' && !field.value && !(task && formStateOf(task) === 'gone')) draft(); // работодатель написал последним — агент сразу готовит ответ
     } catch (e) {
       box.innerHTML = '<div class="ah-empty"><b>Не открылось</b><p>' + esc(e.message) + '</p></div>';
     }
@@ -1446,7 +1451,7 @@
     setInterval(poll, POLL_MS);
     renderStats();
     window.CJAppsHub = { refresh: () => loadData(false), openArchive: openLayer, openAnalytics: openLayer, render: renderStats, openNeed: openNeed, kase: kase, buddy: buddy,
-      tree: () => '<div class="ag-wrap" data-ag-tree="big">' + treeHtml(true) + '</div>', watchTree: () => { if (!AG.key) loadAgent(); else { paintTrees(); clearTimeout(AG.timer); loadAgent(); } } };
+      openChatWith: (c, pre) => { show('stats'); setTimeout(() => openChat(c, pre), 80); }, tree: () => '<div class="ag-wrap" data-ag-tree="big">' + treeHtml(true) + '</div>', watchTree: () => { if (!AG.key) loadAgent(); else { paintTrees(); clearTimeout(AG.timer); loadAgent(); } } };
   }
   // Главная: место под Сыщика — в шапке «Отклики на HH», рядом со статусом
   function homeChip() {

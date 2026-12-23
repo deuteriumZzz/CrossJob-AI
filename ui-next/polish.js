@@ -85,26 +85,6 @@ async function loadMinis() {
 }
 ACT['cut-list'] = () => skippedSheet();
 
-/* ---------- газета: новая страница ложится сверху, верхний лист следит за курсором ---------- */
-(function livePaper() {
-  const seen = new WeakSet();
-  new MutationObserver(() => {
-    const deck = $('#deck'); if (!deck) return;
-    const top = deck.lastElementChild;
-    if (top?.classList.contains('paper') && !seen.has(top)) { seen.add(top); if (!REDUCE) restart(top, 'land'); }
-  }).observe(document.body, { childList: true, subtree: true });
-  document.addEventListener('pointermove', e => {
-    const top = e.target.closest?.('#deck .post.paper:last-child');
-    if (!top || top.classList.contains('drag') || e.pointerType !== 'mouse' || REDUCE) return;
-    const r = top.getBoundingClientRect();
-    top.style.setProperty('--tx', ((e.clientX - r.left) / r.width - .5).toFixed(3));
-    top.style.setProperty('--ty', ((e.clientY - r.top) / r.height - .5).toFixed(3));
-  });
-  document.addEventListener('pointerout', e => {
-    const top = e.target.closest?.('#deck .post.paper:last-child');
-    if (top && !top.contains(e.relatedTarget)) { top.style.setProperty('--tx', 0); top.style.setProperty('--ty', 0); }
-  });
-})();
 
 /* ---------- цветные значки: у каждого свой цвет и своё движение ---------- */
 const ICON_HUE = { signIn: '#7AB6E8', company: '#9E9AE8', refresh: '#30B0C7', mail: '#5E5CE6', link: '#FF375F', spark: '#FF9F0A', sliders: '#40C8E0', filter: '#BF5AF2', gear: '#8E8E93',
