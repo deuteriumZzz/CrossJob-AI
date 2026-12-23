@@ -7377,7 +7377,45 @@ def _hub_public_entry(entry: dict) -> dict:
         "outcome_label": outcome_label,
         "cover_letter": entry.get("cover_letter", ""),
         "resume_id": entry.get("resume_id", ""),
+        "interview_prep": entry.get("interview_prep") or "",
     }
+
+
+_HUB_PERIODS = {"week": 7, "month": 30, "all": None}
+
+
+def _hub_totals(entries: list[dict], today: Any) -> dict:
+    """H5: одна шкала времени на экране «Отклики». Счётчики статусов за
+    неделю, месяц и всё время — по всем площадкам («all») и по каждой;
+    сводка, чипы и площадки берут одно и то же число за выбранный период."""
+    from datetime import timedelta
+
+    blank = lambda: {"sent": 0, "waiting": 0, "replied": 0, "invited": 0, "rejected": 0, "skipped": 0}  # noqa: E731
+    out: dict[str, dict[str, dict[str, int]]] = {p: {"all": blank()} for p in _HUB_PERIODS}
+    starts = {p: (today - timedelta(days=n - 1) if n else None) for p, n in _HUB_PERIODS.items()}
+    for entry in entries:
+        status = entry.get("status") or ""
+        sent = status in _APPLIED_STATUSES
+        if not sent and not status.startswith("skipped_"):
+            continue
+        try:
+            day = datetime.fromisoformat(entry.get("applied_at") or "").date()
+        except (TypeError, ValueError):
+            day = None
+        if sent:
+            outcome = _hub_entry_outcome(entry)[0]
+            key = {"replied": "replied", "test": "replied", "invitation": "invited", "offer": "invited", "rejected": "rejected"}.get(outcome, "waiting")
+        source = entry.get("source") or "other"
+        for period, start in starts.items():
+            if start and (day is None or day < start):
+                continue
+            for bucket in (out[period]["all"], out[period].setdefault(source, blank())):
+                if sent:
+                    bucket["sent"] += 1
+                    bucket[key] += 1
+                else:
+                    bucket["skipped"] += 1
+    return out
 
 
 @app.get("/api/applications/hub")
@@ -7562,6 +7600,7 @@ def get_applications_hub(days: int = 7, feed: int = 400, ctx: AppContext = Depen
         "generated_at": now.isoformat(),
         "days": days,
         "start": since.isoformat(),
+        "totals": _hub_totals(entries, today),
         "summary": summary,
         "sources": ordered_sources,
         "source_order": list(_HUB_SOURCE_ORDER),

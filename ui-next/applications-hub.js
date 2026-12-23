@@ -1,8 +1,10 @@
 'use strict';
-/* CrossJob-AI · «Отклики» и недельный архив откликов.
-   Работает с реальным /api/applications/hub (сводка по площадкам, лента
-   откликов, отказы/приглашения и недельный архив), сохраняет переписку
-   hh/Telegram из live.js и имеет демо-фолбэк для статического прототипа. */
+/* CrossJob-AI · «Отклики».
+   Работает с /api/applications/hub: счётчики за неделю / месяц / всё время
+   (totals — одна шкала на весь экран, H5), лента откликов с полосой дней
+   (C1 — вместо отдельного архива), шторка отклика с этапом, оценкой и
+   собеседованием (C7, H2). Без сервера — «Нет связи · Повторить» (C8),
+   без демо-данных. Переписка hh/Telegram — из live.js. */
 (function () {
   if (window.__crossjobAppsHub) return;
   window.__crossjobAppsHub = true;
@@ -23,25 +25,28 @@
     rejected: { cls: 'rejected', label: 'ОТКАЗ', ru: 'Отказ' },
     skipped: { cls: 'skipped', label: 'ОТСЕЯНО', ru: 'Отсеяно ИИ' }
   };
+  // ключ чипа → ключ счётчика в totals
   const STATUS_FILTERS = [
-    ['all', 'Все'], ['sent', 'Отправлены'], ['replied', 'Ответили'], ['invited', 'Приглашения'], ['rejected', 'Отказы'], ['skipped', 'Отсеяно']
+    ['all', 'Все', 'sent'], ['sent', 'Ждут ответа', 'waiting'], ['replied', 'Ответили', 'replied'],
+    ['invited', 'Приглашения', 'invited'], ['rejected', 'Отказы', 'rejected'], ['skipped', 'Отсеяно ИИ', 'skipped']
   ];
+  const PERIODS = [['week', 'Неделя', 7], ['month', 'Месяц', 30], ['all', 'Всё время', 0]];
   const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
-  const WEEKDAYS = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
-  const WEEKDAYS_SHORT = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+  const POLL_MS = 45000;
 
   const AH = {
     live: false,
+    error: '',
     data: null,
     view: 'feed',
     source: 'all',
     status: 'all',
+    period: localStorage.getItem('cj.ah.period') || 'week',
+    day: null,
     q: '',
     limit: 60,
-    archiveIndex: 6,
+    feed: 400,
     loading: false,
-    installed: false,
-    pendingArchive: false,
     openEntry: null,
   };
 
@@ -79,6 +84,7 @@
       clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/>',
       arrow: '<path d="M5 12h14m-5-5 5 5-5 5"/>',
       up: '<path d="M7 17 17 7M9 7h8v8"/>',
+      down: '<path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/>',
       close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
       spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
       list: '<path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.5" fill="currentColor" stroke="none"/>',
@@ -91,95 +97,31 @@
     return { key: key, cls: OUTCOME[key].cls, label: entry.outcome_label || OUTCOME[key].label, ru: OUTCOME[key].ru };
   }
 
-  /* ────────────────────────────── demo data ────────────────────────────── */
-  function demoData() {
-    const apps = (typeof D !== 'undefined' && Array.isArray(D.apps)) ? D.apps : [];
-    const srcCycle = ['headhunter', 'habr_career', 'linkedin', 'avito', 'getmatch', 'geekjob'];
-    const now = new Date();
-    const entries = apps.map((a, i) => {
-      const source = srcCycle[i % srcCycle.length];
-      const dayOffset = Math.min(6, Math.floor(i / 2));
-      const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOffset, 10 + (i % 8), 15 + (i * 7) % 40);
-      let outcome = 'sent', label = 'ОТКЛИК';
-      if (a.st === 'inv') { outcome = 'invitation'; label = 'ПРИГЛАШЕНИЕ'; }
-      else if (a.st === 'msg') { outcome = 'replied'; label = 'ОТВЕТ'; }
-      else if (a.st === 'no') { outcome = 'rejected'; label = 'ОТКАЗ'; }
-      else if (i % 7 === 0) { outcome = 'test'; label = 'ТЕСТ'; }
-      return {
-        source: source, source_label: SOURCE_LABEL[source], external_id: 'demo-' + a.id,
-        company: a.c, title: a.t, link: 'https://hh.ru/vacancy/' + (140000000 + a.id),
-        salary: a.sal || '', status: 'applied', stage: outcome === 'replied' ? 'replied' : outcome === 'invitation' ? 'interview' : outcome === 'rejected' ? 'rejected' : outcome === 'test' ? 'test_task' : null,
-        stage_at: null, last_known_state: a.st === 'no' ? 'Отказ' : a.st === 'inv' ? 'Приглашение на интервью' : null,
-        applied_at: dt.toISOString(), score: 7 + (i % 3), gaps: outcome === 'rejected' ? ['Не совпал стек'] : [],
-        outcome: outcome, outcome_label: label, cover_letter: typeof LETTER === 'function' ? LETTER(a.t) : '', resume_id: 'r1',
-        demo_id: a.id
-      };
-    });
-    const skipped = [
-      { source: 'headhunter', source_label: 'hh.ru', external_id: 'demo-skip-1', company: 'Демо Банк', title: 'Java-разработчик', salary: '280 000 ₽', status: 'skipped_low_fit', applied_at: new Date(now.getTime() - 3600e3 * 5).toISOString(), score: 2, gaps: ['Основной язык — Java, не Python'], outcome: 'skipped', outcome_label: 'ОТСЕЯНО', link: '' },
-      { source: 'habr_career', source_label: 'Хабр Карьера', external_id: 'demo-skip-2', company: 'Образец Трейд', title: 'Менеджер по продажам', salary: '', status: 'skipped_low_fit', applied_at: new Date(now.getTime() - 3600e3 * 9).toISOString(), score: 1, gaps: ['Другая профессия'], outcome: 'skipped', outcome_label: 'ОТСЕЯНО', link: '' }
-    ];
-    const dailyMap = {};
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (6 - i));
-      const key = localDateKey(d);
-      dailyMap[key] = { date: key, weekday: WEEKDAYS_SHORT[d.getDay()], label: d.getDate() + ' ' + ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'][d.getMonth()], is_today: i === 6, is_yesterday: i === 5, applied: 0, replies: 0, invitations: 0, rejections: 0, skipped: 0 };
-    }
-    const sources = {};
-    entries.forEach(e => {
-      const row = sources[e.source] || (sources[e.source] = { id: e.source, label: sourceLabel(e.source), applied_today: 0, applied_week: 0, replies_week: 0, invitations_week: 0, rejections_week: 0, skipped_week: 0, total_applied: 0 });
-      row.applied_week++; row.total_applied++;
-      const key = localDateKey(new Date(e.applied_at));
-      if (key === localDateKey(now)) row.applied_today++;
-      if (dailyMap[key]) {
-        dailyMap[key].applied++;
-        if (e.outcome === 'replied' || e.outcome === 'test') { dailyMap[key].replies++; row.replies_week++; }
-        if (e.outcome === 'invitation' || e.outcome === 'offer') { dailyMap[key].replies++; dailyMap[key].invitations++; row.replies_week++; row.invitations_week++; }
-        if (e.outcome === 'rejected') { dailyMap[key].replies++; dailyMap[key].rejections++; row.replies_week++; row.rejections_week++; }
-      }
-    });
-    const todayKey = localDateKey(now);
-    const daily = Object.keys(dailyMap).sort().map(k => dailyMap[k]);
-    const week = entries.length;
-    const summary = {
-      today: entries.filter(e => localDateKey(new Date(e.applied_at)) === todayKey).length,
-      week: week, prev_week: 11, total_applied: 58, skipped_today: 2, skipped_week: 7, dry_run_week: 0,
-      replies: entries.filter(e => ['replied', 'invitation', 'test', 'offer', 'rejected'].includes(e.outcome)).length,
-      invitations: entries.filter(e => e.outcome === 'invitation' || e.outcome === 'offer').length,
-      offers: entries.filter(e => e.outcome === 'offer').length,
-      rejections: entries.filter(e => e.outcome === 'rejected').length
-    };
-    return {
-      days: 7, generated_at: now.toISOString(), summary: summary,
-      sources: Object.values(sources).sort((a, b) => KNOWN_SOURCES.indexOf(a.id) - KNOWN_SOURCES.indexOf(b.id)),
-      source_order: KNOWN_SOURCES, daily: daily, archive_entries: entries.slice(),
-      applications: entries.slice(), skipped_recent: skipped,
-      skipped_reasons: [{ reason: 'ИИ-фильтр', count: 5 }, { reason: 'Стоп-слово', count: 2 }],
-      funnel: { applied: 58, replied: 5, interview: 2, test_task: 1, offer: 0, rejected: 4 }, funnel_daily: [2, 5, 3, 7, 4, 1, 2]
-    };
-  }
 
   /* ────────────────────────────── data loading ────────────────────────────── */
   async function fetchHub() {
-    const r = await fetch('/api/applications/hub?days=7&feed=' + (AH.feed || 400), { headers: { Accept: 'application/json' } });
+    const r = await fetch('/api/applications/hub?days=30&feed=' + AH.feed, { headers: { Accept: 'application/json' } });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }
-  async function loadData(force, silent) {
-    if (AH.loading) return;
+  async function loadData(silent) {
+    if (AH.loading) return false;
     AH.loading = true;
+    const before = AH.data && AH.data.generated_at;
     try {
-      const d = await fetchHub();
+      AH.data = await fetchHub();
       AH.live = true;
-      AH.data = d;
+      AH.error = '';
+      repeatCompanies();
     } catch (e) {
       AH.live = false;
-      if (!AH.data || force) AH.data = demoData();
+      AH.error = e.message || 'нет связи';
     }
     AH.loading = false;
     updateHomePromo();
     const stats = document.getElementById('stats');
     if (stats && !stats.hidden && !silent) renderStats();
+    return !!AH.data && AH.data.generated_at !== before;
   }
 
   /* ────────────────────────────── helpers ────────────────────────────── */
@@ -212,154 +154,150 @@
     return s;
   }
   function sourceOrder() {
-    const order = (AH.data && AH.data.source_order) || KNOWN_SOURCES;
-    return order;
+    return (AH.data && AH.data.source_order) || KNOWN_SOURCES;
   }
-  function sourceCounts(list) {
-    const map = {};
-    (list || []).forEach(e => { map[e.source] = (map[e.source] || 0) + 1; });
-    return map;
+  // L4: «уже откликались» — в эту компанию уходил и другой отклик
+  function repeatCompanies() {
+    const count = {};
+    (AH.data.applications || []).forEach(e => {
+      const k = String(e.company || '').trim().toLowerCase();
+      if (k) count[k] = (count[k] || 0) + 1;
+    });
+    AH.repeat = count;
   }
-  function summary() {
-    return (AH.data && AH.data.summary) || { today: 0, week: 0, prev_week: 0, total_applied: 0, replies: 0, invitations: 0, rejections: 0, skipped_week: 0, skipped_today: 0, offers: 0 };
+  function periodStart() {
+    const days = (PERIODS.find(p => p[0] === AH.period) || PERIODS[0])[2];
+    if (!days) return null;
+    const now = new Date();
+    return localDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1)));
+  }
+  function inPeriod(e) {
+    const key = localDateKey(new Date(e.applied_at));
+    if (AH.day) return key === AH.day;
+    const start = periodStart();
+    return !start || key >= start;
+  }
+  function totals(source) {
+    const t = ((AH.data && AH.data.totals) || {})[AH.period] || {};
+    return t[source || AH.source] || { sent: 0, waiting: 0, replied: 0, invited: 0, rejected: 0, skipped: 0 };
+  }
+  function matchStatus(e, status) {
+    const o = outcomeOf(e).key;
+    if (status === 'sent') return o === 'sent';
+    if (status === 'replied') return o === 'replied' || o === 'test';
+    if (status === 'invited') return o === 'invitation' || o === 'offer';
+    if (status === 'rejected') return o === 'rejected';
+    return true;
   }
   function feedEntries() {
     if (!AH.data) return [];
     let list = AH.status === 'skipped' ? (AH.data.skipped_recent || []) : (AH.data.applications || []);
+    list = list.filter(inPeriod);
     if (AH.source !== 'all') list = list.filter(e => e.source === AH.source);
-    if (AH.status !== 'all' && AH.status !== 'skipped') {
-      list = list.filter(e => {
-        const o = outcomeOf(e).key;
-        if (AH.status === 'sent') return o === 'sent';
-        if (AH.status === 'replied') return o === 'replied' || o === 'test';
-        if (AH.status === 'invited') return o === 'invitation' || o === 'offer';
-        if (AH.status === 'rejected') return o === 'rejected';
-        return true;
-      });
-    }
+    if (AH.status !== 'all' && AH.status !== 'skipped') list = list.filter(e => matchStatus(e, AH.status));
     const qv = AH.q.trim().toLowerCase();
     if (qv) list = list.filter(e => (e.title + ' ' + e.company + ' ' + (e.gaps || []).join(' ')).toLowerCase().includes(qv));
     return list;
   }
+  // Счётчики чипов: за период — с сервера (точные), за выбранный день —
+  // по ленте (в ней все отклики последних 30 дней).
   function statusCounts() {
-    const list = AH.data ? (AH.data.applications || []) : [];
-    const src = AH.source === 'all' ? list : list.filter(e => e.source === AH.source);
-    const s = summary();
-    let skipped = 0;
-    if (AH.source === 'all') skipped = Number(s.skipped_week) || 0;
-    else {
-      const row = (AH.data && AH.data.sources || []).find(x => x.id === AH.source);
-      skipped = row ? Number(row.skipped_week) || 0 : 0;
+    if (!AH.day) {
+      const t = totals();
+      const out = {};
+      STATUS_FILTERS.forEach(f => { out[f[0]] = t[f[2]] || 0; });
+      return out;
     }
-    const counts = { all: src.length, sent: 0, replied: 0, invited: 0, rejected: 0, skipped: skipped };
-    src.forEach(e => {
-      const o = outcomeOf(e).key;
-      if (o === 'sent') counts.sent++;
-      else if (o === 'replied' || o === 'test') counts.replied++;
-      else if (o === 'invitation' || o === 'offer') counts.invited++;
-      else if (o === 'rejected') counts.rejected++;
-    });
-    return counts;
+    const pick = list => (list || []).filter(e => inPeriod(e) && (AH.source === 'all' || e.source === AH.source));
+    const sent = pick(AH.data.applications);
+    const out = { all: sent.length, skipped: pick(AH.data.skipped_recent).length };
+    ['sent', 'replied', 'invited', 'rejected'].forEach(k => { out[k] = sent.filter(e => matchStatus(e, k)).length; });
+    return out;
   }
 
   /* ────────────────────────────── shell ────────────────────────────── */
-  const RESP_GLYPHS = {
-    week: '<path d="M4 19V5m0 14h16M8 15l3-4 3 2 4-6"/>',
-    reply: '<path d="M9 14 4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 7 7v4"/>',
-    inv: '<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4 7 8 6 8-6"/>',
-    reject: '<circle cx="12" cy="12" r="8.5"/><path d="m6.5 17.5 11-11"/>',
-    cut: '<path d="M4.5 5.5h15l-5.7 6.7v5.5l-3.6 1.5v-7zM18 15.5h3"/>',
-    offer: '<rect x="4" y="7" width="16" height="12.5" rx="2.5"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M4 12.5h16M11 12v2.5h2V12"/>'
-  };
-  function kpiIcon(name) {
-    return '<svg class="ah-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (RESP_GLYPHS[name] || RESP_GLYPHS.week) + '</svg>';
-  }
   function shellLoading() {
     return '<div class="wrap ah"><div class="ah-loading"><i class="ah-spin"></i><span>Собираю отклики по площадкам…</span></div></div>';
   }
-  function summarySpark() {
-    const daily = (AH.data && AH.data.daily) || [];
-    const max = Math.max(1, ...daily.map(d => Number(d.applied) || 0));
-    return daily.map((d, i) => {
-      const v = Number(d.applied) || 0;
-      const hgt = v ? Math.max(10, Math.round(v / max * 100)) : 4;
-      return '<span class="ah-bar' + (d.is_today ? ' today' : '') + (v ? '' : ' empty') + '" style="--h:' + hgt + '%;--i:' + i + '" title="' + esc(d.label) + ': ' + v + '">' +
-        (v ? '<b>' + v + '</b>' : '') + '<i></i><small>' + esc(d.weekday) + '</small></span>';
-    }).join('');
+  // C8: без сервера — честный экран, а не выдуманная лента
+  function shellOffline() {
+    return '<div class="wrap ah"><div class="ah-empty ah-offline"><span class="ah-empty-art">' + icon('inbox', 34) + '</span>' +
+      '<b>Нет связи с приложением</b><p>Отклики хранятся у вас на компьютере — запустите CrossJob и повторите.</p>' +
+      '<button type="button" class="ah-btn outline" data-ah-action="retry">' + icon('refresh', 14) + '<span>Повторить</span></button></div></div>';
+  }
+  function updatedText() {
+    const at = AH.data && AH.data.generated_at ? new Date(AH.data.generated_at) : null;
+    return at && !isNaN(at) ? 'обновлено ' + String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0') : '';
+  }
+  // C1: полоса дней с мини-столбиками; нажатие на день фильтрует ленту
+  function dayStripHtml() {
+    if (AH.period === 'all') return '';
+    const daily = ((AH.data && AH.data.daily) || []).slice(AH.period === 'week' ? -7 : -30);
+    const val = d => AH.source === 'all' ? Number(d.applied) || 0 : Number(((d.by_source || {})[AH.source] || {}).applied) || 0;
+    const max = Math.max(1, ...daily.map(val));
+    return '<div class="ah-days' + (AH.period === 'month' ? ' month' : '') + '" role="group" aria-label="Дни">' + daily.map((d, i) => {
+      const v = val(d);
+      const on = AH.day === d.date;
+      const hgt = v ? Math.max(12, Math.round(v / max * 100)) : 5;
+      return '<button type="button" class="ah-bar' + (d.is_today ? ' today' : '') + (v ? '' : ' empty') + (on ? ' on' : '') + '" data-ah-day="' + esc(d.date) + '" aria-pressed="' + on + '" style="--h:' + hgt + '%;--i:' + i + '" title="' + esc(d.label) + ': ' + v + '">' +
+        (v ? '<b>' + v + '</b>' : '') + '<i></i><small>' + esc(AH.period === 'week' ? d.weekday : (i % 5 === 4 || d.is_today ? d.label.split(' ')[0] : '')) + '</small></button>';
+    }).join('') + '</div>';
+  }
+  // L2: одна строка сводки за выбранный период и площадку
+  function summaryHtml() {
+    const c = AH.day ? statusCounts() : null;
+    const t = c ? { sent: c.all, invited: c.invited, rejected: c.rejected, replied: c.replied } : totals();
+    const rate = t.sent ? Math.round(t.invited / t.sent * 1000) / 10 : 0;
+    const dayLabel = AH.day ? ((AH.data.daily || []).find(d => d.date === AH.day) || {}).label : '';
+    return '<div class="ah-sum">' +
+      '<b class="mono">' + num(t.sent) + '</b> ' + plural(t.sent, 'отклик', 'отклика', 'откликов').replace(/^\d+ /, '') +
+      '<i>·</i><b class="mono">' + num(t.invited) + '</b> ' + plural(t.invited, 'приглашение', 'приглашения', 'приглашений').replace(/^\d+ /, '') +
+      '<i>·</i><b class="mono">' + String(rate).replace('.', ',') + '%</b> в приглашение' +
+      (dayLabel ? '<button type="button" class="ah-day-chip" data-ah-action="clear-day">' + esc(dayLabel) + ' ' + icon('close', 11) + '</button>' : '') +
+      '</div>' + dayStripHtml();
   }
   function platformStripHtml() {
     if (AH.view === 'chats') return '';
-    const s = summary();
-    const sc = (AH.data && AH.data.sources) || [];
-    const weekCountMap = {};
-    sc.forEach(row => { weekCountMap[row.id] = Number(row.applied_week) || 0; });
-    const known = sourceOrder().filter(id => KNOWN_SOURCES.indexOf(id) < 7 || weekCountMap[id]);
-    const extras = Object.keys(weekCountMap)
-      .filter(id => !known.includes(id) && !['direct', 'email_campaign'].includes(id))
-      .sort((a, b) => sourceLabel(a).localeCompare(sourceLabel(b), 'ru'));
-    const ids = known.concat(extras);
-    const platBtns = '<button type="button" class="ah-plat' + (AH.source === 'all' ? ' on' : '') + '" data-ah-source="all" role="tab" aria-selected="' + (AH.source === 'all') + '">' +
-      '<span class="ah-plat-all">' + icon('inbox', 15) + '</span><span>Все площадки</span><b class="mono">' + (s.week || 0) + '</b></button>' +
-      ids.map(id => {
-        const cnt = weekCountMap[id] || 0;
-        return '<button type="button" class="ah-plat' + (AH.source === id ? ' on' : '') + '" data-ah-source="' + esc(id) + '" role="tab" aria-selected="' + (AH.source === id) + '">' +
-          '<span class="ah-plat-ic">' + brand(id, 17) + '</span><span>' + esc(sourceLabel(id)) + '</span><b class="mono">' + cnt + '</b></button>';
-      }).join('');
-    return '<div class="ah-platforms" role="tablist" aria-label="Площадки">' + platBtns + '</div>';
+    const t = ((AH.data && AH.data.totals) || {})[AH.period] || {};
+    const has = id => (t[id] || {}).sent || (t[id] || {}).skipped;
+    const ids = sourceOrder().filter(id => KNOWN_SOURCES.indexOf(id) < 7 || has(id))
+      .concat(Object.keys(t).filter(id => id !== 'all' && !sourceOrder().includes(id) && has(id)));
+    const btn = (id, label, ic) => '<button type="button" class="ah-plat' + (AH.source === id ? ' on' : '') + '" data-ah-source="' + esc(id) + '" role="tab" aria-selected="' + (AH.source === id) + '">' +
+      ic + '<span>' + esc(label) + '</span><b class="mono">' + num((t[id] || {}).sent || 0) + '</b></button>';
+    return '<div class="ah-platforms" role="tablist" aria-label="Площадки">' +
+      btn('all', 'Все площадки', '<span class="ah-plat-all">' + icon('inbox', 15) + '</span>') +
+      ids.map(id => btn(id, sourceLabel(id), '<span class="ah-plat-ic">' + brand(id, 17) + '</span>')).join('') + '</div>';
   }
   function shellHtml() {
-    const s = summary();
-    const deltas = s.week - s.prev_week;
-    const deltaText = s.prev_week ? (deltas >= 0 ? '+' + deltas : String(deltas)) + ' к прошлой неделе' : 'старт недели';
-    const tabs = [['feed', 'Лента', 'list'], ['chats', 'Переписка', 'chat'], ['archive', 'Архив', 'paper']].map(t =>
+    const tabs = [['feed', 'Лента', 'list'], ['chats', 'Переписка', 'chat']].map(t =>
       '<button type="button" class="ah-tab' + (AH.view === t[0] ? ' on' : '') + '" data-ah-view="' + t[0] + '" role="tab" aria-selected="' + (AH.view === t[0]) + '">' + icon(t[2], 16) + '<span>' + t[1] + '</span></button>').join('');
+    const periods = PERIODS.map(p => '<button type="button" class="' + (AH.period === p[0] ? 'on' : '') + '" data-ah-period="' + p[0] + '" aria-pressed="' + (AH.period === p[0]) + '">' + p[1] + '</button>').join('');
+    // C6: одна строка шапки, живой индикатор вместо «Обновить»
     return '<div class="wrap ah">' +
-      '<header class="ah-hero">' +
-      '<div class="ah-hero-main"><div class="ah-eyebrow"><span class="ah-live-dot"></span>CrossJob <span>/</span> <b>Отклики</b></div>' +
-      '<h1>Отклики</h1><p>Вакансии, куда агент уже откликнулся, ответы и отказы — по всем площадкам.</p></div>' +
-      '<div class="ah-hero-actions">' +
-      '<button type="button" class="ah-btn ghost" data-ah-action="refresh">' + icon('refresh', 15) + '<span>Обновить</span></button>' +
-      '</div></header>' +
-      '<section class="ah-summary">' +
-      '<div class="ah-hero-card">' +
-      '<div class="ah-hero-card-top"><span class="ah-cap">ОТКЛИКОВ ЗА НЕДЕЛЮ</span><span class="ah-week-range">' + ((AH.data && AH.data.daily && AH.data.daily.length) ? esc(AH.data.daily[0].label) + ' — ' + esc(AH.data.daily[AH.data.daily.length - 1].label) : '7 дней') + '</span></div>' +
-      '<div class="ah-big-row"><b class="ah-big mono">' + num(s.week) + '</b><span class="ah-big-unit">' + plural(s.week, 'отклик', 'отклика', 'откликов') + '</span>' +
-      '<span class="ah-delta ' + (deltas >= 0 ? 'up' : 'down') + '">' + esc(deltaText) + '</span></div>' +
-      '<div class="ah-spark" aria-hidden="true">' + summarySpark() + '</div>' +
-      '<div class="ah-hero-meta"><span><i class="ah-mdot"></i>Сегодня: <b>' + num(s.today) + '</b></span><span>Всего в истории: <b>' + num(s.total_applied) + '</b></span>' +
-      '<span>Средний темп: <b>' + num(Math.round((s.week || 0) / 7 * 10) / 10) + '</b> / день</span></div>' +
-      '</div>' +
-      '<div class="ah-kpis">' +
-      kpiTile('reply', '#60A5FA', s.replies, 'Ответили', 'replied/week') +
-      kpiTile('inv', '#34D399', s.invitations, 'Приглашения', 'invited') +
-      kpiTile('reject', '#FF6B62', s.rejections, 'Отказы', 'rejected') +
-      kpiTile('cut', '#A3A8B8', s.skipped_week, 'Отсеяно ИИ', 'skipped') +
-      '</div></section>' +
+      '<header class="ah-top"><h1>Отклики</h1><span class="ah-live" title="Лента обновляется сама"><i></i><span id="ahUpdated">' + esc(updatedText()) + '</span></span>' +
+      '<span class="grow"></span>' +
+      '<div class="ah-period" role="group" aria-label="Период" style="--i:' + Math.max(0, PERIODS.findIndex(p => p[0] === AH.period)) + '"><i class="ah-period-thumb"></i>' + periods + '</div>' +
+      '<a class="ah-btn ghost sq" href="/api/export/applied-log" download title="Скачать журнал откликов" aria-label="Скачать журнал откликов">' + icon('down', 15) + '</a>' +
+      '</header>' +
+      '<div id="ahSum">' + (AH.view === 'feed' ? summaryHtml() : '') + '</div>' +
       '<nav class="ah-tabs" role="tablist" aria-label="Разделы откликов">' + tabs + '</nav>' +
-      platformStripHtml() +
+      '<div id="ahPlat">' + platformStripHtml() + '</div>' +
       '<div id="ahBody" class="ah-body">' + bodyHtml() + '</div>' +
       '</div>';
   }
-  function kpiTile(ic, color, value, label, target) {
-    return '<button type="button" class="ah-kpi" style="--kc:' + color + '" data-ah-status-jump="' + target + '">' +
-      '<span class="ah-kpi-ic">' + kpiIcon(ic) + '</span>' +
-      '<span class="ah-kpi-txt"><b class="mono">' + num(value) + '</b><small>' + label + '</small></span>' +
-      '<span class="ah-kpi-arrow">' + icon('arrow', 14) + '</span></button>';
-  }
   function bodyHtml() {
-    if (AH.view === 'archive') return archiveHtml();
-    if (AH.view === 'chats') return chatsHtml();
-    return feedHtml();
+    return AH.view === 'chats' ? chatsHtml() : feedHtml();
   }
   function feedHtml() {
     const counts = statusCounts();
     const list = feedEntries();
     const shown = list.slice(0, AH.limit);
-    const chips = STATUS_FILTERS.map(f => '<button type="button" class="ah-chip' + (AH.status === f[0] ? ' on' : '') + '" data-ah-status="' + f[0] + '" aria-pressed="' + (AH.status === f[0]) + '">' + f[1] + ' <span class="mono">' + (counts[f[0]] || 0) + '</span></button>').join('');
+    const chips = STATUS_FILTERS.map(f => '<button type="button" class="ah-chip' + (AH.status === f[0] ? ' on' : '') + '" data-ah-status="' + f[0] + '" aria-pressed="' + (AH.status === f[0]) + '">' + f[1] + ' <span class="mono">' + num(counts[f[0]] || 0) + '</span></button>').join('');
     let listHtml = '';
     if (!shown.length) {
-      listHtml = '<div class="ah-empty"><span class="ah-empty-art">' + icon('inbox', 34) + '</span><b>' + (AH.status === 'skipped' ? 'Ничего не отсеяно по этому фильтру' : 'Здесь пока пусто') + '</b>' +
-        '<p>' + (AH.source !== 'all' ? 'На площадке ' + esc(sourceLabel(AH.source)) + ' пока нет подходящих записей. Смените площадку или статус.' : 'Отклики появятся здесь, как только агент начнёт отправлять заявки.') + '</p></div>';
+      const period = AH.day ? 'в этот день' : AH.period === 'week' ? 'за неделю' : AH.period === 'month' ? 'за месяц' : '';
+      listHtml = '<div class="ah-empty"><span class="ah-empty-art">' + icon('inbox', 34) + '</span><b>' + (AH.status === 'skipped' ? 'Ничего не отсеяно ' + period : 'Здесь пока пусто') + '</b>' +
+        '<p>' + (AH.period !== 'all' && !AH.q ? 'Откликов ' + period + ' с такими условиями нет. <button type="button" class="ah-link" data-ah-period="all">Показать за всё время</button>' : AH.source !== 'all' ? 'На площадке ' + esc(sourceLabel(AH.source)) + ' подходящих записей нет.' : 'Отклики появятся здесь, как только агент начнёт отправлять заявки.') + '</p></div>';
     } else {
       let lastDay = null;
       listHtml = shown.map((e, idx) => {
@@ -369,9 +307,9 @@
         return sep + cardHtml(e, idx);
       }).join('');
     }
-    // C2: на сервере есть старые отклики, которых нет в ленте — догружаем
+    // C2: за «всё время» догружаем старые отклики с сервера
     const loaded = (AH.data && AH.data.applications || []).length;
-    const older = AH.live && AH.status !== 'skipped' && loaded >= (AH.feed || 400) && ((AH.data.summary || {}).total_applied || 0) > loaded;
+    const older = AH.live && AH.period === 'all' && AH.status !== 'skipped' && loaded >= AH.feed && totals('all').sent > loaded;
     const more = list.length > shown.length
       ? '<div class="ah-more"><button type="button" class="ah-btn outline" data-ah-action="more">Показать ещё <span class="mono">' + (list.length - shown.length) + '</span></button></div>'
       : older ? '<div class="ah-more"><button type="button" class="ah-btn outline" data-ah-action="older">Показать старые отклики</button></div>' : '';
@@ -388,6 +326,8 @@
     const logo = typeof coLogo === 'function' ? coLogo(e.company || e.title, '', 40) : '<i class="colg" style="--s:40px"><b>' + esc((e.company || '?').slice(0, 1).toUpperCase()) + '</b></i>';
     const score = e.score != null ? '<span class="ah-score" title="Оценка соответствия ИИ">' + scoreText(e.score) + '</span>' : '';
     const gap = (e.gaps && e.gaps.length) ? '<span class="ah-card-gap">' + esc(String(e.gaps[0]).slice(0, 74)) + '</span>' : '';
+    const again = o.key !== 'skipped' && ((AH.repeat || {})[String(e.company || '').trim().toLowerCase()] || 0) > 1 ? '<span class="ah-tag">уже откликались</span>' : '';
+    const verdict = e.feedback && e.feedback.verdict ? '<span class="ah-tag ' + (e.feedback.verdict === 'should_skip' ? 'bad' : 'good') + '">' + (e.feedback.verdict === 'should_skip' ? 'лишний' : 'стоило') + '</span>' : '';
     return '<button type="button" class="ah-card ah-out-' + o.cls + '" data-ah-app="' + esc(e.source + ':' + e.external_id) + '" style="--d:' + Math.min(idx, 10) * 28 + 'ms">' +
       '<span class="ah-card-logo">' + logo + '</span>' +
       '<span class="ah-card-main"><b class="ah-card-title">' + esc(e.title || 'Вакансия') + '</b>' +
@@ -395,32 +335,14 @@
       gap + '</span>' +
       '<span class="ah-card-side"><span class="ah-card-plat">' + brand(e.source, 14) + '<span>' + esc(sourceLabel(e.source)) + '</span></span>' +
       '<span class="ah-card-date">' + esc(fmtDate(e.applied_at, true)) + '</span></span>' +
-      '<span class="ah-card-foot"><span class="ah-stamp ah-stamp-' + o.cls + '">' + esc(o.label) + '</span>' + score + '</span>' +
+      '<span class="ah-card-foot"><span class="ah-stamp ah-stamp-' + o.cls + '">' + esc(o.label) + '</span>' + again + verdict + score + '</span>' +
       '</button>';
   }
 
   /* ────────────────────────────── chats view ────────────────────────────── */
   function chatsHtml() {
-    if (!AH.live) {
-      const apps = (typeof D !== 'undefined' && Array.isArray(D.apps)) ? D.apps : [];
-      const rows = apps.map(a => {
-        const last = a.msgs && a.msgs.length ? a.msgs[a.msgs.length - 1][1] : (a.draft ? 'Агент подготовил черновик ответа' : 'Работодатель ещё не ответил');
-        return '<button type="button" class="row tap ah-chat-row" data-act="app" data-id="' + esc(a.id) + '">' + (typeof coLogo === 'function' ? coLogo(a.c, a.domain, 36, a.logo) : '') +
-          '<span class="t">' + esc(a.t) + '<small>' + esc(a.c) + ' · ' + esc(last.slice(0, 84)) + '</small></span>' +
-          (a.unread ? '<span class="tag g">новое</span>' : '') + '</button>';
-      }).join('');
-      return '<div class="ah-chats"><div class="ah-chats-head"><div><span class="ah-cap">ДИАЛОГИ С РАБОТОДАТЕЛЯМИ</span><h2>Переписка</h2></div></div>' +
-        '<div class="ah-chat-card card">' + (rows || '<p class="hint">Переписок пока нет.</p>') + '</div></div>';
-    }
-    return '<div class="ah-chats">' +
-      '<div class="ah-chats-head"><div><span class="ah-cap">ДИАЛОГИ И ОТВЕТЫ HR</span><h2>Переписка</h2><p>Чаты hh.ru и Telegram из ваших откликов — с задачами, стадиями и черновиками ответов.</p></div>' +
-      '<div class="ah-chat-actions">' +
-      '<button type="button" class="ah-btn ghost" data-ah-action="analytics">' + kpiIcon('week') + '<span>Аналитика</span></button>' +
-      '<button type="button" class="ah-btn ghost" data-ah-action="offers">' + kpiIcon('offer') + '<span>Офферы</span></button>' +
-      '<button type="button" class="ah-btn ghost" data-ah-action="skipped-sheet">' + kpiIcon('cut') + '<span>Отсеяно</span></button>' +
-      '<button type="button" class="ah-btn outline" data-ah-action="chats-refresh">' + icon('refresh', 14) + '<span>Обновить чаты</span></button>' +
-      '</div></div>' +
-      '<div class="ah-chat-card">' +
+    // C5: в переписке только переписка — аналитика, офферы и отсеянное ушли
+    return '<div class="ah-chats"><div class="ah-chat-card">' +
       '<div class="ah-chat-section-cap"><span class="ah-cap">HH.RU</span><span class="ah-chat-hint">поиск и разделы</span></div>' +
       '<label class="ah-search ah-chat-search">' + icon('search', 15) + '<input type="search" id="chatq" placeholder="Вакансия или компания" aria-label="Поиск по переписке"></label>' +
       '<div id="chats" class="stack"></div>' +
@@ -444,102 +366,8 @@
     } catch (e) { /* live модули могли не загрузиться */ }
   }
 
-  /* ────────────────────────────── archive view ────────────────────────────── */
-  function archiveEntries() {
-    return (AH.data && AH.data.archive_entries) || [];
-  }
-  function entriesForDay(day, source) {
-    const key = day.date;
-    return archiveEntries().filter(e => {
-      if (source !== 'all' && e.source !== source) return false;
-      return localDateKey(new Date(e.applied_at)) === key;
-    });
-  }
-  function findLatestArchiveIndex() {
-    const daily = (AH.data && AH.data.daily) || [];
-    for (let i = daily.length - 1; i >= 0; i--) {
-      if (entriesForDay(daily[i], AH.source).length) return i;
-    }
-    return daily.length - 1;
-  }
-  function archiveHtml() {
-    const daily = (AH.data && AH.data.daily) || [];
-    const allArchive = archiveEntries();
-    const scoped = AH.source === 'all' ? allArchive : allArchive.filter(e => e.source === AH.source);
-    const head = '<div class="ah-arch-head">' +
-      '<div><span class="ah-cap">ИСТОРИЯ ЗА 7 ДНЕЙ</span><h2>Архив откликов</h2>' +
-      '<p>Все отправленные отклики по дням. Выберите день — покажем вакансии, площадки и статусы.</p></div>' +
-      '</div>';
-    if (!scoped.length) {
-      return '<div class="ah-archive">' + head +
-        '<div class="ah-empty"><span class="ah-empty-art">' + icon('paper', 34) + '</span><b>' +
-        (AH.source === 'all' ? 'За неделю откликов ещё нет' : 'На площадке «' + esc(sourceLabel(AH.source)) + '» за неделю откликов нет') +
-        '</b><p>' + (AH.source === 'all' ? 'Как только агент отправит первые заявки, они появятся здесь по дням.' : 'Выберите другую площадку или загляните позже.') + '</p></div></div>';
-    }
-    if (AH.archiveIndex < 0 || AH.archiveIndex == null || AH.archiveIndex >= daily.length) {
-      AH.archiveIndex = findLatestArchiveIndex();
-    }
-    AH.archiveIndex = Math.max(0, Math.min(daily.length - 1, AH.archiveIndex));
-    const selected = daily[AH.archiveIndex] || { date: '', weekday: '', label: '' };
-    const dayButtons = daily.map((d, i) => {
-      const cnt = entriesForDay(d, AH.source).length;
-      const cls = 'ah-day-btn' + (i === AH.archiveIndex ? ' on' : '') + (d.is_today ? ' today' : '') + (cnt ? '' : ' empty');
-      return '<button type="button" class="' + cls + '" data-ah-arch-go="' + i + '" aria-pressed="' + (i === AH.archiveIndex) + '" aria-label="' + esc(d.label) + ', ' + cnt + ' откликов">' +
-        '<span class="ah-day-wd">' + esc(d.weekday) + '</span><b class="ah-day-date">' + esc(d.label) + '</b>' +
-        '<span class="ah-day-count mono">' + cnt + '</span></button>';
-    }).join('');
-    const dayEntries = entriesForDay(selected, AH.source);
-    const dt = selected.date ? new Date(selected.date + 'T12:00:00') : new Date();
-    const dateTitle = dt.getDate() + ' ' + MONTHS_GEN[dt.getMonth()] + ' ' + dt.getFullYear();
-    const weekdayLong = WEEKDAYS[dt.getDay()];
-    const meta = { replies: 0, invitations: 0, rejections: 0 };
-    dayEntries.forEach(e => {
-      const k = outcomeOf(e).key;
-      if (k === 'replied' || k === 'test') meta.replies++;
-      if (k === 'invitation' || k === 'offer') { meta.replies++; meta.invitations++; }
-      if (k === 'rejected') { meta.replies++; meta.rejections++; }
-    });
-    const srcDay = selected.by_source && AH.source !== 'all' ? selected.by_source[AH.source] : selected;
-    const skipped = Number(srcDay && srcDay.skipped) || 0;
-    let dayHtml;
-    if (!dayEntries.length) {
-      dayHtml = '<div class="ah-empty ah-arch-empty"><span class="ah-empty-art">' + icon('inbox', 30) + '</span><b>В этот день откликов не было</b><p>' +
-        (AH.source !== 'all' ? 'На площадке «' + esc(sourceLabel(AH.source)) + '» в этот день заявок не было. Выберите другой день.' : 'Выберите другой день недели — отклики за остальные дни выше.') + '</p>' +
-        (skipped ? '<small class="hint">Отсеяно ИИ за день: ' + skipped + '</small>' : '') + '</div>';
-    } else {
-      const grouped = {};
-      dayEntries.forEach(e => { (grouped[e.source] = grouped[e.source] || []).push(e); });
-      const ordered = sourceOrder().filter(id => grouped[id] && grouped[id].length);
-      Object.keys(grouped).forEach(id => { if (!ordered.includes(id)) ordered.push(id); });
-      const rank = { offer: 0, invitation: 1, replied: 2, test: 3, rejected: 4, sent: 5 };
-      const groups = ordered.map(id => {
-        const items = grouped[id].slice().sort((a, b) => {
-          const ra = rank[outcomeOf(a).key] ?? 9, rb = rank[outcomeOf(b).key] ?? 9;
-          return ra - rb || new Date(b.applied_at) - new Date(a.applied_at);
-        });
-        return '<section class="ah-arch-group"><header class="ah-arch-group-head">' +
-          '<span class="ah-arch-group-ic">' + brand(id, 16) + '</span><b>' + esc(sourceLabel(id)) + '</b>' +
-          '<span class="mono">' + items.length + '</span></header>' +
-          '<div class="ah-list">' + items.map((e, i) => cardHtml(e, i)).join('') + '</div></section>';
-      }).join('');
-      dayHtml = groups;
-    }
-    const scopeText = AH.source === 'all' ? 'по всем площадкам' : 'на площадке «' + sourceLabel(AH.source) + '»';
-    const dayHead = '<div class="ah-arch-day-head"><div><span class="ah-cap">ВЫБРАННЫЙ ДЕНЬ</span>' +
-      '<h3>' + esc(dateTitle) + ' · ' + esc(weekdayLong) + '</h3>' +
-      '<p>' + plural(dayEntries.length, 'отклик', 'отклика', 'откликов') + ' ' + esc(scopeText) + '</p></div>' +
-      '<div class="ah-arch-stats">' +
-      '<span class="ah-arch-stat">Ответили: <b>' + meta.replies + '</b></span>' +
-      '<span class="ah-arch-stat">Приглашения: <b>' + meta.invitations + '</b></span>' +
-      '<span class="ah-arch-stat">Отказы: <b>' + meta.rejections + '</b></span>' +
-      (skipped ? '<span class="ah-arch-stat">Отсеяно ИИ: <b>' + skipped + '</b></span>' : '') +
-      '</div></div>';
-    return '<div class="ah-archive">' + head +
-      '<div class="ah-arch-days" role="tablist" aria-label="День недели">' + dayButtons + '</div>' +
-      dayHead + '<div class="ah-arch-selected">' + dayHtml + '</div></div>';
-  }
 
-  /* ────────────────────────────── app detail ────────────────────────────── */
+  /* ────────────────────────────── detail ────────────────────────────── */
   function findEntry(source, externalId) {
     if (!AH.data) return null;
     const lists = [AH.data.applications || [], AH.data.archive_entries || [], AH.data.skipped_recent || []];
@@ -549,7 +377,8 @@
     }
     return null;
   }
-  const STAGES = [['', 'Снять отметку'], ['replied', 'Ответили'], ['test_task', 'Тест'], ['interview', 'Собеседование'], ['offer', 'Оффер'], ['rejected', 'Отказ']];
+  // C7: этап — сегмент с бегунком; ошибиться не страшно — «Отменить» в уведомлении
+  const STAGES = [['', 'Ждём'], ['replied', 'Ответили'], ['test_task', 'Тест'], ['interview', 'Собес'], ['offer', 'Оффер'], ['rejected', 'Отказ']];
   function outcomeFromStage(entry) {
     if (entry.stage === 'rejected') return ['rejected', 'ОТКАЗ'];
     if (entry.stage === 'offer') return ['offer', 'ОФФЕР'];
@@ -563,68 +392,133 @@
     if (entry.status === 'dry_run') return ['sent', 'ПРОБНЫЙ'];
     return ['sent', 'ОТКЛИК'];
   }
+  function sameEntry(a, b) { return a.source === b.source && String(a.external_id) === String(b.external_id); }
+  function eachCopy(entry, fn) {
+    if (!AH.data) return;
+    [AH.data.applications || [], AH.data.skipped_recent || []].forEach(list => list.forEach(e => { if (sameEntry(e, entry)) fn(e); }));
+  }
+  function detailBody(entry) {
+    const o = outcomeOf(entry);
+    const sal = fmtSalary(entry.salary);
+    const isSkipped = String(entry.status || '').startsWith('skipped');
+    const si = Math.max(0, STAGES.findIndex(s => s[0] === (entry.stage || '')));
+    const stage = isSkipped ? '' : '<div class="ah-d-section"><span class="ah-cap">ЭТАП</span>' +
+      '<div class="ah-seg" role="radiogroup" aria-label="Этап отклика" style="--n:' + STAGES.length + ';--i:' + si + '"><i class="ah-seg-thumb"></i>' +
+      STAGES.map((s, i) => '<button type="button" role="radio" aria-checked="' + (i === si) + '" class="' + (i === si ? 'on' : '') + '" data-ah-stage="' + s[0] + '">' + esc(s[1]) + '</button>').join('') + '</div></div>';
+    // H2: «Стоило / Лишний» — ИИ учитывает отметку в следующих оценках (job_fit)
+    const v = (entry.feedback || {}).verdict || '';
+    const fb = '<div class="ah-d-section"><span class="ah-cap">' + (isSkipped ? 'ИИ ОТСЕЯЛ ВЕРНО?' : 'ОТКЛИК СТОИЛ ТОГО?') + '</span><div class="ah-fb">' +
+      (isSkipped
+        ? '<button type="button" class="' + (v === 'should_apply' ? 'on bad' : '') + '" data-ah-fb="should_apply">Зря отсеял</button>'
+        : '<button type="button" class="' + (v === 'should_apply' ? 'on good' : '') + '" data-ah-fb="should_apply">Стоило</button>' +
+          '<button type="button" class="' + (v === 'should_skip' ? 'on bad' : '') + '" data-ah-fb="should_skip">Лишний</button>') +
+      '</div><div class="ah-d-stage-hint">ИИ учтёт отметку, когда будет оценивать следующие вакансии.</div></div>';
+    const interview = entry.stage === 'interview' ? '<div class="ah-d-section ah-iv"><span class="ah-cap">СОБЕСЕДОВАНИЕ</span>' +
+      '<div class="ah-iv-row"><input type="datetime-local" id="ahIvAt" aria-label="Дата и время собеседования">' +
+      '<button type="button" class="ah-btn outline" data-ah-action="ics">' + icon('clock', 14) + '<span>В календарь</span></button></div>' +
+      (entry.interview_prep
+        ? '<details class="ah-d-letter" open><summary>' + icon('spark', 14) + ' Подготовка к собеседованию</summary><p>' + esc(entry.interview_prep) + '</p></details>'
+        : '<button type="button" class="ah-btn outline w" data-ah-action="prep">' + icon('spark', 14) + '<span>Подготовиться с ИИ</span></button>') +
+      '</div>' : '';
+    const statusOnSite = entry.last_known_state ? '<div class="ah-d-note"><span>Статус на площадке</span><b>' + esc(entry.last_known_state) + '</b></div>' : '';
+    const gaps = (entry.gaps || []).length ? '<div class="ah-d-section"><span class="ah-cap">' + (isSkipped ? 'ПОЧЕМУ ОТСЕЯНО' : 'ЗАМЕТКИ ИИ') + '</span><ul class="ah-gaps">' + entry.gaps.slice(0, 6).map(g => '<li>' + esc(g) + '</li>').join('') + '</ul></div>' : '';
+    const letter = entry.cover_letter ? '<details class="ah-d-letter"><summary>' + icon('paper', 14) + ' Сопроводительное письмо</summary><p>' + esc(entry.cover_letter) + '</p></details>' : '';
+    const skippedAction = isSkipped && !entry.apply_anyway
+      ? '<button type="button" class="ah-btn outline w" data-ah-action="apply-anyway">' + icon('send', 15) + ' Откликнуться всё равно</button>' : '';
+    return '<div class="ah-d-hero ah-d-hero-' + o.cls + '"><span class="ah-stamp ah-stamp-' + o.cls + '">' + esc(o.label) + '</span>' +
+      '<div class="ah-d-hero-meta"><span class="ah-d-plat">' + brand(entry.source, 16) + esc(sourceLabel(entry.source)) + '</span><span>' + esc(fmtDate(entry.applied_at, true)) + '</span>' +
+      (sal ? '<span class="mono">' + esc(sal) + '</span>' : '') + (entry.score != null ? '<span>совпадение ' + scoreText(entry.score) + '</span>' : '') + '</div></div>' +
+      (entry.link ? '<a class="ah-btn primary w" href="' + esc(entry.link) + '" target="_blank" rel="noopener noreferrer">' + icon('up', 15) + ' Открыть вакансию</a>' : '') +
+      stage + interview + statusOnSite + fb + gaps + letter + skippedAction;
+  }
   function openDetail(entry) {
     if (!entry) return;
     AH.openEntry = entry;
-    const o = outcomeOf(entry);
-    const sal = fmtSalary(entry.salary);
     const logo = typeof coLogo === 'function' ? coLogo(entry.company || entry.title, '', 42) : '';
-    const statusOnSite = entry.last_known_state ? '<div class="ah-d-note"><span>Статус на площадке</span><b>' + esc(entry.last_known_state) + '</b></div>' : '';
-    const stageButtons = STAGES.map(s => '<button type="button" class="ah-stage-btn' + ((entry.stage || '') === s[0] ? ' on' : '') + '" data-ah-stage="' + s[0] + '">' + esc(s[1]) + '</button>').join('');
-    const gaps = (entry.gaps || []).length ? '<div class="ah-d-section"><span class="ah-cap">ПОЧЕМУ НЕ ПОДОШЛО / ЗАМЕТКИ ИИ</span><ul class="ah-gaps">' + entry.gaps.slice(0, 6).map(g => '<li>' + esc(g) + '</li>').join('') + '</ul></div>' : '';
-    const letter = entry.cover_letter ? '<details class="ah-d-letter"><summary>' + icon('paper', 14) + ' Сопроводительное письмо</summary><p>' + esc(entry.cover_letter) + '</p></details>' : '';
-    const skippedAction = String(entry.status || '').startsWith('skipped') && !entry.apply_anyway
-      ? '<button type="button" class="ah-btn outline w" data-ah-action="apply-anyway">' + icon('send', 15) + ' Откликнуться всё равно</button>'
-      : '';
     const html = '<div class="sh-head app-h ah-d-head">' +
       '<span class="ah-d-logo">' + logo + '</span>' +
       '<div class="grow"><h3 class="ell">' + esc(entry.title || 'Вакансия') + '</h3><span class="sub">' + esc(entry.company || 'Компания не указана') + '</span></div>' +
       '<button type="button" class="sq" data-close aria-label="Закрыть">' + icon('close', 18) + '</button></div>' +
-      '<div class="sh-body ah-d-body">' +
-      '<div class="ah-d-hero ah-d-hero-' + o.cls + '"><span class="ah-stamp ah-stamp-' + o.cls + '">' + esc(o.label) + '</span>' +
-      '<div class="ah-d-hero-meta"><span class="ah-d-plat">' + brand(entry.source, 16) + esc(sourceLabel(entry.source)) + '</span><span>' + esc(fmtDate(entry.applied_at, true)) + '</span>' +
-      (sal ? '<span class="mono">' + esc(sal) + '</span>' : '') + (entry.score != null ? '<span>совпадение ' + scoreText(entry.score) + '</span>' : '') + '</div></div>' +
-      (entry.link ? '<a class="ah-btn primary w" href="' + esc(entry.link) + '" target="_blank" rel="noopener noreferrer">' + icon('up', 15) + ' Открыть вакансию</a>' : '') +
-      '<div class="ah-d-section"><span class="ah-cap">СУДЬБА ОТКЛИКА</span><div class="ah-stage-grid">' + stageButtons + '</div>' +
-      '<div class="ah-d-stage-hint">Отметка сохраняется в журнале откликов и сразу обновляет сводку и архив.</div></div>' +
-      statusOnSite + gaps + letter + skippedAction +
-      (entry.feedback ? '<div class="ah-d-note"><span>Оценка отклика</span><b>' + esc(entry.feedback.verdict === 'should_skip' ? 'Лишний отклик' : 'Стоило откликнуться') + '</b></div>' : '') +
-      '</div>';
-    if (typeof window.open === 'function') {
-      try { window.open(html, { cls: 'tall ah-drawer', label: entry.title || 'Отклик' }); } catch (e) { /* ignore */ }
-    }
+      '<div class="sh-body ah-d-body" id="ahDetail">' + detailBody(entry) + '</div>';
+    try { window.open(html, { cls: 'tall ah-drawer', label: entry.title || 'Отклик', onClose: () => { AH.openEntry = null; } }); } catch (e) { /* ignore */ }
   }
-  async function setStage(stage) {
+  function refreshDetail() {
+    const box = document.getElementById('ahDetail');
+    if (box && AH.openEntry) box.innerHTML = detailBody(AH.openEntry);
+  }
+  async function post(url, body) {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.detail || 'Сервер не ответил');
+    return j;
+  }
+  async function setStage(stage, undo) {
     const entry = AH.openEntry;
     if (!entry) return;
-    if (!AH.live) { toast('Демо-режим: отметка не отправлена на сервер'); return; }
+    const prev = entry.stage || '';
+    if (prev === stage) return;
+    const seg = document.querySelector('#ahDetail .ah-seg');
+    if (seg) seg.style.setProperty('--i', Math.max(0, STAGES.findIndex(s => s[0] === stage)));
     try {
-      const r = await fetch('/api/applications/stage', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: entry.source, external_id: entry.external_id, stage: stage })
-      });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.detail || 'Сервер не ответил');
-      entry.stage = stage || null;
-      const [outcome, label] = outcomeFromStage(entry);
-      entry.outcome = outcome; entry.outcome_label = label;
-      AH.openEntry = null;
-      if (typeof close === 'function') close();
-      if (AH.data) {
-        (AH.data.applications || []).forEach(e => { if (e.source === entry.source && String(e.external_id) === String(entry.external_id)) { e.stage = entry.stage; e.outcome = outcome; e.outcome_label = label; } });
-        (AH.data.archive_entries || []).forEach(e => { if (e.source === entry.source && String(e.external_id) === String(entry.external_id)) { e.stage = entry.stage; e.outcome = outcome; e.outcome_label = label; } });
-      }
-      toast('Этап обновлён: ' + (STAGES.find(s => s[0] === stage) || ['', ''])[1]);
-      renderStats();
-      loadData(true, true);
+      await post('/api/applications/stage', { source: entry.source, external_id: entry.external_id, stage: stage });
+      const [outcome, label] = outcomeFromStage(Object.assign({}, entry, { stage: stage || null }));
+      eachCopy(entry, e => { e.stage = stage || null; e.outcome = outcome; e.outcome_label = label; });
+      Object.assign(entry, { stage: stage || null, outcome: outcome, outcome_label: label });
+      refreshDetail();
+      updateShellDataOnly();
+      const name = (STAGES.find(s => s[0] === stage) || ['', ''])[1];
+      if (undo) toast('Вернули этап: ' + name);
+      else toastAct('Этап: ' + name + ' · Отменить', () => { AH.openEntry = entry; setStage(prev, true); });
+      loadData(true);
     } catch (e) {
+      refreshDetail();
       toast('Не удалось сохранить этап: ' + (e.message || 'ошибка'));
+    }
+  }
+  async function setFeedback(verdict) {
+    const entry = AH.openEntry;
+    if (!entry) return;
+    const next = (entry.feedback || {}).verdict === verdict ? '' : verdict;
+    try {
+      await post('/api/applications/feedback', { source: entry.source, external_id: entry.external_id, verdict: next, reason: '' });
+      const fb = next ? { verdict: next } : null;
+      eachCopy(entry, e => { e.feedback = fb; });
+      entry.feedback = fb;
+      refreshDetail();
+      updateShellDataOnly();
+      toast(next ? 'Отметили — ИИ учтёт это в следующих оценках' : 'Отметку сняли');
+    } catch (e) {
+      toast('Не удалось отметить: ' + (e.message || 'ошибка'));
+    }
+  }
+  function downloadIcs() {
+    const entry = AH.openEntry;
+    const at = (document.getElementById('ahIvAt') || {}).value;
+    if (!entry || !at) { toast('Укажите дату и время собеседования'); return; }
+    const a = document.createElement('a');
+    a.href = '/api/applications/ics?' + new URLSearchParams({ source: entry.source, external_id: entry.external_id, start: at });
+    a.download = '';
+    document.body.append(a); a.click(); a.remove();
+  }
+  async function prep(btn) {
+    const entry = AH.openEntry;
+    if (!entry) return;
+    btn.disabled = true;
+    btn.querySelector('span').textContent = 'Готовлю справку… (~20 с)';
+    try {
+      const j = await post('/api/applications/prep', { source: entry.source, external_id: entry.external_id });
+      eachCopy(entry, e => { e.interview_prep = j.prep; });
+      entry.interview_prep = j.prep;
+      refreshDetail();
+    } catch (e) {
+      btn.disabled = false;
+      btn.querySelector('span').textContent = 'Подготовиться с ИИ';
+      toast(e.message || 'ИИ не ответил');
     }
   }
   async function applyAnyway() {
     const entry = AH.openEntry;
     if (!entry) return;
-    if (!AH.live) { toast('Демо-режим: отклик не отправлен'); return; }
     try {
       const r = await fetch('/api/applications/apply-anyway', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -642,71 +536,56 @@
     }
   }
 
+
   /* ────────────────────────────── render ────────────────────────────── */
   function renderStats() {
     const box = document.getElementById('stats');
     if (!box) return;
     if (!AH.data) {
-      box.innerHTML = shellLoading();
-      loadData(false);
+      box.innerHTML = AH.error ? shellOffline() : shellLoading();
+      if (!AH.error) loadData(false);
       return;
     }
+    const top = box.scrollTop;
     box.innerHTML = shellHtml();
+    box.scrollTop = top;
     if (AH.view === 'chats') initChats();
   }
   function updateHomePromo() {
     if (!AH.data) return;
-    const s = summary();
-    const archivePromo = document.querySelector('.promo[data-act="archive"]');
-    if (archivePromo) {
-      const b = document.querySelector('.promo[data-act="archive"] b');
-      if (b) b.innerHTML = 'Архив';
-      const sm = archivePromo.querySelector('small');
-      if (sm) sm.textContent = s.week ? 'откликов за неделю · ' + num(s.week) : 'откликов за неделю';
-    }
+    const week = (((AH.data.totals || {}).week || {}).all || {}).sent || 0;
     const digestPromo = document.querySelector('.promo[data-act="digest"]');
     if (digestPromo) {
       const b = digestPromo.querySelector('b');
-      if (b && s.week) b.textContent = '+' + num(s.week);
+      if (b && week) b.textContent = '+' + num(week);
     }
   }
-  function openArchiveView() {
-    AH.view = 'archive';
-    AH.archiveIndex = -1;
-    const stats = document.getElementById('stats');
-    if (stats && !stats.hidden) {
-      if (!AH.data) { renderStats(); }
-      else { renderStats(); }
-      const scr = document.getElementById('stats');
-      if (scr) scr.scrollTo({ top: 0, behavior: 'auto' });
-    } else {
-      AH.pendingArchive = true;
-      if (typeof window.show === 'function') window.show('stats');
-    }
-    if (!AH.data) loadData(false);
+  // Главная «Архив» и «Отклики» ведут сюда — архив стал полосой дней (C1)
+  function openFeed() {
+    AH.view = 'feed';
+    if (typeof window.show === 'function') window.show('stats');
   }
   function setView(view) {
     AH.view = view;
-    if (view === 'archive') { AH.archiveIndex = -1; }
     renderStats();
     const stats = document.getElementById('stats');
     if (stats) stats.scrollTo({ top: 0, behavior: REDUCE ? 'auto' : 'smooth' });
   }
   function updateShellDataOnly() {
-    // после смены фильтров перерисовываем только #ahBody / платформы / табы
     if (!AH.data) return;
     const box = document.getElementById('stats');
-    if (!box) return;
-    const body = document.getElementById('ahBody');
-    if (body) {
-      body.innerHTML = bodyHtml();
-        if (AH.view === 'chats') initChats();
+    if (!box || !box.querySelector('.ah')) return;
+    const set = (id, html) => { const n = document.getElementById(id); if (n) n.innerHTML = html; };
+    set('ahSum', AH.view === 'feed' ? summaryHtml() : '');
+    set('ahPlat', platformStripHtml());
+    set('ahUpdated', esc(updatedText()));
+    set('ahBody', bodyHtml());
+    if (AH.view === 'chats') initChats();
+    const per = box.querySelector('.ah-period');
+    if (per) {
+      per.style.setProperty('--i', Math.max(0, PERIODS.findIndex(p => p[0] === AH.period)));
+      $$('button', per).forEach(b => { const on = b.dataset.ahPeriod === AH.period; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     }
-    // обновим платформенные чипы и табы
-    $$('.ah-plat', box).forEach(b => {
-      const on = b.dataset.ahSource === AH.source;
-      b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
     $$('.ah-tab', box).forEach(b => {
       const on = b.dataset.ahView === AH.view;
       b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -722,6 +601,11 @@
     setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 250); }, 2200);
   }
 
+  function toastAct(msg, act) {
+    if (typeof window.toast === 'function') { try { window.toast(msg, act); return; } catch (e) { /* ignore */ } }
+    toast(msg);
+  }
+
   /* ────────────────────────────── events ────────────────────────────── */
   function onDocClick(e) {
     const target = e.target;
@@ -730,85 +614,29 @@
     if (appEl && !target.closest('.ov')) {
       const key = appEl.dataset.ahApp || '';
       const idx = key.indexOf(':');
-      const source = key.slice(0, idx), ext = key.slice(idx + 1);
-      const entry = findEntry(source, ext);
+      const entry = findEntry(key.slice(0, idx), key.slice(idx + 1));
       if (entry) { e.preventDefault(); openDetail(entry); }
       return;
     }
-    const srcEl = target.closest('[data-ah-source]');
-    if (srcEl) {
-      AH.source = srcEl.dataset.ahSource;
-      AH.limit = 60;
-      if (AH.view === 'archive') AH.archiveIndex = -1;
-      updateShellDataOnly();
-      return;
-    }
-    const statusEl = target.closest('[data-ah-status]');
-    if (statusEl) {
-      AH.status = statusEl.dataset.ahStatus;
-      AH.limit = 60;
-      updateShellDataOnly();
-      return;
-    }
-    const jumpEl = target.closest('[data-ah-status-jump]');
-    if (jumpEl) {
-      const targetStatus = jumpEl.dataset.ahStatusJump;
-      AH.view = 'feed';
-      if (targetStatus === 'replied/week' || targetStatus === 'invited' || targetStatus === 'rejected' || targetStatus === 'skipped') {
-        AH.status = targetStatus === 'replied/week' ? 'replied' : targetStatus;
-      } else AH.status = 'all';
-      AH.limit = 60;
-      renderStats();
-      const body = document.getElementById('ahBody');
-      if (body) body.scrollIntoView({ behavior: REDUCE ? 'auto' : 'smooth', block: 'start' });
-      return;
-    }
-    const viewEl = target.closest('[data-ah-view]');
-    if (viewEl) { setView(viewEl.dataset.ahView); return; }
-    const archDay = target.closest('[data-ah-arch-go]');
-    if (archDay) {
-      AH.archiveIndex = Number(archDay.dataset.ahArchGo);
-      const body = document.getElementById('ahBody');
-      if (body) body.innerHTML = archiveHtml();
-      return;
-    }
-    const stageEl = target.closest('[data-ah-stage]');
-    if (stageEl) { setStage(stageEl.dataset.ahStage); return; }
+    const pick = (sel, fn) => { const n = target.closest(sel); if (n) { fn(n); return true; } return false; };
+    if (pick('[data-ah-source]', n => { AH.source = n.dataset.ahSource; AH.limit = 60; updateShellDataOnly(); })) return;
+    if (pick('[data-ah-status]', n => { AH.status = n.dataset.ahStatus; AH.limit = 60; updateShellDataOnly(); })) return;
+    if (pick('[data-ah-period]', n => { AH.period = n.dataset.ahPeriod; AH.day = null; AH.limit = 60; localStorage.setItem('cj.ah.period', AH.period); updateShellDataOnly(); })) return;
+    if (pick('[data-ah-day]', n => { AH.day = AH.day === n.dataset.ahDay ? null : n.dataset.ahDay; AH.limit = 60; updateShellDataOnly(); })) return;
+    if (pick('[data-ah-view]', n => setView(n.dataset.ahView))) return;
+    if (pick('[data-ah-stage]', n => setStage(n.dataset.ahStage))) return;
+    if (pick('[data-ah-fb]', n => setFeedback(n.dataset.ahFb))) return;
     const actEl = target.closest('[data-ah-action]');
     if (!actEl) return;
     const action = actEl.dataset.ahAction;
-    if (action === 'refresh') {
-      actEl.classList.add('is-spinning');
-      AH.data = null;
-      renderStats();
-      loadData(true).then(() => { const b = document.querySelector('[data-ah-action="refresh"]'); if (b) b.classList.remove('is-spinning'); });
-      return;
-    }
-    if (action === 'open-archive') { openArchiveView(); return; }
+    if (action === 'retry') { AH.error = ''; renderStats(); return; }
     if (action === 'more') { AH.limit += 60; updateShellDataOnly(); return; }
-    if (action === 'older') {
-      AH.feed = (AH.feed || 400) + 400;
-      AH.limit += 60;
-      loadData(false, true).then(updateShellDataOnly);
-      return;
-    }
+    if (action === 'older') { AH.feed += 400; AH.limit += 60; loadData(true).then(updateShellDataOnly); return; }
     if (action === 'clear-q') { AH.q = ''; updateShellDataOnly(); return; }
+    if (action === 'clear-day') { AH.day = null; updateShellDataOnly(); return; }
     if (action === 'apply-anyway') { applyAnyway(); return; }
-    if (action === 'chats-refresh') {
-      if (!AH.live) return;
-      try {
-        if (typeof loadChats === 'function') loadChats();
-        if (typeof tgChats === 'function') tgChats();
-      } catch (err) { /* ignore */ }
-      toast('Обновляю переписку…');
-      return;
-    }
-    if (action === 'analytics' || action === 'offers' || action === 'skipped-sheet') {
-      if (typeof ACT === 'undefined') return;
-      const fn = action === 'analytics' ? ACT.report : action === 'offers' ? ACT.offers : ACT['cut-list'];
-      if (typeof fn === 'function') fn(); else toast('Доступно в живом режиме');
-      return;
-    }
+    if (action === 'ics') { downloadIcs(); return; }
+    if (action === 'prep') { prep(actEl); return; }
   }
   function onDocInput(e) {
     if (e.target && e.target.id === 'ahQ') {
@@ -830,60 +658,37 @@
     }
   }
 
-  function attach() {
-    AH.installed = true;
-    document.addEventListener('click', onDocClick);
-    document.addEventListener('input', onDocInput);
-    try { if (typeof ACT !== 'undefined') ACT.archive = openArchiveView; } catch (e) { /* ignore */ }
-    try { if (typeof ACT !== 'undefined') ACT.stats = () => { AH.view = 'feed'; if (typeof window.show === 'function') window.show('stats'); }; } catch (e) { /* ignore */ }
+  // C6: лента обновляется сама, пока экран открыт и человек ничего не вводит
+  function poll() {
+    const stats = document.getElementById('stats');
+    if (!stats || stats.hidden || document.hidden || AH.loading || AH.openEntry) return;
+    if (document.activeElement && stats.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    loadData(true).then(changed => { if (changed) updateShellDataOnly(); else if (AH.data) { const n = document.getElementById('ahUpdated'); if (n) n.textContent = updatedText(); } });
+  }
+  function wrapShow() {
+    if (typeof window.show !== 'function' || window.show.__ahWrapped) return;
+    const prev = window.show;
+    const wrapped = function (v) {
+      const res = prev.apply(this, arguments);
+      if (v === 'stats') { renderStats(); if (AH.data) loadData(true).then(changed => { if (changed) updateShellDataOnly(); }); }
+      return res;
+    };
+    wrapped.__ahWrapped = true;
+    window.show = wrapped;
+  }
+  function bindActs() {
+    try { if (typeof ACT !== 'undefined') { ACT.archive = openFeed; ACT.stats = openFeed; } } catch (e) { /* ignore */ }
     window.renderStats = renderStats;
-    // обёртка show: гарантируем отрисовку нового экрана при каждом входе
-    if (typeof window.show === 'function' && !window.show.__ahWrapped) {
-      const prev = window.show;
-      const wrapped = function (v) {
-        const res = prev.apply(this, arguments);
-        if (v === 'stats') {
-          if (AH.pendingArchive) { AH.view = 'archive'; AH.archiveIndex = -1; AH.pendingArchive = false; }
-          renderStats();
-          if (!AH.data && !AH.loading) loadData(false);
-          else if (AH.data && !AH.loading) loadData(true, true);
-        }
-        return res;
-      };
-      wrapped.__ahWrapped = true;
-      window.show = wrapped;
-    }
-    renderStats();
-    if (!AH.data) loadData(false);
+    wrapShow();
   }
   function init() {
-    AH.data = null;
-    attach();
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { if (!AH.data) { renderStats(); loadData(false); } });
-    if (typeof liveReady !== 'undefined' && liveReady && liveReady.then) {
-      liveReady.then(() => { /* live.js завершит инициализацию и пришлёт cj:live-ready */ }).catch(() => {});
-    }
-    window.addEventListener('cj:live-ready', () => {
-      try { if (typeof ACT !== 'undefined') ACT.archive = openArchiveView; } catch (e) { /* ignore */ }
-      window.renderStats = renderStats;
-      if (typeof window.show === 'function' && !window.show.__ahWrapped) {
-        const prev = window.show;
-        const wrapped = function (v) {
-          const res = prev.apply(this, arguments);
-          if (v === 'stats') {
-            if (AH.pendingArchive) { AH.view = 'archive'; AH.archiveIndex = -1; AH.pendingArchive = false; }
-            renderStats();
-            loadData(true, true);
-          }
-          return res;
-        };
-        wrapped.__ahWrapped = true;
-        window.show = wrapped;
-      }
-      renderStats();
-      loadData(true);
-    });
-    window.CJAppsHub = { refresh: () => loadData(true), openArchive: openArchiveView, render: renderStats };
+    document.addEventListener('click', onDocClick);
+    document.addEventListener('input', onDocInput);
+    bindActs();
+    window.addEventListener('cj:live-ready', () => { bindActs(); loadData(false); });
+    setInterval(poll, POLL_MS);
+    renderStats();
+    window.CJAppsHub = { refresh: () => loadData(false), openArchive: openFeed, render: renderStats };
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
