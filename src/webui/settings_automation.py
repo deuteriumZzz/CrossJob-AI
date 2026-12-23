@@ -213,10 +213,10 @@ class StatusQuota(BaseModel):
 
 
 class StatusQuotas(BaseModel):
-    invitation: StatusQuota = Field(default_factory=lambda: StatusQuota(limit=5, period="week", used=2))
-    interview: StatusQuota = Field(default_factory=lambda: StatusQuota(limit=3, period="week", used=1))
+    invitation: StatusQuota = Field(default_factory=lambda: StatusQuota(limit=5, period="week", used=0))
+    interview: StatusQuota = Field(default_factory=lambda: StatusQuota(limit=3, period="week", used=0))
     offer: StatusQuota = Field(default_factory=lambda: StatusQuota(limit=1, period="month", used=0))
-    rejection: StatusQuota = Field(default_factory=lambda: StatusQuota(limit=12, period="week", used=4))
+    rejection: StatusQuota = Field(default_factory=lambda: StatusQuota(limit=12, period="week", used=0))
 
 
 # ── Debounce / батчинг изменений фильтров ───────────────────────────────
@@ -512,7 +512,6 @@ def default_bindings() -> list[QueryBinding]:
 
 
 def default_automation_state() -> AutomationState:
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     return AutomationState(
         rules=default_rules(),
         priority=list(DEFAULT_PRIORITY),
@@ -524,16 +523,7 @@ def default_automation_state() -> AutomationState:
         schedule_windows=ScheduleWindows(),
         status_quotas=StatusQuotas(),
         batching=BatchingConfig(),
-        platform_health={
-            "headhunter": PlatformHealth(state="paused", reason="выросла капча — нужна ручная проверка", checked_at=now),
-            "linkedin": PlatformHealth(state="paused", reason="сменился статус сессии — требуется повторный вход", checked_at=now),
-            "habr_career": PlatformHealth(state="error", reason="таймаут ответа парсера (15 000 мс)", checked_at=now),
-            "llm": PlatformHealth(state="paused", reason="закончились лимиты/кредиты провайдера", checked_at=now),
-            "telegram": PlatformHealth(state="ok", checked_at=now),
-            "avito": PlatformHealth(state="ok", checked_at=now),
-            "geekjob": PlatformHealth(state="ok", checked_at=now),
-            "getmatch": PlatformHealth(state="ok", checked_at=now),
-        },
+        platform_health={},
         logs=[],
     )
 

@@ -64,7 +64,8 @@
     down: '<path d="m6 10 6 6 6-6"/>',
     play: '<path d="M8 5v14l11-7z"/>',
     stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/>',
-    send: '<path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="m10 13 4.5-4.5"/>'
+    send: '<path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="m10 13 4.5-4.5"/>',
+    logout: '<path d="M10 4.5H6.5A1.5 1.5 0 0 0 5 6v12a1.5 1.5 0 0 0 1.5 1.5H10"/><path d="m15 8 4 4-4 4M19 12H9"/>'
   };
   function shIcon(name, size, cls) {
     const s = size || 20;
@@ -86,6 +87,13 @@
     { key: 'geekjob', label: 'GeekJob', accent: '#65B762' },
     { key: 'getmatch', label: 'GetMatch', accent: '#8B5CF6' }
   ];
+  const GENERAL_SECTIONS = [
+    { key: 'ai', label: 'ИИ и отклики', icon: 'ai', hint: 'Провайдеры ИИ, круглосуточный режим и лимиты площадок' },
+    { key: 'filters', label: 'Отбор вакансий', icon: 'filter', hint: 'Формат, запросы, оценка ИИ и сопроводительные письма' },
+    { key: 'automation', label: 'Автоматизация', icon: 'bolt', hint: 'Правила, приоритет площадок, окна, квоты и проверка настроек' },
+    { key: 'app', label: 'Приложение', icon: 'sliders', hint: 'Тема оформления и резервная копия настроек' }
+  ];
+  const GENERAL_SECTION_KEY = 'cj-settings-general-section';
   const TAB_LABEL = Object.fromEntries(TABS.map(t => [t.key, t.label]));
   const TAB_ACCENT = Object.fromEntries(TABS.map(t => [t.key, t.accent]));
   const PROVIDERS = [
@@ -137,6 +145,7 @@
     pending: new Set(),
     ui: {
       tab: localStorage.getItem(TAB_KEY) || 'general',
+      generalSection: localStorage.getItem(GENERAL_SECTION_KEY) || 'ai',
       keysOpen: false,
       presetOpen: false,
       paletteOpen: false,
@@ -162,6 +171,7 @@
     searchIndex: []
   };
   if (!TAB_LABEL[HUB.ui.tab]) HUB.ui.tab = 'general';
+  if (!GENERAL_SECTIONS.some(x => x.key === HUB.ui.generalSection)) HUB.ui.generalSection = 'ai';
 
   /* ────────────────────────────── helpers ────────────────────────────── */
   function clone(v) { try { return JSON.parse(JSON.stringify(v)); } catch (e) { return v; } }
@@ -1085,6 +1095,17 @@
   function platformGateHtml(tab) {
     return '<div class="sh-bento aut-gate-bento"><section class="sh-card sh-col-12 aut-platform-gate-card" style="--cat:#7FA99B"><div class="sh-card-body">' + platformGateInnerHtml(tab) + '</div></section></div>';
   }
+  function platformAccountCard(tab, index) {
+    const cfg = PLATFORM_GATE_META[tab] || {};
+    const label = cfg.label || tab;
+    return '<section class="sh-card sh-col-12 sh-account-card" id="account-' + h(tab) + '" data-sh-anchor="account-' + h(tab) + '" style="--cat:#7FA99B;--i:' + (index || 0) + '" data-search="аккаунт сессия войти выйти ' + h(label) + '">' +
+      '<div class="sh-card-body sh-account-body">' +
+      '<span class="sh-account-dot">' + statusDot('ok') + '</span>' +
+      '<div class="sh-account-main"><b>' + h(label) + ' подключён</b><small>Сессия сохранена на этом компьютере — можно выйти и войти другим аккаунтом</small></div>' +
+      '<span class="sh-badge-soft">Сессия OK</span>' +
+      '<button type="button" class="sh-btn outline sm" data-sh-action="platform-logout" data-tab="' + h(tab) + '">' + shUI('logout', 13) + '<span>Выйти</span></button>' +
+      '</div></section>';
+  }
   function connectDemoPlatform(tab) {
     const cfg = PLATFORM_GATE_META[tab] || PLATFORM_GATE_META[Object.keys(PLATFORM_GATE_META).find(k => PLATFORM_GATE_META[k].platform === tab)];
     if (!cfg) return;
@@ -1263,7 +1284,7 @@
       '<div class="sh-field">' + fieldLabel('Модель', '<span class="sh-field-hint">' + h(PROVIDER_LABEL[llm.provider] || '') + '</span>') + modelSelect + '</div>' +
       '<div class="sh-field">' + fieldLabel('Режим выбора модели') + seg('llm.mode', [['auto', 'Авто'], ['free', 'Бесплатные'], ['paid', 'Платные']], llm.mode) + '</div>' +
       '</div>' +
-      toggleRow('llm.fallback_enabled', 'Fallback на резервную модель', 'Если основная недоступна или вернула ошибку', llm.fallback_enabled) +
+      toggleRow('llm.fallback_enabled', 'Резервная модель при сбое', 'Если основная недоступна или вернула ошибку', llm.fallback_enabled) +
       fallbackHtml() +
       '<div class="sh-acc ' + (HUB.ui.keysOpen ? 'open' : '') + '">' +
       '<button type="button" class="sh-acc-head" data-sh-action="toggle-keys" aria-expanded="' + (HUB.ui.keysOpen ? 'true' : 'false') + '">' +
@@ -1473,17 +1494,44 @@
   function currentTheme() {
     try { return localStorage.getItem('cj-theme') || (typeof ST !== 'undefined' && ST.theme) || 'dark'; } catch (e) { return 'dark'; }
   }
+  function renderGeneralSubnav() {
+    const cur = HUB.ui.generalSection || 'ai';
+    const active = GENERAL_SECTIONS.find(x => x.key === cur) || GENERAL_SECTIONS[0];
+    return '<nav class="sh-subnav-wrap" aria-label="Разделы общих настроек">' +
+      '<div class="sh-subnav" role="tablist">' +
+      GENERAL_SECTIONS.map(function (sec) {
+        const on = sec.key === cur;
+        return '<button type="button" class="sh-subnav-btn' + (on ? ' on' : '') + '" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" data-sh-action="general-section" data-sh-section="' + h(sec.key) + '">' +
+          shIcon(sec.icon, 15) + '<span>' + h(sec.label) + '</span></button>';
+      }).join('') +
+      '</div>' +
+      '<p class="sh-subnav-hint">' + h(active.hint) + '</p>' +
+      '</nav>';
+  }
   function renderGeneral() {
-    return '<div class="sh-bento">' +
-      shCard({ anchor: 'card-ai', icon: 'ai', color: '#6366F1', title: 'Нейросети и провайдеры', sub: 'Маршрутизация запросов, модели, fallback и ключи', cls: 'sh-col-7', index: 0, body: aiBody(), search: 'нейросети провайдеры gemini anthropic claude deepseek groq openai модель fallback api ключи' }) +
-      shCard({ anchor: 'card-cycle', icon: 'loop', color: '#FF3B30', title: 'Отклики 24/7', sub: 'Круглосуточный конвейер по площадкам', cls: 'sh-col-5', index: 1, body: cycleBody(), search: '24/7 круглосуточно постоянный цикл расписание планировщик пауза ходов' }) +
-      shCard({ anchor: 'card-distribution', icon: 'layers', color: '#0EA5E9', title: 'Распределение по площадкам', sub: 'Лимиты, включение площадок и очередь 24/7', cls: 'sh-col-12', index: 2, body: distributionBody(), search: 'распределение лимиты площадки hh хабр linkedin авито geekjob getmatch общий дневной лимит distribute' }) +
-      shCard({ anchor: 'card-selection', icon: 'stop', color: '#F43F5E', title: 'Отбор вакансий', sub: 'Формат, уровни, занятость, свежесть и дубликаты', cls: 'sh-col-6', index: 3, body: selectionBody(), search: 'отбор вакансий формат работы уровни занятость свежесть только с зарплатой один отклик в компанию дубликаты' }) +
-      shCard({ anchor: 'card-queries', icon: 'tag', color: '#F59E0B', title: 'Запросы и исключения', sub: 'Должности, стоп-слова и компании-исключения', cls: 'sh-col-6', index: 4, body: queriesBody(), search: 'запросы должности стоп-слова компании исключения blacklist positions title_blacklist' }) +
-      shCard({ anchor: 'card-limits', icon: 'speedometer', color: '#22C55E', title: 'Лимиты и оценка ИИ', sub: 'Порог отсева, балл совпадения и суточные лимиты', cls: 'sh-col-6', index: 5, body: limitsBody(), search: 'лимиты оценка ии match score порог балл суточный лимит linkedin хранение история' }) +
-      shCard({ anchor: 'card-letters', icon: 'letter', color: '#A855F7', title: 'Сопроводительные письма', sub: 'Стиль и свои правила для всех площадок', cls: 'sh-col-6', index: 6, body: lettersBody(), search: 'сопроводительные письма стиль промт правила cover letter prompt' }) +
-      shCard({ anchor: 'card-notes', icon: 'bolt', color: '#F97316', title: 'Приложение', sub: 'Тема оформления и резервная копия настроек', cls: 'sh-col-12', index: 7, body: notesBody(), search: 'тема оформление json экспорт копировать резервная копия' }) +
-      '</div>';
+    const sec = HUB.ui.generalSection || 'ai';
+    let body = '';
+    if (sec === 'ai') {
+      body = '<div class="sh-bento">' +
+        shCard({ anchor: 'card-ai', icon: 'ai', color: '#6366F1', title: 'Нейросети и провайдеры', sub: 'Маршрутизация запросов, модели и ключи', cls: 'sh-col-7', index: 0, body: aiBody(), search: 'нейросети провайдеры gemini anthropic claude deepseek groq openai модель резервная api ключи' }) +
+        shCard({ anchor: 'card-cycle', icon: 'loop', color: '#FF3B30', title: 'Отклики 24/7', sub: 'Круглосуточный конвейер по площадкам', cls: 'sh-col-5', index: 1, body: cycleBody(), search: '24/7 круглосуточно постоянный цикл расписание планировщик пауза ходов' }) +
+        shCard({ anchor: 'card-distribution', icon: 'layers', color: '#0EA5E9', title: 'Распределение по площадкам', sub: 'Лимиты, включение площадок и общий дневной бюджет', cls: 'sh-col-12', index: 2, body: distributionBody(), search: 'распределение лимиты площадки hh хабр linkedin авито geekjob getmatch общий дневной лимит distribute' }) +
+        '</div>';
+    } else if (sec === 'filters') {
+      body = '<div class="sh-bento">' +
+        shCard({ anchor: 'card-selection', icon: 'stop', color: '#F43F5E', title: 'Отбор вакансий', sub: 'Формат, уровни, занятость, свежесть и дубликаты', cls: 'sh-col-6', index: 0, body: selectionBody(), search: 'отбор вакансий формат работы уровни занятость свежесть только с зарплатой один отклик в компанию дубликаты' }) +
+        shCard({ anchor: 'card-queries', icon: 'tag', color: '#F59E0B', title: 'Запросы и исключения', sub: 'Должности, стоп-слова и компании-исключения', cls: 'sh-col-6', index: 1, body: queriesBody(), search: 'запросы должности стоп-слова компании исключения blacklist positions title_blacklist' }) +
+        shCard({ anchor: 'card-limits', icon: 'speedometer', color: '#22C55E', title: 'Лимиты и оценка ИИ', sub: 'Порог отсева, балл совпадения и суточные лимиты', cls: 'sh-col-6', index: 2, body: limitsBody(), search: 'лимиты оценка ии match score порог балл суточный лимит linkedin хранение история' }) +
+        shCard({ anchor: 'card-letters', icon: 'letter', color: '#A855F7', title: 'Сопроводительные письма', sub: 'Стиль и свои правила для всех площадок', cls: 'sh-col-6', index: 3, body: lettersBody(), search: 'сопроводительные письма стиль промт правила cover letter prompt' }) +
+        '</div>';
+    } else if (sec === 'automation') {
+      body = '<div class="sh-bento" id="shAutomationBento"></div>';
+    } else {
+      body = '<div class="sh-bento">' +
+        shCard({ anchor: 'card-notes', icon: 'sliders', color: '#F97316', title: 'Приложение', sub: 'Тема оформления и резервная копия настроек', cls: 'sh-col-12', index: 0, body: notesBody(), search: 'тема оформление json экспорт копировать резервная копия' }) +
+        '</div>';
+    }
+    return renderGeneralSubnav() + body;
   }
 
   /* ────────────────────────────── HH tab ────────────────────────────── */
@@ -1584,7 +1632,7 @@
       '<div class="sh-field' + (continuous ? ' sh-muted' : '') + '">' + fieldLabel('Дни недели') + pills('hh.schedule.days', WEEKDAYS.map((d, i) => [String(i), d]), days, true) + '</div>' +
       '<div class="sh-field' + (continuous ? ' sh-muted' : '') + '">' + fieldLabel('Часы заходов', '<span class="sh-field-hint">' + (hours.length ? hours.length + ' заходов' : 'не выбрано') + '</span>') + hoursHtml + '</div>' +
       note +
-      '<details class="sh-adv"><summary>Тексты автоответов в чате</summary><div class="sh-stack">' +
+      '<details class="sh-adv"><summary>Ещё настройки: тексты автоответов в чате</summary><div class="sh-stack">' +
       textareaField('hh.schedule.chat_farewell', sched.chat_farewell || '', 2, 'Если работодатель отказал…', 'Прощальное сообщение') +
       textareaField('hh.schedule.chat_bump', sched.chat_bump || '', 2, 'Если диалог затих…', 'Напоминание о себе') +
       '</div></details>';
@@ -1610,7 +1658,7 @@
       pills('hh.schedule.params.work_schedule_by_days', workdays, p.work_schedule_by_days || [], true) + '</div>' +
       '<div class="sh-field">' + fieldLabel('Где искать запрос') + pills('hh.schedule.params.search_fields', searchFields, p.search_fields || [], true) + '</div>' +
       '<div class="sh-field">' + fieldLabel('Метки вакансий', '<span class="sh-field-hint">фильтры hh.ru</span>') + pills('hh.schedule.params.labels', labels, p.labels || [], true) + '</div>' +
-      '<details class="sh-adv"><summary>ID, даты, координаты и дополнительные флаги</summary><div class="sh-stack">' +
+      '<details class="sh-adv"><summary>Ещё настройки: ID, даты, координаты и флаги</summary><div class="sh-stack">' +
       '<div class="sh-split">' +
       '<div class="sh-field">' + fieldLabel('ID профессиональных ролей') + chipBox('hh.schedule.params.professional_role_ids', p.professional_role_ids || [], 'info', 'Например, 96 — Python') + '</div>' +
       '<div class="sh-field">' + fieldLabel('ID компаний') + chipBox('hh.schedule.params.employer_ids', p.employer_ids || [], 'info', 'Числовые ID работодателей') + '</div>' +
@@ -1738,7 +1786,8 @@
     if (!isPlatformConnected('telegram')) return platformGateHtml('telegram');
     const tg = HUB.snap.telegram || {};
     return '<div class="sh-bento">' +
-      shCard({ anchor: 'tg-watch', icon: 'filter', color: '#8B5CF6', title: 'Парсер и фильтры постов', sub: 'Ключевые слова, стоп-слова, ИИ-отсев', cls: 'sh-col-12', index: 0, body: tgWatchBody(), search: 'telegram парсер фильтры постов ключевые слова стоп-слова ии фильтр ночные вакансии черновик' }) +
+      shCard({ anchor: 'tg-session', icon: 'shield', color: '#0EA5E9', title: 'Аккаунт Telegram', sub: 'Сессия, вход и выход из аккаунта', cls: 'sh-col-12', index: 0, body: tgSessionBody(), search: 'telegram аккаунт сессия подключить войти выйти api_id api_hash' }) +
+      shCard({ anchor: 'tg-watch', icon: 'filter', color: '#8B5CF6', title: 'Парсер и фильтры постов', sub: 'Ключевые слова, стоп-слова, ИИ-отсев', cls: 'sh-col-12', index: 1, body: tgWatchBody(), search: 'telegram парсер фильтры постов ключевые слова стоп-слова ии фильтр ночные вакансии черновик' }) +
       shCard({ anchor: 'tg-channels', icon: 'channels', color: '#0EA5E9', title: 'Каналы и чаты', sub: 'Откуда агент берёт вакансии', badge: (tg.channels || []).length + ' каналов', cls: 'sh-col-7', index: 2, body: tgChannelsBody(), search: 'telegram каналы чаты добавить @канал список вакансий удалить' }) +
       shCard({ anchor: 'tg-auto', icon: 'letter', color: '#F97316', title: 'Автосообщения HR', sub: 'Лимит, часы активности, задержки и шаблон', cls: 'sh-col-5', index: 3, body: tgAutoBody(), search: 'telegram автосообщения лимит сообщений часы задержка шаблон приветствие' }) +
       '</div>';
@@ -1833,6 +1882,7 @@
     if (!isPlatformConnected('habr')) return platformGateHtml('habr');
     const p = HUB.snap.platform.habr_career || {};
     return '<div class="sh-bento">' +
+      platformAccountCard('habr', 0) +
       shCard({ anchor: 'habr-search', icon: 'code', color: '#38BDF8', title: 'Поиск и фильтры', sub: 'Ключевые слова, квалификация, занятость и зарплата', cls: 'sh-col-12', index: 0,
         body: platformKeywordsField('habr_career', p) +
           '<div class="sh-split">' +
@@ -1864,6 +1914,7 @@
     const p = HUB.snap.platform.linkedin || {};
     const lim = HUB.snap.limits.linkedin_daily_application_limit;
     return '<div class="sh-bento">' +
+      platformAccountCard('linkedin', 0) +
       shCard({ anchor: 'li-search', icon: 'search', color: '#0A66C2', title: 'Поиск', sub: 'Должности, ключевые слова, география и лимит', cls: 'sh-col-12', index: 0,
         body: platformKeywordsField('linkedin', p) +
           '<div class="sh-field">' + fieldLabel('Страны и города', '<span class="sh-count-badge" data-sh-chip-count="platform.linkedin.locations">' + (p.locations || []).length + '</span>') +
@@ -1880,7 +1931,7 @@
           '<div class="sh-field">' + fieldLabel('Уровень опыта') + pills('platform.linkedin.experience_codes', LI_EXPERIENCE, p.experience_codes || [], true) + '</div>' +
           '<div class="sh-field">' + fieldLabel('Тип занятости') + pills('platform.linkedin.job_types', LI_JOB_TYPES, p.job_types || [], true) + '</div>' +
           platformFiltersBody('linkedin', p) +
-          '<details class="sh-adv"><summary>ID компаний, отраслей и функций</summary><div class="sh-stack">' +
+          '<details class="sh-adv"><summary>Ещё настройки: ID компаний, отраслей и функций</summary><div class="sh-stack">' +
           platformIdListField('platform.linkedin.company_ids', 'ID компаний', p.company_ids || [], 'Числовые ID через ввод и Enter') +
           platformIdListField('platform.linkedin.industry_ids', 'ID отраслей', p.industry_ids || [], 'Числовые ID отраслей') +
           platformIdListField('platform.linkedin.function_ids', 'ID профессиональных функций', p.function_ids || [], 'Числовые ID функций') +
@@ -1895,6 +1946,7 @@
     if (!isPlatformConnected('avito')) return platformGateHtml('avito');
     const p = HUB.snap.platform.avito || {};
     return '<div class="sh-bento">' +
+      platformAccountCard('avito', 0) +
       shCard({ anchor: 'av-search', icon: 'search', color: '#00AAFF', title: 'Поиск и условия', sub: 'Ключевые слова, опыт, занятость, график и формат', cls: 'sh-col-12', index: 0,
         body: platformKeywordsField('avito', p) +
           '<div class="sh-mini-grid sh-mini-grid-3">' +
@@ -1909,8 +1961,8 @@
         body: '<div class="sh-mini-grid sh-mini-grid-3">' +
           inputField('platform.avito.salary_min', p.salary_min, { type: 'number', min: 0, max: 10000000, step: 10000, labelTop: 'Зарплата от', suffix: '₽', mono: true }) +
           inputField('platform.avito.salary_max', p.salary_max, { type: 'number', min: 0, max: 10000000, step: 10000, labelTop: 'Зарплата до', suffix: '₽', mono: true }) +
-          '<div class="sh-field"><div class="sh-field-label"><span>Проверка</span></div><div class="sh-window-line">если «от» больше «до», сервер не сохранит</div></div>' +
           '</div>' +
+          hintLine('info', 'Если зарплата «от» больше «до», настройки не сохранятся — проверьте значения.') +
           '<div class="sh-field">' + fieldLabel('Особенности') + pills('platform.avito.tags', [['daily_pay', 'Ежедневные выплаты'], ['until_17', 'До 17:00'], ['no_heavy_lifting', 'Без тяжёлых нагрузок'], ['start_tomorrow', 'Начать завтра']], p.tags || [], true) + '</div>',
         search: 'авито avito зарплата вилка особенности выплаты 17:00' }) +
       '</div>';
@@ -1921,6 +1973,7 @@
     if (!isPlatformConnected('geekjob')) return platformGateHtml('geekjob');
     const p = HUB.snap.platform.geekjob || {};
     return '<div class="sh-bento">' +
+      platformAccountCard('geekjob', 0) +
       shCard({ anchor: 'geekjob-search', icon: 'code', color: '#65B762', title: 'Поиск и специализации', sub: 'Ключевые слова, теги, зарплата и сортировка', cls: 'sh-col-12', index: 0,
         body: platformKeywordsField('geekjob', p) +
           platformCatalogBody('geekjob') +
@@ -1946,6 +1999,7 @@
     if (!isPlatformConnected('getmatch')) return platformGateHtml('getmatch');
     const p = HUB.snap.platform.getmatch || {};
     return '<div class="sh-bento">' +
+      platformAccountCard('getmatch', 0) +
       shCard({ anchor: 'getmatch-search', icon: 'search', color: '#8B5CF6', title: 'Поиск и специализации', sub: 'Ключевые слова, специализации, регион, уровень и зарплата', cls: 'sh-col-12', index: 0,
         body: platformKeywordsField('getmatch', p) +
           platformCatalogBody('getmatch') +
@@ -2642,14 +2696,21 @@
 
   /* ────────────────────────────── command palette ────────────────────────────── */
   const SEARCH_INDEX = [
-    { tab: 'general', anchor: 'card-ai', color: '#6366F1', icon: 'ai', title: 'Нейросети и провайдеры', sub: 'Gemini, Anthropic, DeepSeek, Groq, OpenAI · модель · Fallback', keys: 'нейросети ии провайдер gemini anthropic claude deepseek groq openai модель mode fallback ключи api' },
-    { tab: 'general', anchor: 'card-cycle', color: '#FF3B30', icon: 'loop', title: 'Отклики 24/7', sub: 'Круглосуточный конвейер, пауза между ходами, планировщик', keys: '24/7 круглосуточно постоянный цикл расписание планировщик пауза ходов' },
-    { tab: 'general', anchor: 'card-distribution', color: '#0EA5E9', icon: 'layers', title: 'Распределение по площадкам', sub: 'Лимиты, включение площадок, общий дневной лимит', keys: 'распределение лимиты площадки общий дневной лимит distribute' },
-    { tab: 'general', anchor: 'card-selection', color: '#F43F5E', icon: 'stop', title: 'Отбор вакансий', sub: 'Формат, уровни, занятость, свежесть, дубликаты', keys: 'отбор формат уровни занятость свежесть дубликаты зарплата' },
-    { tab: 'general', anchor: 'card-queries', color: '#F59E0B', icon: 'tag', title: 'Запросы и исключения', sub: 'Должности, стоп-слова, компании-исключения', keys: 'запросы должности стоп-слова компании исключения blacklist' },
-    { tab: 'general', anchor: 'card-limits', color: '#22C55E', icon: 'speedometer', title: 'Лимиты и оценка ИИ', sub: 'Порог отсева, балл совпадения, суточные лимиты', keys: 'лимиты оценка ии match score порог балл суточный лимит linkedin' },
-    { tab: 'general', anchor: 'card-letters', color: '#A855F7', icon: 'letter', title: 'Сопроводительные письма', sub: 'Стиль и свои правила для всех площадок', keys: 'письма стиль промт правила cover letter' },
-    { tab: 'general', anchor: 'card-notes', color: '#F97316', icon: 'bolt', title: 'Приложение', sub: 'Тема и резервная копия', keys: 'тема оформление json экспорт резервная копия' },
+    { tab: 'general', section: 'ai', anchor: 'card-ai', color: '#6366F1', icon: 'ai', title: 'Нейросети и провайдеры', sub: 'Gemini, Anthropic, DeepSeek, Groq, OpenAI · модель и резервная модель', keys: 'нейросети ии провайдер gemini anthropic claude deepseek groq openai модель mode fallback ключи api' },
+    { tab: 'general', section: 'ai', anchor: 'card-cycle', color: '#FF3B30', icon: 'loop', title: 'Отклики 24/7', sub: 'Круглосуточный конвейер, пауза между ходами, планировщик', keys: '24/7 круглосуточно постоянный цикл расписание планировщик пауза ходов' },
+    { tab: 'general', section: 'ai', anchor: 'card-distribution', color: '#0EA5E9', icon: 'layers', title: 'Распределение по площадкам', sub: 'Лимиты, включение площадок, общий дневной лимит', keys: 'распределение лимиты площадки общий дневной лимит distribute' },
+    { tab: 'general', section: 'filters', anchor: 'card-selection', color: '#F43F5E', icon: 'stop', title: 'Отбор вакансий', sub: 'Формат, уровни, занятость, свежесть, дубликаты', keys: 'отбор формат уровни занятость свежесть дубликаты зарплата' },
+    { tab: 'general', section: 'filters', anchor: 'card-queries', color: '#F59E0B', icon: 'tag', title: 'Запросы и исключения', sub: 'Должности, стоп-слова, компании-исключения', keys: 'запросы должности стоп-слова компании исключения blacklist' },
+    { tab: 'general', section: 'filters', anchor: 'card-limits', color: '#22C55E', icon: 'speedometer', title: 'Лимиты и оценка ИИ', sub: 'Порог отсева, балл совпадения, суточные лимиты', keys: 'лимиты оценка ии match score порог балл суточный лимит linkedin' },
+    { tab: 'general', section: 'filters', anchor: 'card-letters', color: '#A855F7', icon: 'letter', title: 'Сопроводительные письма', sub: 'Стиль и свои правила для всех площадок', keys: 'письма стиль промт правила cover letter' },
+    { tab: 'general', section: 'app', anchor: 'card-notes', color: '#F97316', icon: 'bolt', title: 'Приложение', sub: 'Тема и резервная копия', keys: 'тема оформление json экспорт резервная копия' },
+    { tab: 'general', section: 'automation', anchor: 'aut-rules-card', color: '#B08968', icon: 'bolt', title: 'Правила «Если → То»', sub: 'Автоматизация: пропуск, приоритет и ручная проверка', keys: 'правила если то автоматизация пропуск приоритет ручная проверка' },
+    { tab: 'general', section: 'automation', anchor: 'aut-priority-card', color: '#8FA3BF', icon: 'layers', title: 'Дедупликация площадок', sub: 'Приоритет площадок при дубликатах', keys: 'дедупликация приоритет площадок дубликаты' },
+    { tab: 'general', section: 'automation', anchor: 'aut-policy-card', color: '#8FA3BF', icon: 'filter', title: 'Как работает отбор', sub: 'Обязательные условия и оценка ИИ', keys: 'отбор обязательные условия оценка ии веса фильтров' },
+    { tab: 'general', section: 'automation', anchor: 'aut-windows-card', color: '#8FA3BF', icon: 'clock', title: 'Окна парсинга и откликов', sub: 'Время работы и часовой пояс', keys: 'окна парсинг отправка часовой пояс расписание фоновый' },
+    { tab: 'general', section: 'automation', anchor: 'aut-quotas-card', color: '#B7A27A', icon: 'speedometer', title: 'Квоты по статусам ответа', sub: 'Лимиты на приглашения, интервью, офферы и отказы', keys: 'квоты статусы ответа приглашения интервью офферы отказы лимиты' },
+    { tab: 'general', section: 'automation', anchor: 'aut-bindings-card', color: '#9AA8B8', icon: 'letter', title: 'Резюме и письма по связкам', sub: 'Резюме и шаблон письма для площадки и запроса', keys: 'связки резюме шаблон письма площадка запрос привязка' },
+    { tab: 'general', section: 'automation', anchor: 'aut-reliability-card', color: '#7FA99B', icon: 'shield', title: 'Проверка настроек', sub: 'Валидация, повторы запросов и прокси', keys: 'проверка настроек валидация надёжность повторы прокси дополнительно' },
     { tab: 'hh', anchor: 'hh-account', color: '#10B981', icon: 'resume', title: 'Резюме и лимит hh.ru', sub: 'Выбор резюме и дневной лимит', keys: 'hh.ru резюме лимит 30 200' },
     { tab: 'hh', anchor: 'hh-queries', color: '#F59E0B', icon: 'tag', title: 'Ключевые запросы hh', sub: 'Запросы и живые счётчики вакансий', keys: 'hh ключевые запросы python backend счётчики' },
     { tab: 'hh', anchor: 'hh-salary', drawer: 'hh-salary', color: '#22C55E', icon: 'wallet', title: 'Зарплата на hh', sub: 'Минимум, валюта, вилка', keys: 'hh зарплата вилка валюта' },
@@ -2659,6 +2720,7 @@
     { tab: 'hh', anchor: 'hh-schedule', color: '#F97316', icon: 'calendar', title: 'Расписание и автоответы hh', sub: 'Дни, часы, лимит, автоответы HR', keys: 'hh расписание дни часы откликаться автоответ боты' },
     { tab: 'hh', anchor: 'hh-extra', color: '#0EA5E9', icon: 'filter', title: 'Дополнительные фильтры hh', sub: 'Рабочие дни, метки, ID, даты и координаты', keys: 'hh фильтры рабочие дни метки id ролей компаний даты координаты карта премиум' },
     
+    { tab: 'telegram', anchor: 'tg-session', color: '#0EA5E9', icon: 'shield', title: 'Аккаунт Telegram', sub: 'Сессия, подключение и выход', keys: 'telegram аккаунт сессия подключить войти выйти api_id api_hash' },
     { tab: 'telegram', anchor: 'tg-watch', color: '#8B5CF6', icon: 'filter', title: 'Парсер и фильтры постов', sub: 'Ключевые слова, стоп-слова, ИИ-отсев', keys: 'telegram парсер фильтры постов слова ии' },
     { tab: 'telegram', anchor: 'tg-channels', color: '#0EA5E9', icon: 'channels', title: 'Каналы и чаты Telegram', sub: 'Список каналов и счётчики постов', keys: 'telegram каналы чаты добавить канал' },
     { tab: 'telegram', anchor: 'tg-auto', color: '#F97316', icon: 'letter', title: 'Автосообщения HR', sub: 'Лимит, часы, задержки, шаблон', keys: 'telegram автосообщения лимит часы задержка шаблон' },
@@ -2719,7 +2781,7 @@
   function skeletonHtml() {
     return '<div class="wrap sh-wrap" id="shRoot">' +
       '<header class="sh-hero">' +
-      '<div><div class="sh-eyebrow"><span class="sh-live-dot"></span>CrossJob <span>/</span> <b>Settings Hub</b></div>' +
+      '<div><div class="sh-eyebrow"><span class="sh-live-dot"></span>CrossJob <span>/</span> <b>Настройки</b></div>' +
       '<h1>Настройки</h1><p>ИИ, отбор, площадки и круглосуточный конвейер откликов. Каждое изменение сохраняется сразу.</p></div>' +
       '<div class="sh-hero-meta">' +
       '<button type="button" class="sh-icon-btn sh-refresh-btn" data-sh-action="refresh" aria-label="Обновить данные" title="Обновить с сервера">' + shUI('refresh', 15) + '</button>' +
@@ -2752,6 +2814,7 @@
     const panel = q('#shPanel', HUB.root);
     if (!panel) return;
     panel.dataset.tab = HUB.ui.tab;
+    panel.dataset.section = HUB.ui.tab === 'general' ? (HUB.ui.generalSection || 'ai') : '';
     if (!HUB.snap) {
       panel.innerHTML = '<div class="sh-loading"><span class="sh-skeleton"></span><span>Загружаю настройки с сервера…</span></div>';
       return;
@@ -2901,6 +2964,29 @@
     }, 90);
   }
 
+  function setGeneralSection(key, opts) {
+    opts = opts || {};
+    if (!GENERAL_SECTIONS.some(x => x.key === key)) return;
+    HUB.ui.generalSection = key;
+    try { localStorage.setItem(GENERAL_SECTION_KEY, key); } catch (e) { /* ignore */ }
+    if (HUB.ui.tab !== 'general') {
+      switchTab('general', { instant: true, force: true });
+      return;
+    }
+    if (!HUB.root) return;
+    const panel = q('#shPanel', HUB.root);
+    const scr = document.getElementById('set');
+    if (panel) panel.classList.remove('sh-in', 'sh-out');
+    renderContent(false);
+    if (panel && !opts.quiet && !REDUCE) {
+      panel.classList.add('sh-in');
+      clearTimeout(HUB.ui.sectionTimer);
+      HUB.ui.sectionTimer = setTimeout(() => panel.classList.remove('sh-in'), 300);
+    }
+    if (scr && !opts.keepScroll) scr.scrollTo({ top: 0, behavior: 'auto' });
+    updateLens();
+  }
+
   /* ────────────────────────────── palette ────────────────────────────── */
   function openPalette() {
     if (!HUB.root) return;
@@ -2939,10 +3025,21 @@
   function paletteMatches(query) {
     const tokens = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!tokens.length) return SEARCH_INDEX.slice();
-    return SEARCH_INDEX.filter(it => {
-      const hay = (it.title + ' ' + it.sub + ' ' + it.keys + ' ' + paletteGroupLabel(it.tab)).toLowerCase();
-      return tokens.every(tok => hay.includes(tok));
-    });
+    return SEARCH_INDEX.map((it, idx) => {
+      const title = String(it.title || '').toLowerCase();
+      const sub = String(it.sub || '').toLowerCase();
+      const keys = String(it.keys || '').toLowerCase();
+      const hay = title + ' ' + sub + ' ' + keys + ' ' + paletteGroupLabel(it.tab).toLowerCase();
+      if (!tokens.every(tok => hay.includes(tok))) return null;
+      let score = 0;
+      tokens.forEach(tok => {
+        if (title === tok || title.startsWith(tok)) score += 10;
+        else if (title.includes(tok)) score += 6;
+        if (sub.includes(tok)) score += 2;
+        if (keys.includes(tok)) score += 1;
+      });
+      return { it, idx, score };
+    }).filter(Boolean).sort((a, b) => b.score - a.score || a.idx - b.idx).map(x => x.it);
   }
   function renderPaletteResults() {
     if (!HUB.root) return;
@@ -2988,11 +3085,19 @@
       if (it.drawer) { openDrawer(it.drawer); return; }
       const anchor = q('[data-sh-anchor="' + it.anchor + '"]', HUB.root) || document.getElementById(it.anchor);
       if (anchor) {
+        let parent = anchor.parentElement;
+        while (parent) {
+          if (parent.tagName === 'DETAILS') parent.open = true;
+          parent = parent.parentElement;
+        }
         anchor.scrollIntoView({ behavior: REDUCE ? 'auto' : 'smooth', block: 'center' });
         restartClass(anchor, 'sh-flash');
       }
     };
-    if (HUB.ui.tab !== it.tab) {
+    if (it.tab === 'general' && it.section && (HUB.ui.tab !== 'general' || HUB.ui.generalSection !== it.section)) {
+      setGeneralSection(it.section, { quiet: true });
+      setTimeout(run, REDUCE ? 0 : 60);
+    } else if (HUB.ui.tab !== it.tab) {
       switchTab(it.tab, { instant: true });
       setTimeout(run, REDUCE ? 0 : 80);
     } else run();
@@ -3371,6 +3476,7 @@
       button.classList.remove('is-spinning');
       return;
     }
+    if (action === 'general-section') { setGeneralSection(button.dataset.shSection || '', {}); return; }
     if (action === 'open-search') { openPalette(); return; }
     if (action === 'toggle-preset') { togglePresetMenu(); return; }
     if (action === 'close-overlay') { closeOverlay(); return; }
@@ -3424,6 +3530,18 @@
       return;
     }
     if (action === 'hh-refresh-counts') { loadHhCounts(true); return; }
+    if (action === 'platform-logout') {
+      const tabKey = button.dataset.tab || '';
+      const cfg = PLATFORM_GATE_META[tabKey] || {};
+      openConfirmModal('Выйти из аккаунта?', 'Сессия ' + h(cfg.label || 'площадки') + ' будет удалена с этого компьютера. Настройки сохранятся — войти можно снова в любой момент.', 'platform-logout-confirm', { tab: tabKey });
+      return;
+    }
+    if (action === 'platform-logout-confirm') {
+      const tabKey = button.dataset.tab || '';
+      closeOverlay();
+      await logoutPlatform(tabKey);
+      return;
+    }
     if (action === 'tg-login') { openTgLogin(); return; }
     if (action === 'tg-logout') {
       openConfirmModal('Выйти из Telegram?', 'Сессия Telegram будет удалена с этого компьютера. Новые посты перестанут приходить до повторного входа.', 'tg-logout-confirm', {});

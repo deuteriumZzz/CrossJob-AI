@@ -8034,11 +8034,38 @@ def _automation_path(ctx: AppContext) -> Path:
     return Path(ctx.config["dataFolder"]) / _SETTINGS_AUTOMATION_FILE
 
 
+_LEGACY_DEMO_HEALTH_REASONS = {
+    "выросла капча — нужна ручная проверка",
+    "сменился статус сессии — требуется повторный вход",
+    "таймаут ответа парсера (15 000 мс)",
+    "закончились лимиты/кредиты провайдера",
+}
+
+
+def _sanitize_automation_state(state: sa.AutomationState) -> sa.AutomationState:
+    """Drop old seeded demo health/usage that used to be shown as real."""
+    if any(
+        row.state != "ok" and row.reason in _LEGACY_DEMO_HEALTH_REASONS
+        for row in state.platform_health.values()
+    ):
+        state.platform_health = {}
+    q = state.status_quotas
+    if (
+        q.invitation.used, q.interview.used, q.offer.used, q.rejection.used
+    ) == (2, 1, 0, 4):
+        for quota in (q.invitation, q.interview, q.offer, q.rejection):
+            quota.used = 0
+    return state
+
+
 def _load_automation_state(ctx: AppContext) -> sa.AutomationState:
     path = _automation_path(ctx)
     try:
         if path.exists():
-            return sa.AutomationState.model_validate_json(path.read_text(encoding="utf-8"))
+            state = sa.AutomationState.model_validate_json(
+                path.read_text(encoding="utf-8")
+            )
+            return _sanitize_automation_state(state)
     except Exception:  # noqa: BLE001 — битый файл не должен ломать настройки
         pass
     return sa.default_automation_state()

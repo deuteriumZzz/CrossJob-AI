@@ -9,7 +9,7 @@
   if (window.__cjSettingsAutomation) return;
   window.__cjSettingsAutomation = true;
 
-  var STORE_KEY = 'cj-settings-automation-v1';
+  var STORE_KEY = 'cj-settings-automation-v2';
   var REDUCE = false;
   try { REDUCE = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { /* ignore */ }
 
@@ -267,27 +267,17 @@
   }
   function defaultQuotas() {
     return {
-      invitation: { enabled: true, limit: 5, period: 'week', used: 2 },
-      interview: { enabled: true, limit: 3, period: 'week', used: 1 },
+      invitation: { enabled: true, limit: 5, period: 'week', used: 0 },
+      interview: { enabled: true, limit: 3, period: 'week', used: 0 },
       offer: { enabled: true, limit: 1, period: 'month', used: 0 },
-      rejection: { enabled: true, limit: 12, period: 'week', used: 4 }
+      rejection: { enabled: true, limit: 12, period: 'week', used: 0 }
     };
   }
   function defaultBatching() {
     return { enabled: true, debounceMs: 650, maxWaitMs: 2000 };
   }
   function defaultHealth() {
-    var now = Date.now();
-    return {
-      headhunter: { state: 'paused', reason: 'выросла капча — нужна ручная проверка', checkedAt: new Date(now - 13 * 60000).toISOString(), attempts: 0 },
-      linkedin: { state: 'paused', reason: 'сменился статус сессии — требуется повторный вход', checkedAt: new Date(now - 21 * 60000).toISOString(), attempts: 0 },
-      habr_career: { state: 'error', reason: 'таймаут ответа парсера (15 000 мс)', checkedAt: new Date(now - 14 * 60000).toISOString(), attempts: 0 },
-      llm: { state: 'paused', reason: 'закончились лимиты/кредиты провайдера', checkedAt: new Date(now - 9 * 60000).toISOString(), attempts: 0 },
-      telegram: { state: 'ok', checkedAt: new Date(now - 5 * 60000).toISOString(), attempts: 0 },
-      avito: { state: 'ok', checkedAt: new Date(now - 5 * 60000).toISOString(), attempts: 0 },
-      geekjob: { state: 'ok', checkedAt: new Date(now - 5 * 60000).toISOString(), attempts: 0 },
-      getmatch: { state: 'ok', checkedAt: new Date(now - 5 * 60000).toISOString(), attempts: 0 }
-    };
+    return {};
   }
   function defaultState() {
     return {
@@ -308,8 +298,8 @@
       versions: [],
       profileStates: {},
       activeProfileId: '__default__',
-      logs: seedLogs(),
-      queue: { parsing: 12, scoring: 4, latency: 184, active: true },
+      logs: [],
+      queue: { parsing: 0, scoring: 0, latency: 0, active: false },
       healthCheck: null,
       ui: {}
     };
@@ -894,12 +884,12 @@
     if (bt.debounceMs === '' || bt.debounceMs == null || !isFinite(Number(bt.debounceMs)) || Number(bt.debounceMs) < 100 || Number(bt.debounceMs) > 5000) {
       issues.push({
         code: 'batch_timing', path: 'batch_debounce', field: 'batch_debounce', section: 'automation',
-        message: 'Debounce батча должен быть от 100 до 5000 мс'
+        message: 'Задержка сохранения должна быть от 100 до 5000 мс'
       });
     } else if (Number(bt.maxWaitMs) < Number(bt.debounceMs)) {
       issues.push({
         code: 'batch_timing', path: 'batch_debounce', field: 'batch_debounce', section: 'automation',
-        message: 'Max wait батча не может быть меньше debounce'
+        message: 'Максимальное ожидание не может быть меньше задержки сохранения'
       });
     }
     var sw = (AUT.filterPolicy && AUT.filterPolicy.softWeights) || {};
@@ -908,7 +898,7 @@
       if (!isFinite(v) || v < 0 || v > 3) {
         issues.push({
           code: 'soft_weight', path: 'soft_' + k, field: 'soft_' + k, section: 'automation',
-          message: 'Вес Soft-фильтра «' + SOFT_WEIGHT_LABELS[k] + '» — от 0 до 3'
+          message: 'Вес оценки «' + SOFT_WEIGHT_LABELS[k] + '» — от 0 до 3'
         });
       }
     });
@@ -1004,15 +994,15 @@
     var bt = batchConfig();
     if (filterBatch.count > 0) {
       chip.className = 'aut-batch-chip is-pending';
-      chip.innerHTML = '<span class="aut-batch-dot"></span>Пакет: ' + filterBatch.count + ' изм. · debounce ' + bt.debounceMs + ' мс';
+      chip.innerHTML = '<span class="aut-batch-dot"></span>Сохраняем: ' + filterBatch.count + ' изм. · задержка ' + bt.debounceMs + ' мс';
       chip.hidden = false;
     } else if (filterBatch.lastAt && Date.now() - filterBatch.lastAt < 4500) {
       chip.className = 'aut-batch-chip is-saved';
-      chip.innerHTML = icon('check', 11) + 'Пакет сохранён: ' + filterBatch.lastCount + ' изм.' + (filterBatch.lastUnits > 1 ? ' · ' + filterBatch.lastUnits + ' секц.' : '');
+      chip.innerHTML = icon('check', 11) + 'Сохранено: ' + filterBatch.lastCount + ' изм.' + (filterBatch.lastUnits > 1 ? ' · ' + filterBatch.lastUnits + ' секц.' : '');
       chip.hidden = false;
     } else if (bt.enabled !== false) {
       chip.className = 'aut-batch-chip';
-      chip.innerHTML = 'Debounce ' + bt.debounceMs + ' мс';
+      chip.innerHTML = 'Задержка сохранения ' + bt.debounceMs + ' мс';
       chip.hidden = false;
     } else {
       chip.hidden = true;
@@ -1073,11 +1063,7 @@
   var queueTimer = 0;
   function queueChipHtml(compact) {
     var q = AUT.queue || { parsing: 12, scoring: 4, latency: 184, active: true };
-    return '<button type="button" class="aut-queue-chip' + (q.active ? ' is-active' : '') + '" data-aut="open-logs" title="Очередь задач: парсинг и LLM-скоринг · открыть логи последнего прогона">' +
-      '<span class="aut-queue-pulse"></span>' +
-      '<span class="aut-queue-labels">Очередь <b>' + esc(q.parsing) + '</b> парс <span class="aut-queue-sep">/</span> <b>' + esc(q.scoring) + '</b> ИИ</span>' +
-      '<span class="aut-queue-sep">·</span><em>ср. ' + esc(q.latency) + ' ms</em>' +
-      '</button>';
+    return '';
   }
   function ensureHeaderTools() {
     var hero = qs('.sh-hero');
@@ -1086,18 +1072,14 @@
     if (meta && !qs('.aut-hero-meta-tools', meta)) {
       var tools = document.createElement('div');
       tools.className = 'aut-hero-meta-tools';
-      tools.innerHTML = queueChipHtml() +
-        '<button type="button" class="aut-tool-btn" data-aut="open-history" title="История версий настроек">' + icon('history', 14) + '<span>История</span></button>' +
-        '<button type="button" class="aut-tool-btn" data-aut="open-health" title="Проверить все ключи и сессии">' + icon('key', 14) + '<span>Ключи</span></button>';
+      tools.innerHTML = '<button type="button" class="aut-tool-btn" data-aut="open-history" title="История версий настроек">' + icon('history', 14) + '<span>История</span></button>';
       var refreshBtn = qs('.sh-refresh-btn', meta);
       if (refreshBtn) meta.insertBefore(tools, refreshBtn); else meta.insertBefore(tools, meta.firstChild);
     }
     if (!qs('.aut-mobile-strip', hero)) {
       var strip = document.createElement('div');
       strip.className = 'aut-mobile-strip';
-      strip.innerHTML = queueChipHtml(true) +
-        '<button type="button" class="aut-tool-btn" data-aut="open-history" aria-label="История версий" title="История версий">' + icon('history', 14) + '<span>История</span></button>' +
-        '<button type="button" class="aut-tool-btn" data-aut="open-health" aria-label="Проверить ключи" title="Проверить ключи">' + icon('key', 14) + '<span>Ключи</span></button>';
+      strip.innerHTML = '<button type="button" class="aut-tool-btn" data-aut="open-history" aria-label="История версий" title="История версий">' + icon('history', 14) + '<span>История</span></button>';
       hero.appendChild(strip);
     }
     updateQueueChips();
@@ -1113,25 +1095,13 @@
   }
   function startQueuePulse() {
     clearInterval(queueTimer);
-    queueTimer = setInterval(function () {
-      if (document.hidden) return;
-      if (!AUT.queue || !AUT.queue.active) return;
-      var t = Date.now() / 1000;
-      var p = 10 + Math.round((Math.sin(t * 0.7) + 1) * 3);
-      var s = 3 + Math.round((Math.sin(t * 1.1 + 1.4) + 1) * 2);
-      var lat = 172 + Math.round((Math.cos(t * 0.9) + 1) * 14);
-      AUT.queue.parsing = p;
-      AUT.queue.scoring = s;
-      AUT.queue.latency = lat;
-      updateQueueChips();
-      updateWindowsUI();
-      updateBatchChip();
-    }, 2200);
+    queueTimer = 0;
   }
 
   /* ────────────────────────────── sticky diff bar ────────────────────────────── */
   var lastDiff = null;
   function ensureDiffBar() {
+    return;
     if (qs('#autDiffBar')) return;
     var el = document.createElement('div');
     el.id = 'autDiffBar';
@@ -1184,17 +1154,7 @@
   var diffDebounce = 0;
   function refreshDiffUI(immediate) {
     clearTimeout(diffDebounce);
-    var run = function () {
-      if (!snap()) return;
-      var d = computeDiff();
-      lastDiff = AUT.lastDiff = d;
-      renderDiffChips(d);
-      renderDiffPop(d);
-      updatePolicyStats();
-      refreshZeroState();
-      updateBatchChip();
-    };
-    if (immediate) run(); else diffDebounce = setTimeout(run, 140);
+    updatePolicyStats();
   }
   function toggleDiffPop(force) {
     var bar = qs('#autDiffBar');
@@ -1209,8 +1169,8 @@
   function ruleConditionText(rule) {
     var c = rule.condition || {};
     if (c.type === 'company_in_blacklist') return 'компания в чёрном списке';
-    if (c.type === 'match_score') return 'оценка ИИ > ' + (c.value != null ? c.value : 8);
-    if (c.type === 'salary') return 'зарплата > медианы';
+    if (c.type === 'match_score') return 'оценка ИИ выше ' + (c.value != null ? c.value : 8);
+    if (c.type === 'salary') return 'зарплата выше медианы';
     return '';
   }
   function rulesCardHtml() {
@@ -1236,7 +1196,7 @@
       var scoreInput = c.type === 'match_score'
         ? '<input class="aut-input aut-score" type="number" min="0" max="10" step="0.1" value="' + esc(v) + '" data-aut="rule-score" data-rule-id="' + esc(r.id) + '" aria-label="Порог оценки ИИ">'
         : '';
-      var condVal = c.type === 'salary' ? '<span class="aut-badge info">median</span>' : '';
+      var condVal = c.type === 'salary' ? '<span class="aut-badge info">медиана</span>' : '';
       return '<div class="aut-rule' + (r.enabled ? '' : ' is-off') + '" draggable="true" data-aut-rule="' + esc(r.id) + '" data-aut-drag-list="rules">' +
         '<div class="aut-rule-top">' +
         '<button type="button" class="aut-grip" data-aut-drag-handle title="Перетащить правило" aria-label="Перетащить правило">' + icon('grip', 14) + '</button>' +
@@ -1246,8 +1206,8 @@
         '<span class="aut-keyword">Если</span>' +
         '<select class="aut-select aut-cond" data-aut="rule-cond" data-rule-id="' + esc(r.id) + '" aria-label="Условие правила">' +
         '<option value="company_in_blacklist"' + (c.type === 'company_in_blacklist' ? ' selected' : '') + '>компания в чёрном списке</option>' +
-        '<option value="match_score"' + (c.type === 'match_score' ? ' selected' : '') + '>match_score > N</option>' +
-        '<option value="salary"' + (c.type === 'salary' ? ' selected' : '') + '>salary > median</option>' +
+        '<option value="match_score"' + (c.type === 'match_score' ? ' selected' : '') + '>оценка ИИ выше порога</option>' +
+        '<option value="salary"' + (c.type === 'salary' ? ' selected' : '') + '>зарплата выше медианы</option>' +
         '</select>' + scoreInput + condVal +
         '</div>' +
         '<div class="aut-rule-line aut-rule-line-then">' +
@@ -1275,7 +1235,7 @@
       '<div class="sh-card-sub">Один отклик на вакансию — только по площадке с высшим приоритетом</div></div>' +
       '</div><div class="sh-card-body">' +
       '<div class="aut-priority-list" data-aut="priority-list" data-aut-drag-list="priority" id="autPriorityList">' + priorityListHtml() + '</div>' +
-      '<div class="aut-card-footnote">' + icon('info', 13) + '<span>Если вакансия найдена на нескольких площадках, отклик уходит только по <b>первой</b> в списке. Остальные помечаются как дубликаты в Dry-Run.</span></div>' +
+      '<div class="aut-card-footnote">' + icon('info', 13) + '<span>Если вакансия найдена на нескольких площадках, отклик уходит только по <b>первой</b> в списке. Остальные считаются дубликатами и пропускаются при отборе.</span></div>' +
       '</div></section>';
   }
   function priorityListHtml() {
@@ -1301,26 +1261,26 @@
     var softChips = SOFT_FILTER_LABELS.map(function (h) {
       return '<span class="aut-rule-chip soft">' + esc(h[1]) + '<em>−' + Number(sw[h[0]] || 0).toFixed(1) + '</em></span>';
     }).join('');
-    return '<section class="sh-card sh-col-12 aut-policy-card" id="aut-policy-card" style="--cat:#8FA3BF;--i:3" data-search="hard soft фильтры match score жесткий отсев веса">' +
+    return '<section class="sh-card sh-col-12 aut-policy-card" id="aut-policy-card" style="--cat:#8FA3BF;--i:3" data-search="правила отбора обязательные условия оценка ии веса">' +
       '<div class="sh-card-head">' +
       '<span class="sh-ic" style="--ic:#8FA3BF">' + icon('filter', 20) + '</span>' +
-      '<div class="sh-card-titles"><div class="sh-card-title">Фильтры: Hard и Soft<span class="sh-card-badge" data-aut="policy-stats">Hard → отсев · Soft → Match Score</span></div>' +
-      '<div class="sh-card-sub">Hard отсеивает сразу. Soft не отбрасывает вакансию, а снижает итоговый Match Score</div></div>' +
+      '<div class="sh-card-titles"><div class="sh-card-title">Как работает отбор<span class="sh-card-badge" data-aut="policy-stats">Обязательные условия · оценка ИИ</span></div>' +
+      '<div class="sh-card-sub">Обязательные условия отсеивают вакансию сразу, а оценка ИИ снижает балл совпадения</div></div>' +
       '<button type="button" class="aut-btn sm aut-card-head-btn" data-aut="open-advanced">' + icon('sliders', 12) + ' Веса →</button>' +
       '</div><div class="sh-card-body">' +
       '<div class="aut-policy-grid">' +
-      '<div class="aut-policy-col"><div class="aut-policy-col-head"><span class="aut-badge hard">Hard</span><span>жёсткий отсев</span></div><div class="aut-rule-chips">' + hardChips + '</div><p class="aut-card-footnote">' + icon('stop', 12) + '<span>Вакансия исчезает из выдачи до расчёта Match Score. Правила «Пропустить» и дубликаты — тоже Hard.</span></p></div>' +
-      '<div class="aut-policy-col"><div class="aut-policy-col-head"><span class="aut-badge soft">Soft</span><span>влияют на Match Score</span></div><div class="aut-rule-chips">' + softChips + '</div><p class="aut-card-footnote">' + icon('activity', 12) + '<span>Несовпадение снижает Match Score; отсев только если итоговый балл ниже порога из «Лимитов и оценки ИИ».</span></p></div>' +
+      '<div class="aut-policy-col"><div class="aut-policy-col-head"><span class="aut-badge hard">Обязательные</span><span>отсев сразу</span></div><div class="aut-rule-chips">' + hardChips + '</div><p class="aut-card-footnote">' + icon('stop', 12) + '<span>Вакансия не попадает в отбор. Правила «Пропустить» и дубликаты — тоже обязательные условия.</span></p></div>' +
+      '<div class="aut-policy-col"><div class="aut-policy-col-head"><span class="aut-badge soft">Оценка ИИ</span><span>влияет на балл совпадения</span></div><div class="aut-rule-chips">' + softChips + '</div><p class="aut-card-footnote">' + icon('activity', 12) + '<span>Несовпадение снижает балл совпадения; отсев только если итоговый балл ниже порога из «Лимитов и оценки ИИ».</span></p></div>' +
       '</div></div></section>';
   }
   function updatePolicyStats() {
     var el = qs('[data-aut="policy-stats"]');
     if (!el) return;
     var d = lastDiff;
-    if (!d) { el.textContent = 'Hard → отсев · Soft → Match Score'; return; }
+    if (!d) { el.textContent = 'Обязательные условия · оценка ИИ'; return; }
     var hardKeys = ['keywords', 'stop', 'blacklist', 'rule', 'duplicate'];
     var hard = (d.reasons || []).reduce(function (n, r) { return n + (hardKeys.indexOf(r.key) >= 0 ? r.count : 0); }, 0);
-    el.textContent = 'Hard-отсев: ' + hard + ' · Soft изменил скор: ' + (d.softAffected || 0);
+    el.textContent = 'Отсеяно: ' + hard + ' · оценка ИИ изменила балл у ' + (d.softAffected || 0);
   }
 
   /* ────────────────────────────── sparkline 7 дней ────────────────────────────── */
@@ -1335,16 +1295,7 @@
     return vals;
   }
   function sparklineHtml(platform) {
-    var vals = trendValues(platform);
-    var w = 64, h = 22, pad = 2;
-    var max = Math.max.apply(null, vals), min = Math.min.apply(null, vals), range = (max - min) || 1;
-    var pts = vals.map(function (v, i) {
-      return [pad + i * (w - pad * 2) / 6, h - pad - ((v - min) / range) * (h - pad * 2)];
-    });
-    var d = 'M' + pts.map(function (p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' L');
-    var area = d + ' L' + (w - pad) + ' ' + (h - pad) + ' L' + pad + ' ' + (h - pad) + ' Z';
-    var last = pts[pts.length - 1];
-    return '<span class="aut-spark-wrap" title="Тренд за 7 дней: ' + vals.join(' → ') + '"><svg class="aut-spark" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" aria-hidden="true"><path class="aut-spark-area" d="' + area + '"/><path class="aut-spark-line" d="' + d + '"/><circle class="aut-spark-dot" cx="' + last[0].toFixed(1) + '" cy="' + last[1].toFixed(1) + '" r="1.7"/></svg><em>7 дн.</em></span>';
+    return '';
   }
 
   /* ────────────────────────────── окна парсинга / отправки ────────────────────────────── */
@@ -1519,7 +1470,7 @@
       '<div class="sh-card-head">' +
       '<span class="sh-ic" style="--ic:#9AA8B8">' + icon('mail', 20) + '</span>' +
       '<div class="sh-card-titles"><div class="sh-card-title">Резюме и письма по связкам<span class="sh-card-badge" data-aut="bindings-count">' + (AUT.bindings || []).length + ' связок</span></div>' +
-      '<div class="sh-card-sub">Для пары «площадка + запрос» — своё резюме и шаблон письма; связка видна в Trace решения</div></div>' +
+      '<div class="sh-card-sub">Для пары «площадка + запрос» — своё резюме и шаблон письма, которые применяются при отборе</div></div>' +
       '<div class="aut-card-head-actions"><button type="button" class="aut-btn sm" data-aut="open-advanced">' + icon('edit', 12) + ' Шаблоны</button>' +
       '<button type="button" class="aut-btn primary sm" data-aut="open-binding-add">' + icon('plus', 12) + ' Связка</button></div>' +
       '</div><div class="sh-card-body">' +
@@ -1629,7 +1580,7 @@
     (AUT.rules || []).filter(function (r) { return r.enabled && r.action === 'skip'; }).forEach(function (r) {
       add({ kind: 'rule', id: r.id, label: 'Отключить правило-пропуск «' + ruleConditionText(r) + '»', priority: order('rule') });
     });
-    if (!actions.length) add({ kind: 'reset-soft', label: 'Сбросить Soft-веса к значениям по умолчанию', priority: 1 });
+    if (!actions.length) add({ kind: 'reset-soft', label: 'Сбросить веса оценки по умолчанию', priority: 1 });
     actions.sort(function (a, b) { return (a.priority == null ? 99 : a.priority) - (b.priority == null ? 99 : b.priority); });
     return actions.slice(0, 4);
   }
@@ -1741,21 +1692,21 @@
   function reliabilityCardHtml() {
     var cfg = autCfg();
     var issues = collectIssues();
-    return '<section class="sh-card sh-col-12 aut-reliability-card" id="aut-reliability-card" style="--cat:#7FA99B;--i:8" data-search="валидация надёжность ретраи прокси схема pydantic json schema дополнительно">' +
+    return '<section class="sh-card sh-col-12 aut-reliability-card" id="aut-reliability-card" style="--cat:#7FA99B;--i:8" data-search="проверка настроек валидация надёжность повторы прокси дополнительно">' +
       '<div class="sh-card-head">' +
       '<span class="sh-ic" style="--ic:#7FA99B">' + icon('shield', 20) + '</span>' +
-      '<div class="sh-card-titles"><div class="sh-card-title">Надёжность и валидация<span class="sh-card-badge">UI + Pydantic / JSON Schema</span></div>' +
-      '<div class="sh-card-sub">Единая схема проверки: битая секция блокирует только своё сохранение, остальные настройки сохраняются</div></div>' +
+      '<div class="sh-card-titles"><div class="sh-card-title">Проверка настроек<span class="sh-card-badge">Автопроверка</span></div>' +
+      '<div class="sh-card-sub">Ошибки подсвечиваются сразу; остальные разделы при этом продолжают сохраняться</div></div>' +
       '<button type="button" class="aut-btn sm aut-card-head-btn" data-aut="open-advanced">' + icon('sliders', 12) + ' Дополнительно</button>' +
       '</div><div class="sh-card-body">' +
-      '<details class="aut-adv aut-rel-adv"><summary>Дополнительно: интервал ретраев и прокси</summary>' +
+      '<details class="aut-adv aut-rel-adv"><summary>Дополнительно: повторы запросов и прокси</summary>' +
       '<div class="aut-rel-grid">' +
       '<div class="aut-rel-field" data-aut-field-wrap="retry">' +
-      '<div class="aut-field-label"><span>Интервал ретраев</span><span class="aut-field-hint">пустой интервал запрещён</span></div>' +
+      '<div class="aut-field-label"><span>Пауза между повторами</span><span class="aut-field-hint">пустое значение запрещено</span></div>' +
       '<div class="aut-retry-row">' +
-      '<div class="aut-input-wrap"><input class="aut-input" type="number" min="1" max="3600" step="1" value="' + esc(cfg.retry_interval_min == null ? '' : cfg.retry_interval_min) + '" data-aut-input="retry_interval_min" aria-label="Минимальный интервал ретраев, сек"><em>от, сек</em></div>' +
+      '<div class="aut-input-wrap"><input class="aut-input" type="number" min="1" max="3600" step="1" value="' + esc(cfg.retry_interval_min == null ? '' : cfg.retry_interval_min) + '" data-aut-input="retry_interval_min" aria-label="Минимальная пауза между повторами, сек"><em>от, сек</em></div>' +
       '<span class="aut-retry-dash">—</span>' +
-      '<div class="aut-input-wrap"><input class="aut-input" type="number" min="1" max="3600" step="1" value="' + esc(cfg.retry_interval_max == null ? '' : cfg.retry_interval_max) + '" data-aut-input="retry_interval_max" aria-label="Максимальный интервал ретраев, сек"><em>до, сек</em></div>' +
+      '<div class="aut-input-wrap"><input class="aut-input" type="number" min="1" max="3600" step="1" value="' + esc(cfg.retry_interval_max == null ? '' : cfg.retry_interval_max) + '" data-aut-input="retry_interval_max" aria-label="Максимальная пауза между повторами, сек"><em>до, сек</em></div>' +
       '</div></div>' +
       '<div class="aut-rel-field" data-aut-field-wrap="proxy">' +
       '<div class="aut-field-label"><span>Прокси для площадок</span><span class="aut-field-hint">http(s):// или socks5://</span></div>' +
@@ -1763,21 +1714,21 @@
       '</div></div></details>' +
       '<div class="aut-validation-summary' + (issues.length ? ' has-errors' : '') + '" data-aut="validation-summary">' + validationSummaryInner(issues) + '</div>' +
       '<div class="aut-schema-chips" aria-label="Схема валидации">' +
-      schemaChip('min_salary ≤ max_salary', issues.some(function (i) { return i.code === 'salary_range'; })) +
-      schemaChip('retry interval > 0', issues.some(function (i) { return i.code === 'retry_interval_empty' || i.code === 'retry_interval_order'; })) +
-      schemaChip('proxy URL', issues.some(function (i) { return i.code === 'proxy_url_invalid'; })) +
-      schemaChip('match_score ≤ suitability', issues.some(function (i) { return i.code === 'score_range'; })) +
-      schemaChip('окна парсинга/отправки', issues.some(function (i) { return i.code === 'window_time'; })) +
-      schemaChip('debounce ≥ 100 мс', issues.some(function (i) { return i.code === 'batch_timing'; })) +
+      schemaChip('зарплата от ≤ до', issues.some(function (i) { return i.code === 'salary_range'; })) +
+      schemaChip('пауза повторов > 0', issues.some(function (i) { return i.code === 'retry_interval_empty' || i.code === 'retry_interval_order'; })) +
+      schemaChip('адрес прокси', issues.some(function (i) { return i.code === 'proxy_url_invalid'; })) +
+      schemaChip('порог ИИ ≤ уверенного совпадения', issues.some(function (i) { return i.code === 'score_range'; })) +
+      schemaChip('окна парсинга и отправки', issues.some(function (i) { return i.code === 'window_time'; })) +
+      schemaChip('задержка сохранения ≥ 0,1 с', issues.some(function (i) { return i.code === 'batch_timing'; })) +
       '</div>' +
-      '<div class="aut-card-footnote">' + icon('sliders', 13) + '<span>Редкие параметры — веса Soft-фильтров, debounce и шаблоны писем — вынесены в <button type="button" class="aut-link" data-aut="open-advanced">«Дополнительно»</button>. Клиентская валидация синхронизирована с Pydantic-схемами <code>settings_automation.py</code>.</span></div>' +
+      '<div class="aut-card-footnote">' + icon('sliders', 13) + '<span>Веса оценки, задержка сохранения и шаблоны писем — в разделе <button type="button" class="aut-link" data-aut="open-advanced">«Дополнительно»</button>.</span></div>' +
       '</div></section>';
   }
   function validationSummaryInner(issues) {
-    if (!issues.length) return icon('check', 14) + '<span>Схема валидна — все секции можно сохранять.</span>';
+    if (!issues.length) return icon('check', 14) + '<span>Все настройки заполнены верно.</span>';
     var auto = issues.filter(function (i) { return i.section === 'automation'; });
     var text = issues.map(function (i) { return esc(i.message); }).join(' · ');
-    return icon('alert', 14) + '<span><b>Валидация:</b> ' + text + (auto.length ? ' · сохранение этой секции заблокировано.' : ' · битая секция не сохранится.') + '</span>';
+    return icon('alert', 14) + '<span><b>Проверьте настройки:</b> ' + text + (auto.length ? ' · сохранение этого раздела приостановлено.' : ' · раздел с ошибкой не сохранится.') + '</span>';
   }
   function schemaChip(label, bad) {
     return '<span class="aut-schema-chip' + (bad ? ' err' : ' ok') + '">' + icon(bad ? 'alert' : 'check', 10) + esc(label) + '</span>';
@@ -1794,8 +1745,7 @@
   }
   function aiToolsHtml() {
     return '<div class="aut-ai-tools">' +
-      '<div class="aut-ai-tools-note">' + icon('lock', 12) + ' Ключи показываются как <code>••••••••abcd</code> и не попадают в логи/экспорт без флага.</div>' +
-      '<button type="button" class="aut-btn sm" data-aut="open-health">' + icon('key', 12) + ' Проверить все ключи и сессии</button>' +
+      '<div class="aut-ai-tools-note">' + icon('lock', 12) + ' Ключи показываются как <code>••••••••abcd</code> и не попадают в экспорт.</div>' +
       '</div>';
   }
 
@@ -1825,7 +1775,7 @@
     return '<div class="aut-health-banner' + (isError ? ' is-error' : '') + '" data-aut-health="' + esc(platform) + '">' +
       '<span class="aut-health-ic">' + icon(isError ? 'alert' : 'pause', 17) + '</span>' +
       '<div class="aut-health-body">' +
-      '<div class="aut-health-title">' + title + '<span class="aut-badge ' + (isError ? 'err' : 'warn') + '">' + (isError ? 'Парсер: ошибка' : 'Paused') + '</span></div>' +
+      '<div class="aut-health-title">' + title + '<span class="aut-badge ' + (isError ? 'err' : 'warn') + '">' + (isError ? 'Парсер: ошибка' : 'На паузе') + '</span></div>' +
       '<div class="aut-health-sub">' + (isError ? 'Локальный error-boundary: сбой этой площадки не сбрасывает черновики других вкладок.' : 'Автопауза по сигналу здоровья: площадка не запускается до снятия паузы.') + checked + '</div>' +
       draftInfo +
       '</div>' +
@@ -1880,7 +1830,7 @@
     var platform = TAB_TO_PLATFORM[tab];
     if (!platform) return;
     var phost = qs('[data-aut-health-host="' + platform + '"]', panel);
-    if (!platformConnectedInSnap(platform)) {
+    if (!platformConnectedInSnap(platform) || (healthOf(platform).state || 'ok') === 'ok') {
       if (phost) phost.remove();
       return;
     }
@@ -1890,29 +1840,19 @@
   function injectExtensions(panel, tab) {
     if (!panel) return;
     if (tab === 'general') {
-      var bento = qs('.sh-bento', panel);
-      if (!bento) return;
       refreshHealthHost(panel, 'general');
-      var selection = qs('#card-selection', panel);
-      var insertBeforeSelection = function (html, id) {
-        if (qs('#' + id, panel)) return;
-        if (selection) selection.insertAdjacentHTML('beforebegin', html);
-        else bento.insertAdjacentHTML('beforeend', html);
-      };
-      insertBeforeSelection(rulesCardHtml(), 'aut-rules-card');
-      insertBeforeSelection(priorityCardHtml(), 'aut-priority-card');
-      insertBeforeSelection(policyCardHtml(), 'aut-policy-card');
-      insertBeforeSelection(windowsCardHtml(), 'aut-windows-card');
-      insertBeforeSelection(quotasCardHtml(), 'aut-quotas-card');
-      var limitsCard = qs('#card-limits', panel);
-      if (!qs('#aut-bindings-card', panel)) {
-        if (limitsCard) limitsCard.insertAdjacentHTML('beforebegin', bindingsCardHtml());
-        else bento.insertAdjacentHTML('beforeend', bindingsCardHtml());
-      }
-      var notes = qs('#card-notes', panel);
-      if (!qs('#aut-reliability-card', panel)) {
-        if (notes) notes.insertAdjacentHTML('beforebegin', reliabilityCardHtml());
-        else bento.insertAdjacentHTML('beforeend', reliabilityCardHtml());
+      var bento = qs('#shAutomationBento', panel);
+      if (bento) {
+        var appendOnce = function (id, html) {
+          if (!qs('#' + id, bento)) bento.insertAdjacentHTML('beforeend', html);
+        };
+        appendOnce('aut-rules-card', rulesCardHtml());
+        appendOnce('aut-priority-card', priorityCardHtml());
+        appendOnce('aut-policy-card', policyCardHtml());
+        appendOnce('aut-windows-card', windowsCardHtml());
+        appendOnce('aut-quotas-card', quotasCardHtml());
+        appendOnce('aut-bindings-card', bindingsCardHtml());
+        appendOnce('aut-reliability-card', reliabilityCardHtml());
       }
       var aiBody = qs('#card-ai .sh-card-body', panel);
       if (aiBody && !qs('.aut-ai-tools', aiBody)) aiBody.insertAdjacentHTML('beforeend', aiToolsHtml());
@@ -1921,59 +1861,7 @@
       if (bento2 && TAB_TO_PLATFORM[tab]) refreshHealthHost(panel, tab);
     }
   }
-  var FILTER_POLICY_BADGES = {
-    general: [
-      { sel: '[data-sh-group="search-formats"]', cls: 'soft', label: 'Soft' },
-      { sel: '[data-sh-multi="search.levels"]', cls: 'soft', label: 'Soft' },
-      { sel: '[data-sh-multi="search.employment_types"]', cls: 'soft', label: 'Soft' },
-      { sel: '[data-sh-select="search.posted_within_days"]', cls: 'soft', label: 'Soft' },
-      { sel: '[data-sh-toggle="search.only_with_salary"]', cls: 'soft', label: 'Soft' },
-      { sel: '[data-sh-toggle="search.apply_once_at_company"]', cls: 'hard', label: 'Hard' },
-      { sel: '[data-sh-chip-box="search.positions"]', cls: 'hard', label: 'Hard' },
-      { sel: '[data-sh-chip-box="search.title_blacklist"]', cls: 'hard', label: 'Hard' },
-      { sel: '[data-sh-chip-box="search.company_blacklist"]', cls: 'hard', label: 'Hard' }
-    ],
-    platform: [
-      { sel: '[data-sh-chip-box$=".search_positions"]', cls: 'hard', label: 'Hard' },
-      { sel: '[data-sh-select$=".qualification"]', cls: 'soft', label: 'Soft' },
-      { sel: '[data-sh-select$=".employment_type"]', cls: 'soft', label: 'Soft' },
-      { sel: '[data-sh-select$=".schedule"]', cls: 'soft', label: 'Soft' },
-      { sel: '[data-sh-input$=".salary_min"]', cls: 'soft', label: 'Soft' },
-      { sel: '[data-sh-input$=".salary_max"]', cls: 'soft', label: 'Soft' },
-      { sel: '[data-sh-toggle$=".filter_remote"]', cls: 'soft', label: 'Soft' }
-    ]
-  };
-  function addPolicyBadge(host, cls, label) {
-    if (!host) return;
-    var labelEl = qs('.sh-field-label', host) || qs('.sh-row-title', host) || qs('.aut-field-label', host);
-    if (!labelEl || qs('[data-aut-policy-badge]', labelEl)) return;
-    var span = document.createElement('span');
-    span.className = 'aut-policy-badge ' + cls;
-    span.dataset.autPolicyBadge = '1';
-    span.textContent = label;
-    span.title = cls === 'hard' ? 'Hard-фильтр: жёсткий отсев' : 'Soft-фильтр: влияет на Match Score';
-    if (labelEl.tagName === 'DIV') {
-      var wrap = document.createElement('span');
-      wrap.className = 'aut-label-with-badge';
-      labelEl.appendChild(wrap);
-      wrap.appendChild(span);
-    } else {
-      labelEl.appendChild(span);
-    }
-  }
-  function decorateFilterBadges(panel, tab) {
-    if (!panel) return;
-    var defs;
-    if (tab === 'general') defs = FILTER_POLICY_BADGES.general;
-    else if (TAB_TO_PLATFORM[tab]) defs = FILTER_POLICY_BADGES.platform;
-    else return;
-    defs.forEach(function (d) {
-      qsa(d.sel, panel).forEach(function (el) {
-        var host = el.closest('.sh-field') || el.closest('.sh-row') || el.closest('.sh-mini-field') || el.parentElement;
-        addPolicyBadge(host, d.cls, d.label);
-      });
-    });
-  }
+  /* Подписи «Hard/Soft» убраны: объяснение отбора — в карточке «Как работает отбор». */
   function decorateProgressiveDisclosure(panel, tab) {
     if (!panel) return;
     var wrapIntoDetails = function (cardSel, nodeSel, summaryText, key) {
@@ -1999,10 +1887,10 @@
       body.appendChild(det);
     };
     if (tab === 'hh') {
-      wrapIntoDetails('#hh-schedule', '[data-sh-toggle="hh.schedule.bump"], [data-sh-toggle="hh.schedule.reply"], [data-sh-toggle="hh.schedule.notify"]', 'Дополнительно: поднятие резюме и автоответы', 'hh-extra');
+      wrapIntoDetails('#hh-schedule', '[data-sh-toggle="hh.schedule.bump"], [data-sh-toggle="hh.schedule.reply"], [data-sh-toggle="hh.schedule.notify"]', 'Ещё настройки: поднятие резюме и автоответы', 'hh-extra');
     } else if (tab === 'telegram') {
-      wrapIntoDetails('#tg-watch', '.sh-mini-grid.sh-mini-grid-3', 'Дополнительно: глубина истории и лимиты постов', 'tg-watch-extra');
-      wrapIntoDetails('#tg-auto', '.sh-mini-grid:not(.sh-mini-grid-3), .sh-field', 'Дополнительно: задержки и шаблон сообщения', 'tg-auto-extra');
+      wrapIntoDetails('#tg-watch', '.sh-mini-grid.sh-mini-grid-3', 'Ещё настройки: глубина истории и лимиты постов', 'tg-watch-extra');
+      wrapIntoDetails('#tg-auto', '.sh-mini-grid:not(.sh-mini-grid-3), .sh-field', 'Ещё настройки: задержки и шаблон сообщения', 'tg-auto-extra');
     }
     qsa('.aut-rare-block', panel).forEach(function (det) {
       if (qs('.aut-invalid', det)) det.open = true;
@@ -2014,9 +1902,11 @@
       var id = row.dataset.shDistRow;
       var plat = qs('.sh-dist-plat', row);
       if (!plat || !id || qs('.aut-dist-spark', plat)) return;
+      var sparkHtml = sparklineHtml(id);
+      if (!sparkHtml) return;
       var span = document.createElement('span');
       span.className = 'aut-dist-spark';
-      span.innerHTML = sparklineHtml(id);
+      span.innerHTML = sparkHtml;
       plat.appendChild(span);
     });
   }
@@ -2052,10 +1942,10 @@
         var row = document.createElement('div');
         row.className = 'aut-override-row';
         if (differs) {
-          row.innerHTML = '<span class="aut-badge override" title="Значение отличается от общего">Override</span>' +
-            '<button type="button" class="aut-link" data-aut="reset-global" data-path="' + esc(o.path) + '" data-global="' + esc(o.globalPath) + '">Reset to global</button>';
+          row.innerHTML = '<span class="aut-badge override" title="Значение отличается от общего">Своё значение</span>' +
+            '<button type="button" class="aut-link" data-aut="reset-global" data-path="' + esc(o.path) + '" data-global="' + esc(o.globalPath) + '">Вернуть общее</button>';
         } else if (inherited) {
-          row.innerHTML = '<span class="aut-inherit-note">Наследует общие: ' + esc((Array.isArray(glob) ? glob.slice(0, 2).join(', ') : '') || 'все должности') + '</span>';
+          row.innerHTML = '<span class="aut-inherit-note">Как в общих настройках: ' + esc((Array.isArray(glob) ? glob.slice(0, 2).join(', ') : '') || 'все должности') + '</span>';
         }
         var label = qs('.sh-field-label', field);
         if (label && label.nextSibling) field.insertBefore(row, label.nextSibling); else field.insertBefore(row, box);
@@ -2068,8 +1958,8 @@
         if (!differs) return;
         var row2 = document.createElement('div');
         row2.className = 'aut-override-row';
-        row2.innerHTML = '<span class="aut-badge override" title="Отличается от общего лимита">Override</span>' +
-          '<button type="button" class="aut-link" data-aut="reset-global" data-path="' + esc(o.path) + '" data-global="' + esc(o.globalPath) + '">Reset to global</button>';
+        row2.innerHTML = '<span class="aut-badge override" title="Отличается от общего лимита">Своё значение</span>' +
+          '<button type="button" class="aut-link" data-aut="reset-global" data-path="' + esc(o.path) + '" data-global="' + esc(o.globalPath) + '">Вернуть общее</button>';
         wrap.appendChild(row2);
       } else if (o.type === 'toggle') {
         var sw = qs('[data-sh-toggle="' + o.path + '"]', panel);
@@ -2081,8 +1971,8 @@
         if (!differs) return;
         var orow = document.createElement('div');
         orow.className = 'aut-override-row';
-        orow.innerHTML = '<span class="aut-badge override" title="Отличается от общей настройки">Override</span>' +
-          '<button type="button" class="aut-link" data-aut="reset-global" data-path="' + esc(o.path) + '" data-global="' + esc(o.globalPath) + '">Reset to global</button>';
+        orow.innerHTML = '<span class="aut-badge override" title="Отличается от общей настройки">Своё значение</span>' +
+          '<button type="button" class="aut-link" data-aut="reset-global" data-path="' + esc(o.path) + '" data-global="' + esc(o.globalPath) + '">Вернуть общее</button>';
         textWrap.appendChild(orow);
       }
     });
@@ -2149,7 +2039,7 @@
       var body = qs('.sh-card-body', row.card) || row.card;
       var div = document.createElement('div');
       div.className = 'aut-section-error';
-      div.innerHTML = icon('alert', 13) + '<span><b>Секция не сохранена:</b> ' + esc(row.messages.join(' · ')) + '</span>';
+      div.innerHTML = icon('alert', 13) + '<span><b>Раздел не сохранён:</b> ' + esc(row.messages.join(' · ')) + '</span>';
       body.insertBefore(div, body.firstChild);
     });
     if (issues.some(function (i) { return i.section === 'automation'; })) {
@@ -2177,7 +2067,7 @@
     var head = qs('#shHeaderState');
     if (head) {
       if (issues.length) {
-        head.textContent = 'Сохранено частично · ошибок: ' + issues.length;
+        head.textContent = 'Проверьте выделенные поля · ошибок: ' + issues.length;
         head.classList.add('error');
         var dot = qs('#shSaveDot');
         if (dot) dot.style.background = '#FF5B3A';
@@ -2192,7 +2082,7 @@
     if (!head) return;
     var issues = collectIssues();
     if (issues.length) {
-      var txt = 'Сохранено частично · ошибок: ' + issues.length;
+      var txt = 'Проверьте выделенные поля · ошибок: ' + issues.length;
       if (head.textContent !== txt) head.textContent = txt;
       if (!head.classList.contains('error')) head.classList.add('error');
       var dot = qs('#shSaveDot');
@@ -2222,7 +2112,6 @@
     try {
       injectExtensions(panel, tab);
       decorateOverrides(panel, tab);
-      decorateFilterBadges(panel, tab);
       decorateProgressiveDisclosure(panel, tab);
       decorateDistributionSparklines(panel);
       decorateDirtyFromDrafts(panel, tab);
@@ -2251,7 +2140,7 @@
         // re-inject only missing extension nodes; safe/idempotent
         var tab = panel.dataset.tab;
         var needs = false;
-        if (tab === 'general') needs = !qs('#aut-rules-card', panel) && !!qs('.sh-bento', panel) && !qs('.aut-local-error', panel);
+        if (tab === 'general') needs = !!qs('#shAutomationBento', panel) && !qs('#aut-rules-card', panel) && !qs('.aut-local-error', panel);
         else if (TAB_TO_PLATFORM[tab]) needs = !!qs('.sh-bento', panel) && !qs('[data-aut-health-host]', panel);
         if (needs) onPanelRendered(panel, tab);
         else {
@@ -2635,33 +2524,33 @@
     var bt = batchConfig();
     var templates = AUT.letterTemplates || defaultLetterTemplates();
     var softFields = Object.keys(SOFT_WEIGHT_LABELS).map(function (k) {
-      return '<label class="aut-rel-field"><span class="aut-field-label"><span>' + esc(SOFT_WEIGHT_LABELS[k]) + '</span><span class="aut-field-hint">−к скору</span></span>' +
-        '<div class="aut-input-wrap"><input class="aut-input" type="number" min="0" max="3" step="0.1" value="' + esc(sw[k]) + '" data-aut-soft="' + k + '" aria-label="Вес Soft-фильтра ' + esc(SOFT_WEIGHT_LABELS[k]) + '"><em>балл</em></div></label>';
+      return '<label class="aut-rel-field"><span class="aut-field-label"><span>' + esc(SOFT_WEIGHT_LABELS[k]) + '</span><span class="aut-field-hint">−к оценке</span></span>' +
+        '<div class="aut-input-wrap"><input class="aut-input" type="number" min="0" max="3" step="0.1" value="' + esc(sw[k]) + '" data-aut-soft="' + k + '" aria-label="Вес оценки ' + esc(SOFT_WEIGHT_LABELS[k]) + '"><em>балл</em></div></label>';
     }).join('');
     var templateRows = templates.map(function (t) {
       return '<div class="aut-template-row" data-template-id="' + esc(t.id) + '">' +
-        '<div class="aut-template-head"><span class="aut-badge">' + esc(t.style || 'neutral') + '</span>' +
+        '<div class="aut-template-head"><span class="aut-badge">' + esc(({ memorable: 'запоминающийся', neutral: 'нейтральный', classic: 'классический' })[t.style] || t.style || 'обычный') + '</span>' +
         '<input class="aut-input" type="text" value="' + esc(t.name) + '" data-aut-template-name="' + esc(t.id) + '" aria-label="Название шаблона"></div>' +
         '<textarea class="aut-textarea" rows="3" data-aut-template-text="' + esc(t.id) + '" aria-label="Текст шаблона письма">' + esc(t.text || '') + '</textarea>' +
         '</div>';
     }).join('');
     var body = '<div class="aut-adv-wrap">' +
-      '<section class="aut-adv-section"><div class="aut-adv-title">Веса Soft-фильтров<span>снижают Match Score, а не отсеивают</span></div>' +
+      '<section class="aut-adv-section"><div class="aut-adv-title">Веса оценки<span>снижают балл совпадения, а не отсеивают</span></div>' +
       '<div class="aut-soft-grid">' + softFields + '</div>' +
-      '<p class="aut-card-footnote">' + icon('info', 12) + '<span>0 — Soft-фильтр не влияет на оценку. Итоговый Match Score сравнивается с порогом из «Лимиты и оценка ИИ».</span></p></section>' +
-      '<section class="aut-adv-section"><div class="aut-adv-title">Debounce и батчинг фильтров<span>сохранение пачкой после паузы</span></div>' +
+      '<p class="aut-card-footnote">' + icon('info', 12) + '<span>0 — фильтр не влияет на оценку. Итоговый балл сравнивается с порогом из «Лимитов и оценки ИИ».</span></p></section>' +
+      '<section class="aut-adv-section"><div class="aut-adv-title">Задержка сохранения<span>чтобы не отправлять запрос на каждое нажатие</span></div>' +
       '<div class="aut-rel-grid">' +
-      '<label class="aut-rel-field"><span class="aut-field-label"><span>Debounce</span><span class="aut-field-hint">пауза перед сохранением</span></span><div class="aut-input-wrap"><input class="aut-input" type="number" min="100" max="5000" step="50" value="' + esc(bt.debounceMs) + '" data-aut-input="batch_debounce" aria-label="Debounce сохранения фильтров, мс"><em>мс</em></div></label>' +
-      '<label class="aut-rel-field"><span class="aut-field-label"><span>Max wait</span><span class="aut-field-hint">максимум ожидания</span></span><div class="aut-input-wrap"><input class="aut-input" type="number" min="300" max="10000" step="50" value="' + esc(bt.maxWaitMs) + '" data-aut-input="batch_max_wait" aria-label="Максимальное ожидание батча, мс"><em>мс</em></div></label>' +
+      '<label class="aut-rel-field"><span class="aut-field-label"><span>Пауза перед сохранением</span><span class="aut-field-hint">от 0,1 до 5 секунд</span></span><div class="aut-input-wrap"><input class="aut-input" type="number" min="100" max="5000" step="50" value="' + esc(bt.debounceMs) + '" data-aut-input="batch_debounce" aria-label="Пауза перед сохранением фильтров, мс"><em>мс</em></div></label>' +
+      '<label class="aut-rel-field"><span class="aut-field-label"><span>Максимум ожидания</span><span class="aut-field-hint">дольше этого изменения не копятся</span></span><div class="aut-input-wrap"><input class="aut-input" type="number" min="300" max="10000" step="50" value="' + esc(bt.maxWaitMs) + '" data-aut-input="batch_max_wait" aria-label="Максимальное ожидание перед сохранением, мс"><em>мс</em></div></label>' +
       '</div>' +
-      '<div class="aut-toggle-line"><div><b>Батчинг включён</b><small>Изменения фильтров собираются в один пакет · сейчас ' + (bt.enabled === false ? 'выключен' : 'включён') + '</small></div>' +
-      '<button type="button" class="aut-mini-switch" role="switch" aria-checked="' + (bt.enabled !== false ? 'true' : 'false') + '" data-aut="batching-toggle" aria-label="Батчинг фильтров"><i></i></button></div></section>' +
+      '<div class="aut-toggle-line"><div><b>Собирать изменения пачкой</b><small>Несколько правок сохраняются одним запросом · сейчас ' + (bt.enabled === false ? 'выключено' : 'включено') + '</small></div>' +
+      '<button type="button" class="aut-mini-switch" role="switch" aria-checked="' + (bt.enabled !== false ? 'true' : 'false') + '" data-aut="batching-toggle" aria-label="Собирать изменения пачкой"><i></i></button></div></section>' +
       '<section class="aut-adv-section"><div class="aut-adv-title">Шаблоны писем<span>используются в связках площадка + запрос</span></div>' +
       '<div class="aut-template-list">' + templateRows + '</div></section>' +
       '</div>';
     openOverlay({
       side: 'right', width: 'wide', icon: 'sliders', color: '#8FA3BF',
-      title: 'Дополнительно', sub: 'Редкие параметры: веса Soft-фильтров, debounce/батчинг и шаблоны писем',
+      title: 'Дополнительно', sub: 'Веса оценки, задержка сохранения и шаблоны писем',
       view: 'advanced', body: body,
       foot: '<span>Изменения сохраняются автоматически</span><div class="aut-modal-foot-actions"><button type="button" class="aut-btn primary" data-aut="close-overlay">Готово</button></div>'
     });
@@ -3058,9 +2947,6 @@
     [
       { action: 'disable-scrapers', icon: 'stop', color: '#FF3B30', title: 'Отключить все скрейперы', sub: 'Выключить расписание и авто-запуск всех площадок', keys: 'отключить скрейперы парсеры площадки расписание стоп' },
       { action: 'copy-json-safe', icon: 'copy', color: '#38BDF8', title: 'Скопировать JSON без ключей', sub: 'Экспорт настроек с вырезанными секретами', keys: 'скопировать json экспорт без ключей секреты' },
-      { action: 'health-check', icon: 'key', color: '#F59E0B', title: 'Проверить все ключи и сессии', sub: 'Параллельная проверка провайдеров и площадок · latency', keys: 'проверить ключи сессии healthcheck статус latency' },
-      { action: 'open-logs', icon: 'list', color: '#60A5FA', title: 'Открыть логи последнего прогона', sub: 'События парсинга, скоринга и автопаузы', keys: 'логи последнего прогона log отладка' },
-      { action: 'dry-run', icon: 'play', color: '#FF3B30', title: 'Запустить Dry-Run', sub: 'Тест на последних 50 вакансиях без откликов', keys: 'dry run песочница прогнать вхолостую тест' },
       { action: 'open-history', icon: 'history', color: '#6366F1', title: 'История версий настроек', sub: 'Откат к одному из последних 10 снимков', keys: 'история версий откат rollback undo снимки' }
     ].forEach(function (it) { b.registerPaletteAction(it); });
   }
@@ -3228,7 +3114,7 @@
     if (panel && panel.dataset && panel.dataset.tab) onPanelRendered(panel, panel.dataset.tab);
     refreshDiffUI(true);
     scheduleAutoVersion('Сброшен override к глобальному значению: ' + path);
-    toast('<b>Reset to global</b> — поле вернулось к общему значению');
+    toast('<b>Вернули общее значение</b> — поле снова следует общим настройкам');
   }
   function updateAutomationConfigField(key, rawValue) {
     var draft = AUT.automationDraft || Object.assign({}, AUT.automationConfig);
@@ -3651,12 +3537,8 @@
     var activeId = activeProfileId();
     AUT.activeProfileId = activeId || '__default__';
     ensureProfileState(AUT.activeProfileId);
-    seedVersions();
     ensureHeaderTools();
-    ensureDiffBar();
     registerPaletteActions();
-    refreshDiffUI(true);
-    startQueuePulse();
     updateTabIndicators();
     decorateCurrentPanel();
     observeDom();
@@ -3692,12 +3574,11 @@
         });
         if (changedDrafts) saveState();
       }
-      if (!qs('.aut-diffbar')) ensureDiffBar();
       ensureHeaderTools();
       var panel = qs('#shPanel');
       if (panel && panel.dataset && panel.dataset.tab) {
         var tab = panel.dataset.tab;
-        var missing = (tab === 'general' && !qs('#aut-rules-card', panel) && !!qs('.sh-bento', panel) && !qs('.aut-local-error', panel)) ||
+        var missing = (tab === 'general' && !!qs('#shAutomationBento', panel) && !qs('#aut-rules-card', panel) && !qs('.aut-local-error', panel)) ||
           (TAB_TO_PLATFORM[tab] && !qs('[data-aut-health-host]', panel) && !!qs('.sh-bento', panel));
         if (missing) onPanelRendered(panel, tab);
       }

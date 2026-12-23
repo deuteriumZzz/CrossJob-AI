@@ -2171,3 +2171,74 @@ body.sh-active #tabs .tab:focus-visible { outline: 2px solid rgba(255, 59, 48, .
   .sh-orbit-node, .sh-cycle.is-running .sh-orbit-core svg, .sh-refresh-btn.is-spinning svg { animation: none !important; }
   .sh-pop { animation: none; }
 }
+
+/* ---------- внутренняя навигация «Общих» и компактная карточка аккаунта ---------- */
+.sh-subnav-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.sh-subnav {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: 13px;
+  border: 1px solid var(--sh-line);
+  background: var(--sh-bg-soft);
+}
+.sh-subnav::-webkit-scrollbar { display: none; }
+.sh-subnav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--sh-text-2);
+  font: 500 12px/1 var(--f);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .16s ease, color .16s ease, box-shadow .16s ease;
+}
+.sh-subnav-btn svg { color: var(--sh-text-3); transition: color .16s ease; }
+.sh-subnav-btn:hover { color: var(--sh-text); background: rgba(255, 255, 255, .04); }
+.sh-subnav-btn.on {
+  color: var(--sh-text);
+  background: var(--sh-hover);
+  box-shadow: inset 0 0 0 1px var(--sh-line-2), 0 4px 12px rgba(0, 0, 0, .18);
+}
+.sh-subnav-btn.on svg { color: var(--sh-accent); }
+.sh-subnav-btn:focus-visible { outline: 2px solid rgba(255, 59, 48, .65); outline-offset: 1px; }
+.sh-subnav-hint { margin: 0; color: var(--sh-text-3); font: 450 11.5px/1.4 var(--f); }
+.sh-account-card { padding: 12px 15px; }
+.sh-account-card .sh-card-body {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+.sh-account-dot { display: inline-flex; flex: none; }
+.sh-account-main { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 2px; }
+.sh-account-main b { color: var(--sh-text); font: 550 12.5px/1.3 var(--f); }
+.sh-account-main small { color: var(--sh-text-3); font: 450 11px/1.35 var(--f); }
+.sh-account-card .sh-btn { flex: none; }
+
+@media (max-width: 640px) {
+  .sh-subnav-wrap { align-items: stretch; }
+  .sh-subnav { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; }
+  .sh-subnav-btn { justify-content: flex-start; padding: 0 10px; min-width: 0; }
+  .sh-subnav-btn span { overflow: hidden; text-overflow: ellipsis; }
+  .sh-subnav-hint { padding: 0 2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sh-subnav-btn, .sh-subnav-btn svg { transition: none; }
+}
