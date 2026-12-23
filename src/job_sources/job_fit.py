@@ -48,7 +48,7 @@ FitTier = Literal["good", "weak", "skip"]
 
 # Метка в gaps: оценку получить не удалось (сбой/лимит ИИ). Вакансия такой
 # записью не «закрывается» — журнал считает её готовой к повторной оценке.
-SCORING_UNAVAILABLE_GAP = "оценка недоступна (сбой ИИ)"
+from src.job_sources.applied_log import SCORING_UNAVAILABLE_GAP  # noqa: E402
 SCORE_RETRY_PAUSES = (3.0, 10.0)
 # Предохранитель: после оценки, на которую ИИ не ответил ни разу, следующие
 # AI_DOWN_COOLDOWN_SECONDS оценки сразу возвращают «недоступна». Иначе каждая

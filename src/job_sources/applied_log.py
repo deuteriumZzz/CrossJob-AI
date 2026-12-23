@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import re
 from collections import Counter
 from datetime import datetime, timedelta
@@ -10,10 +11,13 @@ from typing import Callable, Literal
 from src.job import Job
 from src.job_sources.contact_book import ContactBook, contacts_from_text
 from src.job_sources.html_report import render_applications_html
-from src.job_sources.job_fit import SCORING_UNAVAILABLE_GAP
 from src.job_sources.market_stats import extract_skills, remote_region
 from src.logging import logger
 from src.utils.file_lock import atomic_write_text, state_file_lock
+
+# Метка в gaps: оценку получить не удалось (сбой/лимит ИИ). Живёт здесь, а не
+# в job_fit: тот тянет langchain, а журнал читают и короткие процессы hh.
+SCORING_UNAVAILABLE_GAP = "оценка недоступна (сбой ИИ)"
 
 Status = Literal[
     "applied",
@@ -84,6 +88,10 @@ def _normalize(text: str) -> str:
     return _NON_WORD_RE.sub(" ", text).strip()
 
 
+_READ_CACHE: dict[Path, tuple[tuple[int, int], dict]] = {}
+_READ_LOCK = threading.Lock()
+
+
 class AppliedLog:
     """История откликов: ключ дедупликации + что было отправлено,
     чтобы по ответу можно было восстановить контекст."""
@@ -93,13 +101,26 @@ class AppliedLog:
 
     @property
     def _data(self) -> dict:
-        # ponytail: re-read on every access instead of caching in __init__ —
-        # other AppliedLog instances (scheduler thread, other main.py calls)
-        # write the same file, so a cached copy goes stale until process
-        # restart. The file is small; re-reading it is cheap.
-        if self.path.exists():
-            return json.loads(self.path.read_text(encoding="utf-8"))
-        return {"applications": []}
+        """Журнал с диска. Файл вырос до мегабайт, а за один запрос его
+        читают по 5–9 раз: разобранную копию держим, пока файл не изменился
+        (время изменения и размер). Пишут все через _write_locked —
+        atomic_write_text меняет файл целиком, и следующее чтение берёт новый.
+        Читатели копию не меняют: все правки — над свежим чтением в _mutate."""
+        try:
+            st = self.path.stat()
+        except FileNotFoundError:
+            return {"applications": []}
+        stamp = (st.st_mtime_ns, st.st_size)
+        hit = _READ_CACHE.get(self.path)
+        if hit and hit[0] == stamp:
+            return hit[1]
+        with _READ_LOCK:  # при запуске десяток запросов разом: разбирает один, остальные ждут его
+            hit = _READ_CACHE.get(self.path)
+            if hit and hit[0] == stamp:
+                return hit[1]
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            _READ_CACHE[self.path] = (stamp, data)
+            return data
 
     def _key(self, job: Job) -> tuple[str, str]:
         return (job.source, job.external_id)

@@ -1573,20 +1573,32 @@ def get_watch_post(output_folder: Path, post_id: str) -> Optional[dict]:
     return list_watch_posts(output_folder).get(post_id)
 
 
+_POSTS_CACHE: dict[Path, tuple[tuple[int, int], dict[str, dict]]] = {}
+
+
 def list_watch_posts(output_folder: Path) -> dict[str, dict]:
+    """Посты парсера с разобранными контактами. Разбор контактов — регулярки
+    по каждому посту (~0,5 с на все), а читают список несколько запросов
+    подряд: держим разобранное, пока файл не изменился. Наружу — копии постов."""
     import json
 
     path = output_folder / WATCH_POSTS_FILE
     try:
-        with state_file_lock(path):
-            posts = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(posts, dict):
-            return {}
-        return {
-            post_id: normalize_post_contacts(post)
-            for post_id, post in posts.items()
-            if isinstance(post, dict)
-        }
+        st = path.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+        hit = _POSTS_CACHE.get(path)
+        if not hit or hit[0] != stamp:
+            with state_file_lock(path):
+                posts = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(posts, dict):
+                return {}
+            hit = (stamp, {
+                post_id: normalize_post_contacts(post)
+                for post_id, post in posts.items()
+                if isinstance(post, dict)
+            })
+            _POSTS_CACHE[path] = hit
+        return {post_id: dict(post) for post_id, post in hit[1].items()}
     except (OSError, ValueError):
         return {}
 

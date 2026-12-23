@@ -13,14 +13,17 @@ from typing import Any, Dict, List, cast
 from langchain_core.messages import BaseMessage
 from langchain_core.messages.ai import AIMessage
 from langchain_core.prompt_values import StringPromptValue
-from langchain_openai import ChatOpenAI
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # только для аннотаций: импорт openai стоит ~1,5 с
+    from langchain_openai import ChatOpenAI
 
 from .config import global_config
 
 
 class LLMLogger:
 
-    def __init__(self, llm: ChatOpenAI):
+    def __init__(self, llm: "ChatOpenAI"):
         self.llm = llm
 
     @staticmethod
@@ -86,7 +89,7 @@ class LLMLogger:
 
 class LoggerChatModel:
 
-    def __init__(self, llm: ChatOpenAI):
+    def __init__(self, llm: "ChatOpenAI"):
         self.llm = llm
 
     def __call__(self, messages: List[Dict[str, str]]) -> BaseMessage:

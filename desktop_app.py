@@ -6,20 +6,30 @@ requirements-desktop.txt (fastapi/uvicorn/pywebview), которые не
 
 from __future__ import annotations
 
-import socket
-import subprocess
 import sys
-import tempfile
-import threading
-import time
-from pathlib import Path
 
-import httpx
-import uvicorn
-import webview
-from filelock import FileLock, Timeout
+# Упакованное приложение запускает само себя как hh-воркер (src/hh_engine/
+# session.py) — на каждый запрос к hh. Воркеру не нужны окно и сервер:
+# уходим в него до импорта webview/uvicorn (≈1 с на каждый запуск).
+if __name__ == "__main__" and sys.argv[1:2] == ["--hh-worker"]:
+    from src.hh_engine.worker import main as _hh_worker
 
-from src.utils import autostart
+    _hh_worker(sys.argv[2:])
+    sys.exit(0)
+
+import socket  # noqa: E402
+import subprocess  # noqa: E402
+import tempfile  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+import httpx  # noqa: E402
+import uvicorn  # noqa: E402
+import webview  # noqa: E402
+from filelock import FileLock, Timeout  # noqa: E402
+
+from src.utils import autostart  # noqa: E402
 
 # Не в data_folder — на самом первом запуске его ещё нет, а проверять
 # наличие второго экземпляра нужно раньше, чем дашборд вообще спросит
@@ -105,13 +115,6 @@ def _wait_until_ready(
 
 
 def main() -> None:
-    # Упакованное приложение запускает само себя как hh-воркер
-    # (см. src/hh_engine/session.py) — без окна и сервера.
-    if sys.argv[1:2] == ["--hh-worker"]:
-        from src.hh_engine.worker import main as hh_worker
-
-        hh_worker(sys.argv[2:])
-        return
     existing_port = _try_acquire_single_instance()
     if existing_port is not None:
         # Уже есть живой экземпляр CrossJob-AI на этом порту — просто

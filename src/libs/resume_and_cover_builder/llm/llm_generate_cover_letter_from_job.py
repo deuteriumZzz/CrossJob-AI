@@ -12,7 +12,6 @@ from pathlib import Path
 from dotenv import load_dotenv
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_openai import OpenAIEmbeddings
 from loguru import logger
 
 from src.job_sources.llm_provider import get_chat_llm
@@ -44,6 +43,8 @@ class LLMCoverLetterJobDescription:
                 temperature=0.4,
             )
         )
+        from langchain_openai import OpenAIEmbeddings  # openai тянется ~1,5 с: только когда письмо реально пишут
+
         self.llm_embeddings = OpenAIEmbeddings(openai_api_key=openai_api_key)
         self.strings = strings
 

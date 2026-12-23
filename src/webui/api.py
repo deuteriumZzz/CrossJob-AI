@@ -4532,6 +4532,9 @@ def get_telegram_status(ctx: AppContext = Depends(get_ctx)) -> dict:
     if active_watcher() is not None:
         # Парсер держит сессию открытой — значит, вход выполнен.
         return {"configured": True, "connected": True}
+    session = _telegram_session_path(ctx)
+    if _TG_OK.get(str(session), 0) > time.time():
+        return {"configured": True, "connected": True}  # проверяли только что: не ходим в Telegram (~1 с)
     try:
         with TelegramStatusClient(
             int(creds[0]), creds[1], _telegram_session_path(ctx)
@@ -4543,7 +4546,12 @@ def get_telegram_status(ctx: AppContext = Depends(get_ctx)) -> dict:
             return {"configured": True, "connected": True}
         logger.warning(f"Failed to check Telegram session status: {e}")
         return {"configured": True, "connected": False}
+    if connected:
+        _TG_OK[str(session)] = time.time() + 300
     return {"configured": True, "connected": connected}
+
+
+_TG_OK: dict[str, float] = {}  # сессия → до какого времени верим, что вход есть
 
 
 @app.post("/api/telegram/logout")
@@ -4555,6 +4563,7 @@ def post_telegram_logout(ctx: AppContext = Depends(get_ctx)) -> dict:
     в сторону, а не удаляется: сеанс можно завершить в самом Telegram."""
     from src.job_sources.telegram.watcher import active_watcher
 
+    _TG_OK.clear()
     watcher = active_watcher()
     if watcher is not None:
         watcher.stop()
@@ -7049,6 +7058,13 @@ def get_chats(cursor: str = "", ctx: AppContext = Depends(get_ctx)) -> dict:
     items: list[dict] = []
     errors: dict[str, str] = {}
     nxt = ""
+    tg = None
+    if not cursor:  # Telegram — параллельно с hh, а не после него
+        from concurrent.futures import ThreadPoolExecutor
+
+        pool = ThreadPoolExecutor(1)
+        tg = pool.submit(get_telegram_conversations, ctx)
+        pool.shutdown(wait=False)
     if (_data_folder / "hh" / "resumes.json").exists():
         try:
             page = _query_hh("chat", HHChatRequest(action="list", cursor=cursor).model_dump_json())
@@ -7061,7 +7077,7 @@ def get_chats(cursor: str = "", ctx: AppContext = Depends(get_ctx)) -> dict:
             errors["headhunter"] = str(e.detail)
     if not cursor:
         try:
-            items += [_tg_dialog(r) for r in get_telegram_conversations(ctx)]
+            items += [_tg_dialog(r) for r in tg.result()]
         except Exception as e:  # noqa: BLE001 — Telegram не подключён или не отвечает
             errors["telegram"] = _human_error("Telegram", getattr(e, "detail", e))
         return {"items": items, "next": nxt, "errors": errors, "platforms": _chat_platforms(ctx)}
@@ -7325,9 +7341,25 @@ def _query_hh(command: str, value: str = "") -> Any:
         raise HTTPException(502, _human_error("hh", e)) from e
 
 
+_AREAS_TTL = 7 * 24 * 3600
+
+
 @app.get("/api/hh/areas")
 def get_hh_areas() -> list[str]:
-    return _query_hh("areas")
+    """Города hh почти не меняются: список (~800 КБ с hh.ru) храним неделю,
+    а не качаем при каждом открытии Настроек."""
+    cache = _data_folder / "hh" / "areas.json"
+    try:
+        if time.time() - cache.stat().st_mtime < _AREAS_TTL:
+            return json.loads(cache.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    areas = _query_hh("areas")
+    if areas:
+        from src.utils.file_lock import atomic_write_text
+
+        atomic_write_text(cache, json.dumps(areas, ensure_ascii=False))
+    return areas
 
 
 @app.post("/api/hh/counts")
@@ -7570,7 +7602,13 @@ def _settings_hub_snapshot(ctx: AppContext) -> dict:
     # Реальные счётчики вакансий по каналам из истории Telegram-парсера.
     try:
         channel_counts: dict[str, int] = {}
-        for post in list_watch_posts(ctx.output_folder).values():
+        # только канал поста: без разбора контактов (регулярки по всем постам — ~0,5 с)
+        from src.job_sources.telegram.watcher import WATCH_POSTS_FILE
+
+        raw = json.loads((ctx.output_folder / WATCH_POSTS_FILE).read_text(encoding="utf-8"))
+        for post in (raw.values() if isinstance(raw, dict) else []):
+            if not isinstance(post, dict):
+                continue
             ch = str(post.get("channel") or "").strip()
             if ch:
                 channel_counts[ch] = channel_counts.get(ch, 0) + 1
