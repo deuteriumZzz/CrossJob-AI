@@ -66,6 +66,31 @@ def is_network_error(text: str) -> bool:
     return any(marker in text for marker in _NETWORK_ERRORS)
 
 
+def check_login(credentials: dict) -> dict[str, str]:
+    """Проверка без письма: вход на сервер отправки (SMTP) и в ящик (IMAP).
+    Возвращает {"smtp": "", "imap": ""} — пустая строка значит «вошли»,
+    иначе вид ошибки: auth (не принял пароль), imap_off, net."""
+    out = {}
+    for step in ("smtp", "imap"):
+        try:
+            if step == "smtp":
+                with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=20) as smtp:
+                    smtp.login(credentials["address"], credentials["app_password"])
+            else:
+                with imaplib.IMAP4_SSL(IMAP_HOST, timeout=20) as imap:
+                    imap.login(credentials["address"], credentials["app_password"])
+                    imap.select("INBOX", readonly=True)
+            out[step] = ""
+        except smtplib.SMTPAuthenticationError:
+            out[step] = "auth"
+        except imaplib.IMAP4.error as e:
+            text = str(e).lower()
+            out[step] = "imap_off" if "imap" in text and ("disabled" in text or "enable" in text) else "auth"
+        except OSError:
+            out[step] = "net"
+    return out
+
+
 def send_email(credentials: dict, message: EmailMessage) -> str:
     """Отправляет письмо, возвращает его Message-ID (для напоминания)."""
     with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=30) as smtp:

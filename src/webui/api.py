@@ -1355,6 +1355,46 @@ def post_outreach_settings(
     return get_outreach_settings(ctx)
 
 
+
+class MailCheck(BaseModel):
+    address: Optional[str] = None
+    app_password: Optional[str] = None
+
+
+_MAIL_ERRORS = {
+    "auth": "Gmail не принял пароль — нужен пароль приложения из 16 букв, а не пароль от почты",
+    "imap_off": "В Gmail выключен IMAP — включите его в настройках Gmail → «Пересылка и POP/IMAP»",
+    "net": "Нет связи с сервером Gmail — проверьте интернет и попробуйте ещё раз",
+}
+
+
+@app.post("/api/mail/check")
+def post_mail_check(body: MailCheck, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Шаг «Проверка» в подключении почты: входим в отправку и в ящик, не
+    отправляя писем. Новые адрес и пароль сохраняем, только если вход
+    удался, — неверный пароль не затирает рабочий."""
+    from src.direct import email_channel
+
+    saved = ConfigValidator.load_yaml(ctx.secrets_file).get("email") or {}
+    address = (body.address or saved.get("address") or "").strip()
+    password = (body.app_password or "").replace(" ", "") or saved.get("app_password") or ""
+    if not address or "@" not in address:
+        raise HTTPException(400, "Укажите адрес Gmail")
+    if not password:
+        raise HTTPException(400, "Вставьте пароль приложения")
+    result = email_channel.check_login({"address": address, "app_password": password})
+    ok = not any(result.values())
+    if ok and (body.address or body.app_password):
+        post_outreach_settings(OutreachSettings(email_address=address, email_app_password=password), ctx)
+    return {
+        "ok": ok,
+        "address": address,
+        "steps": [
+            {"key": key, "ok": not err, "error": _MAIL_ERRORS.get(err, "")}
+            for key, err in result.items()
+        ],
+    }
+
 @app.post("/api/settings/outreach/test-email")
 def post_test_email(ctx: AppContext = Depends(get_ctx)) -> dict:
     """Проверка почты: вход по паролю приложения и письмо самому себе."""

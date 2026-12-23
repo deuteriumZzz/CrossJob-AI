@@ -850,3 +850,18 @@ def test_companies_overview_shows_readiness_and_agent_work(client):
     assert body["ready"][0]["ok"] is False  # почты в чистой папке нет — агент просит подключить
     assert body["flow"]["forms"] == {} and body["flow"]["letters"] == {"sent": 0, "replied": 0, "drafts": 0}
     assert body["running"] is False and body["mode"]["form_mode"] in ("me", "sure", "agent")
+
+
+def test_mail_check_saves_only_after_both_logins_pass(client, monkeypatch):
+    from src.direct import email_channel
+
+    monkeypatch.setattr(email_channel, "check_login", lambda c: {"smtp": "", "imap": "auth" if c["app_password"] == "bad" else ""})
+    bad = client.post("/api/mail/check", json={"address": "me@gmail.com", "app_password": "bad"}).json()
+    assert bad["ok"] is False and bad["steps"][1]["error"].startswith("Gmail не принял пароль")
+    assert client.get("/api/settings/outreach").json()["email_connected"] is False  # неверный — не сохранён
+
+    good = client.post("/api/mail/check", json={"address": "me@gmail.com", "app_password": "abcd efgh ijkl mnop"}).json()
+    assert good["ok"] is True and [s["key"] for s in good["steps"]] == ["smtp", "imap"]
+    assert client.get("/api/settings/outreach").json()["email_connected"] is True
+    assert client.post("/api/mail/check", json={}).json()["ok"] is True  # повторная проверка — по сохранённым
+    assert client.post("/api/mail/check", json={"address": "нет"}).status_code == 400

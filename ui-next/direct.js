@@ -146,22 +146,3 @@ function dImport() {
     });
   });
 }
-
-function dMail() {
-  $('#d-mail').innerHTML = `${hint('Нужен пароль приложения Google, не обычный пароль. Он сохраняется только на этом компьютере.')}
-    <input class="field" id="d-addr" type="email" autocomplete="off" placeholder="Адрес Gmail" aria-label="Адрес Gmail">
-    <input class="field" id="d-pass" type="password" autocomplete="off" placeholder="Пароль приложения" aria-label="Пароль приложения">
-    <button type="button" class="btn w" data-act="d-mail-save">Сохранить</button>
-    <button type="button" class="btn w" data-act="d-mail-test">Прислать письмо себе для проверки</button>`;
-  ACT['d-mail-save'] = () => dRun(async () => {
-    await dApi('settings/outreach', { email_address: $('#d-addr').value.trim() || null, email_app_password: $('#d-pass').value || null });
-    $('#d-pass').value = '';
-    dCampaigns();
-  }, 'Сохранено');
-  ACT['d-mail-test'] = () => confirm('Отправить проверочное письмо на ваш адрес?') && dRun(() => dApi('settings/outreach/test-email', {}), 'Письмо отправлено');
-}
-
-ACT.direct = () => {
-  sheet('Напрямую компаниям', `<div class="stack">${dPart('letters', 'Письма на проверку', true)}${dPart('contacts', 'Контакты', true)}${dPart('mass', 'Рассылка')}${dPart('sources', 'Откуда брать компании')}${dPart('import', 'Загрузить свой список')}${dPart('mail', 'Почта')}</div>`, { sub: 'вакансии в обход площадок: письмо HR' });
-  dImport(); dMail(); dLetters(); dContacts(); dCampaigns(); dSources();
-};
