@@ -753,14 +753,7 @@
       setO(m.el, Math.max(0, op).toFixed(3));
     }
   }
-  function chip(text) {
-    if (!fxHtml || !text) return;
-    const c = document.createElement('span');
-    c.className = 'why';
-    c.textContent = '✕ ' + text;
-    fxHtml.append(c);
-    setTimeout(() => c.remove(), 1700);
-  }
+  function chip(text) { if (text) say('✕ ' + text, 'no'); }
 
   // ── Манипулятор с прессом: 2 плеча вокруг шарниров + вертикальный штамп ─────
   function setRobotPose(dip) {
@@ -833,6 +826,7 @@
       else job.sheet.setAttribute('clip-path', 'url(#cv-gate-clip)');
     }
     flashColor = rejected ? 'reject' : 'green';
+    sayVerdict(job);
     flashKick = 1;
     burstAt(PATH_POINTS.scan.x, PATH_POINTS.scan.y - 26, rejected ? 9 : 8, rejected ? 'reject' : 'green');
     if (rejected && !job.chipShown) {
@@ -905,6 +899,7 @@
     job.scanT = 0;
     job.fromCenter = null;
     if (!job.lookEmitted) { job.lookEmitted = true; emit('look', job.ev); }
+    sayLook(job.ev);
     if (!job.sheet) {
       job.sheet = acquireSheet();
       setSheetLook(job.sheet, 'neutral');
@@ -942,6 +937,8 @@
     activeJob = null;
     emit('queue', queueSize());
     emit('count', S.sent, S.cut, job.ev);
+    if (REDUCE) sayVerdict(job);
+    paintHud(); sayLater();
     if (host) delete host.dataset.cvJob;
     if (S.st === 'run' && waitQ.length) startNextJob();
   }
@@ -1241,6 +1238,7 @@
     if (!activeJob && waitQ.length && S.st === 'run') {
       activeJob = waitQ.shift();
       if (!activeJob.lookEmitted) { activeJob.lookEmitted = true; emit('look', activeJob.ev); }
+      sayLook(activeJob.ev);
       emit('queue', queueSize());
     }
     if (!activeJob || S.st !== 'run') return;
@@ -1259,6 +1257,152 @@
     }, 40);
   }
 
+  // ── Приборы сцены: табло, лампа, рубильник, бирка корзины ──────────────────
+  // Всё, что раньше висело HTML-плашками поверх рисунка, теперь часть цеха.
+  // Отдельный SVG с тем же viewBox, поэтому детали стоят на своих местах при
+  // любом размере карточки; декоративный SVG остаётся скрытым от чтения с экрана.
+  const HUD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" class="cv-hud" viewBox="39 39 1266 678" preserveAspectRatio="xMidYMid slice" role="group" aria-label="Конвейер откликов hh.ru">
+  <defs>
+    <linearGradient id="cvh-case" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#252836"/><stop offset="1" stop-color="#11131a"/></linearGradient>
+    <linearGradient id="cvh-brass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e0bd78"/><stop offset=".55" stop-color="#a97f40"/><stop offset="1" stop-color="#6c4d22"/></linearGradient>
+    <clipPath id="cvh-marq-clip"><rect x="412" y="185" width="226" height="22" rx="3"/></clipPath>
+  </defs>
+  <g class="cvh-act cvh-board" data-hud="board" role="button" tabindex="0">
+    <title>Табло: отклики на hh за сегодня</title>
+    <path d="M432 92v13M618 92v13" stroke="#2b2f3b" stroke-width="5"/>
+    <rect class="cvh-case" x="400" y="104" width="250" height="112" rx="9" fill="url(#cvh-case)" stroke="#30344a" stroke-width="2"/>
+    <g fill="#3b4052"><circle cx="409" cy="113" r="2.4"/><circle cx="641" cy="207" r="2.4"/><circle cx="409" cy="207" r="2.4"/></g>
+    <text x="414" y="122" class="cvh-cap">ОТКЛИКИ СЕГОДНЯ</text>
+    <circle class="cvh-glow" cx="628" cy="117" r="15"/>
+    <circle class="cvh-lamp" cx="628" cy="117" r="5.5" stroke="#000" stroke-opacity=".5" stroke-width="1.2"/>
+    <rect x="412" y="129" width="226" height="50" rx="4" fill="#06070b" stroke="#000"/>
+    <text x="437" y="170" class="cvh-dig cvh-ghost">888/888</text>
+    <text x="437" y="170" class="cvh-dig cvh-lit"><tspan class="cvh-sent">  0</tspan><tspan class="cvh-lim">/30 </tspan></text>
+    <rect x="412" y="185" width="226" height="22" rx="3" fill="#040705" stroke="#000"/>
+    <g clip-path="url(#cvh-marq-clip)"><text x="418" y="201" class="cvh-marq"></text></g>
+  </g>
+  <g class="cvh-act cvh-lever" data-hud="lever" role="button" tabindex="0">
+    <title>Рубильник: запуск и пауза</title>
+    <rect x="368" y="572" width="36" height="96" fill="transparent"/>
+    <path d="M373 590h24v62h-24Z" fill="#1b2631" stroke="#0c131a" stroke-width="2"/>
+    <text x="385" y="602" class="cvh-mark">I</text><text x="385" y="648" class="cvh-mark">O</text>
+    <g class="cvh-handle">
+      <path d="M385 621V585" stroke="#cfd3dc" stroke-width="4.5" stroke-linecap="round"/>
+      <circle cx="385" cy="583" r="7" fill="#f2604f" stroke="#5a2626" stroke-width="1.6"/>
+    </g>
+    <circle cx="385" cy="621" r="4.6" fill="#8a93a3" stroke="#0c131a" stroke-width="1.5"/>
+  </g>
+  <g class="cvh-act cvh-bin" data-hud="bin" role="button" tabindex="0">
+    <title>Корзина: что отсеяли ИИ и правила</title>
+    <path d="M964 606H1204V717H964Z" fill="transparent"/>
+    <g class="cvh-tag">
+      <path d="M906 606 931 590 956 606" fill="none" stroke="#8c7b5a" stroke-width="1.6"/>
+      <circle cx="931" cy="590" r="2.8" fill="#9aa1ad"/>
+      <rect x="890" y="604" width="84" height="40" rx="5" fill="#1f2328" stroke="#6e5a3e" stroke-width="3.5"/>
+      <text x="932" y="632" class="cvh-chalk">отсев <tspan class="cvh-cut">0</tspan></text>
+    </g>
+  </g>
+  <g class="cvh-act cvh-hit" data-hud="robot" role="button" tabindex="0" aria-label="Робот-штамп — ИИ-фильтр. Открыть настройки нейросети">
+    <title>Робот-штамп: ИИ решает, подходит ли вакансия</title>
+    <rect x="646" y="232" width="102" height="153"/><rect x="660" y="140" width="130" height="92"/>
+  </g>
+  <g class="cvh-act cvh-hit" data-hud="operator" role="button" tabindex="0" aria-label="Оператор — поисковые запросы. Открыть запросы">
+    <title>Оператор: что ищем на hh</title>
+    <rect x="140" y="364" width="108" height="356"/>
+  </g>
+  <g class="cvh-plate" aria-hidden="true">
+    <rect x="252" y="628" width="106" height="36" rx="4" fill="url(#cvh-brass)" stroke="#4a3416" stroke-width="1.5"/>
+    <circle cx="258" cy="634" r="1.6" fill="#4a3416"/><circle cx="352" cy="658" r="1.6" fill="#4a3416"/>
+    <text x="305" y="647" class="cvh-brand">hh.ru</text>
+    <text x="305" y="658" class="cvh-sub">КОНВЕЙЕР ОТКЛИКОВ</text>
+  </g>
+</svg>`;
+  const MARQ_W = 214, MARQ_FS = 14;
+  const SAY = {
+    run: ['поиск вакансий…', ''],
+    pause: ['пауза · рубильник — пуск', 'dim'],
+    night: ['сплю · рубильник — запуск', 'dim'],
+    limit: ['лимит дня · продолжу завтра', 'warn'],
+    wait: ['нужна капча · нажмите сюда', 'warn']
+  };
+  let H = null;
+  function mountHud(h) {
+    h.insertAdjacentHTML('beforeend', HUD_SVG);
+    const root = h.querySelector('svg.cv-hud'), q = c => root.querySelector(c);
+    H = { root, sent: q('.cvh-sent'), lim: q('.cvh-lim'), lit: q('.cvh-lit'), cut: q('.cvh-cut'), marq: q('.cvh-marq'),
+      board: q('.cvh-board'), lever: q('.cvh-lever'), bin: q('.cvh-bin'), limit: 30, base: 0, cutBase: 0, msg: null, anim: null, back: 0 };
+    const act = e => {
+      const a = e.target.closest('[data-hud]');
+      if (!a) return false;
+      e.preventDefault(); e.stopPropagation();
+      emit('hud', a.dataset.hud);
+      return true;
+    };
+    root.addEventListener('click', act);
+    root.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') act(e); });
+    // мимо приборов: рубильник подсказывает, что запуск — здесь
+    h.addEventListener('click', e => {
+      if (e.target.closest('[data-hud], button, a')) return;
+      if (REDUCE) return;
+      H.lever.querySelector('.cvh-handle').animate(
+        [{ rotate: '0deg' }, { rotate: '-14deg' }, { rotate: '10deg' }, { rotate: '-5deg' }, { rotate: '0deg' }],
+        { duration: 620, easing: 'ease-out', composite: 'add' });
+    });
+    paintHud();
+    sayState();
+  }
+  function paintHud() {
+    if (!H) return;
+    const sent = H.base + S.sent, cut = H.cutBase + S.cut;
+    const s = String(Math.min(sent, 999)).padStart(3, ' ');
+    if (H.sent.textContent !== s) {
+      const first = H.sent.textContent.trim() === '';
+      H.sent.textContent = s;
+      if (!REDUCE && !first) H.lit.animate([{ opacity: 1, filter: 'brightness(2.2)' }, { opacity: 1, filter: 'none' }], { duration: 520, easing: 'ease-out' });
+    }
+    H.lim.textContent = ('/' + H.limit).padEnd(4, ' ');
+    if (H.cut.textContent !== String(cut)) H.cut.textContent = cut;
+    H.board.setAttribute('aria-label', (S.st === 'wait' ? 'hh просит капчу. Ввести символы. ' : '') + 'Отклики сегодня: ' + sent + ' из ' + H.limit + '. Открыть архив откликов');
+    H.bin.setAttribute('aria-label', 'Отсеяно: ' + cut + '. Открыть, что и почему пропущено');
+    H.lever.setAttribute('aria-label', S.st === 'run' ? 'Рубильник: поставить на паузу' : 'Рубильник: запустить отклики');
+  }
+  // бегущая строка табло: короткий текст стоит, длинный ездит туда-обратно
+  function say(text, kind) {
+    if (!H) return;
+    kind = kind || '';
+    clearTimeout(H.back);
+    if (H.msg === text + '|' + kind) return;
+    H.msg = text + '|' + kind;
+    if (H.anim) { H.anim.cancel(); H.anim = null; }
+    const len = text.length * MARQ_FS * 0.6; // PT Mono — моноширинный, ширина известна заранее
+    const fits = Math.floor(MARQ_W / (MARQ_FS * 0.6));
+    H.marq.textContent = len > MARQ_W && REDUCE ? text.slice(0, fits - 1) + '…' : text;
+    H.marq.setAttribute('class', 'cvh-marq' + (kind ? ' is-' + kind : ''));
+    if (len > MARQ_W && !REDUCE) {
+      const d = (MARQ_W - len - 4).toFixed(1) + 'px';
+      H.anim = H.marq.animate(
+        [{ transform: 'translateX(0)' }, { transform: 'translateX(0)', offset: 0.2 }, { transform: 'translateX(' + d + ')', offset: 0.85 }, { transform: 'translateX(' + d + ')' }],
+        { duration: Math.max(4200, (len - MARQ_W) * 55), iterations: Infinity, direction: 'alternate', easing: 'linear' });
+    }
+  }
+  function sayState() {
+    if (S.st === 'run' && activeJob) return;
+    const [t, k] = SAY[S.st] || SAY.pause;
+    say(t, k);
+  }
+  function sayLook(ev) { if (ev) say((ev.t || 'вакансия') + (ev.c ? ' · ' + ev.c : ''), ''); }
+  function sayVerdict(job) {
+    const reason = (job.ev && job.ev.reason) || job.reason;
+    if (job.status === 'rejected') say('✕ ' + (reason || REASONS_FALLBACK), 'no');
+    else say('✓ подходит · ' + ((job.ev && job.ev.t) || 'отклик'), 'ok');
+  }
+  // после вердикта, если очередь пуста, табло возвращается к «поиск вакансий…»
+  function sayLater() {
+    if (!H) return;
+    clearTimeout(H.back);
+    H.back = setTimeout(() => { if (!activeJob) sayState(); }, 2600);
+  }
+
   // ── Публичный API ──────────────────────────────────────────────────────────
   function set(st) {
     const prev = S.st;
@@ -1268,6 +1412,7 @@
     if (st === 'run' && prev !== 'run' && !REDUCE) pressClock = 0.001;
     if (REDUCE) { if (st === 'run') reducedTick(); }
     else if (st === 'run') startNextJob();
+    sayState(); paintHud();
     emit('state', st);
   }
   function clear() {
@@ -1283,6 +1428,7 @@
     S.sent = sent;
     S.cut = cut;
     if (sent === 0 && cut === 0) clearBinStack();
+    paintHud();
     emit('count', sent, cut, null);
   }
 
@@ -1293,7 +1439,6 @@
     h.setAttribute('data-cv-state', S.st);
     h.insertAdjacentHTML('afterbegin', SVG + '<div class="fx" aria-hidden="true"></div>');
     h.insertAdjacentHTML('beforeend',
-      '<button type="button" class="cv-note" hidden aria-label="Нужна капча — ввести символы">капча</button>' +
       '<button type="button" class="cv-env" hidden aria-label="Ответ работодателя — открыть переписку">' +
         '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m3.5 7 8.5 6 8.5-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
         '<span>Ответ</span></button>');
@@ -1301,10 +1446,9 @@
     fxHtml = h.querySelector('.fx');
     bind();
 
-    const noteBtn = h.querySelector('.cv-note'), envBtn = h.querySelector('.cv-env');
-    noteBtn.hidden = !S.note;
+    mountHud(h);
+    const envBtn = h.querySelector('.cv-env');
     envBtn.hidden = S.envId == null;
-    noteBtn.addEventListener('click', e => { e.stopPropagation(); emit('note'); });
     envBtn.addEventListener('click', e => {
       e.stopPropagation();
       const id = S.envId;
@@ -1338,11 +1482,15 @@
     emit('queue', queueSize());
     if (S.st === 'run') { if (REDUCE) reducedTick(); else startNextJob(); }
   }
-  function note(on) {
-    S.note = !!on;
-    if (!host) return;
-    const b = host.querySelector('.cv-note');
-    if (b) b.hidden = !on;
+  // капча: табло и лампа уже горят тревогой в состоянии wait; флаг — для совместимости
+  function note(on) { S.note = !!on; }
+  // итоги дня, посчитанные вне текущего запуска: табло = база + отклики этого запуска
+  function day(limit, sent, cut) {
+    if (!H) return;
+    if (limit > 0) H.limit = limit;
+    H.base = Math.max(0, sent | 0);
+    H.cutBase = Math.max(0, cut | 0);
+    paintHud();
   }
   function envelope(id) {
     S.envId = id;
@@ -1354,7 +1502,7 @@
   window.Scene = {
     PATH_POINTS,
     mount, set, push, burst, pushJob, resolveJob, setJobStatus: resolveJob,
-    note, envelope, counts,
+    note, envelope, counts, day,
     cool() { /* оставлено для совместимости */ },
     clear,
     on(n, f) { (S.h[n] = S.h[n] || []).push(f); },

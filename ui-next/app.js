@@ -250,7 +250,6 @@ const SRC = [['hh', 'hh.ru', 'search', 0, '#FF2E3D', 'rgba(255,46,61,.32)'], ['h
   ['tg', 'Каналы', 'send', 0, '#2AABEE', 'rgba(42,171,238,.32)']];
 const SRC_BRAND = { hh: 'hh', habr: 'habr', linkedin: 'linkedin', avito: 'avito', geekjob: 'geekjob', getmatch: 'getmatch', tg: 'telegram' };
 const LOCK = {};
-const SLABEL = { run: ['работает', 'g', ''], pause: ['на паузе', '', ''], limit: ['лимит на сегодня', 'a', 'до завтра'], night: ['давно на паузе', '', 'сплю…'], wait: ['ждёт капчу', 'a', 'нужна капча!'] };
 
 function renderHome() {
   const promo = p => `<button type="button" class="promo ${p.glow ? 'glow' : ''}" data-act="${p.act}" style="--c:${p.c}"><b>${p.big}</b>${p.s ? `<small>${p.s}</small>` : ''}<svg class="art" viewBox="0 0 80 80" aria-hidden="true">${ART[p.art]}</svg></button>`;
@@ -260,11 +259,7 @@ function renderHome() {
     <div class="agsec">
       <div class="panes">
         <div class="pane" data-pane-src="hh">
-          <div class="scene" id="scene" role="button" tabindex="0" aria-label="Агент. Нажмите, чтобы запустить или поставить на паузу">
-            <div class="hud"><h2>Отклики на HH</h2><span class="st" id="st"><i></i><span>на паузе</span></span></div>
-            <div class="cnt"><b id="sent">0</b><span>из ${D.limit} сегодня</span><span class="cut">✕ отсеяно ИИ: <i id="cut">0</i></span></div>
-            <span class="caph" id="caph">на паузе</span>
-            <span class="qbadge" id="qbadge" hidden></span>
+          <div class="scene" id="scene">
           </div>
         </div>
         <div class="pane" data-pane-src="habr" hidden>${habrCard()}</div>
@@ -292,7 +287,6 @@ function renderHome() {
       node.insertAdjacentHTML('afterbegin', `<span class="pane-brand">${CJBrandIcon(key, 19)}</span>`);
     }
   };
-  homeBrand('#scene .hud h2', 'hh');
   homeBrand('.habr-card .hb-title h2', 'habr');
   homeBrand('.linkedin-card .li-title h2', 'linkedin');
   homeBrand('.avito-card .av-title h2', 'avito');
@@ -315,18 +309,10 @@ function switchSrc(k) {
   if (LOCK[k]) restart($(`.pane[data-pane-src="${k}"] .lk-ic`), 'nudge');
 }
 
-/* сцена: счётчики, подписи, поток событий */
+/* сцена: счёт и состояние показывают сами приборы цеха (scene.js) */
 let onLiveCount = null; // настоящий режим: счёт сцены живёт по событиям поиска
-function setCount(sent, cut) {
-  const s = $('#sent'); if (s.textContent !== String(sent)) { s.textContent = sent; restart(s, 'bump'); }
-  const c = $('#cut'); if (c.textContent !== String(cut)) { c.textContent = cut; restart(c.parentElement, 'bump'); }
-
-}
 let nightT;
 function onState(st) {
-  const [label, cls, caph] = SLABEL[st];
-  const pill = $('#st'); pill.className = 'st ' + cls; $('span', pill).textContent = label;
-  const c = $('#caph'); c.textContent = caph; c.hidden = !caph; if (caph) restart(c, 'in');
   clearTimeout(nightT);
   if (st === 'pause') nightT = setTimeout(() => Scene.state === 'pause' && Scene.set('night'), 30000); // долгий простой — ночь
 }
@@ -708,7 +694,7 @@ function obRender(dir) {
 }
 
 /* ---------- обучение: подсветка по шагам ---------- */
-const TOUR = [['#scene', 'Здесь видно, как агент обрабатывает вакансии: конвейер и штамп сортируют отклики в «Отправлено» и «Отсев». Нажмите на сцену — пауза или запуск.'],
+const TOUR = [['#scene', 'Здесь видно, как агент обрабатывает вакансии: конвейер и штамп сортируют отклики в «Отправлено» и «Отсев». Табло считает отклики за день, рубильник на пульте — пауза и запуск.'],
   ['.sw', 'Площадки: hh.ru, Хабр Карьера, LinkedIn, Сайты компаний и Telegram-каналы. LinkedIn и Сайты пока заглушки.'],
   ['#tabs', 'Разделы приложения: главная, общение с работодателями и настройки.']];
 async function tour(i = 0) {
@@ -844,7 +830,6 @@ document.addEventListener('keydown', e => {
   }
   if (t.id === 'cityIn' && e.key === 'Enter') { e.preventDefault(); $('#citySug button')?.click(); return; }
   if (e.key === 'Escape') { if ($('#spot')) { $('#spot').remove(); return; } close(); }
-  if ((e.key === 'Enter' || e.key === ' ') && t.id === 'scene') { e.preventDefault(); sceneTap(); }
 });
 function citySuggest(inp) {
   const q = inp.value.trim().toLowerCase(), s = $('#citySug');
@@ -861,16 +846,21 @@ function citySuggest(inp) {
 applyTheme();
 document.documentElement.dataset.src = APP.src;
 renderTabs(); renderHome(); renderStats(); renderSet();
-$('#scene').addEventListener('click', e => { if (!e.target.closest('button')) sceneTap(); });
+// приборы сцены: у каждой детали своё дело
+Scene.on('hud', part => {
+  if (part === 'lever') sceneTap();
+  else if (part === 'board') Scene.state === 'wait' ? openCaptcha() : ACT.archive();
+  else if (part === 'bin') openSkips();
+  else if (part === 'operator') openQueries();
+  else if (part === 'robot') ACT.ai ? ACT.ai() : show('set');
+});
 Scene.on('state', onState);
+Scene.day(D.limit, 0, 0);
 Scene.on('count', (sent, cut, ev) => {
-  if (LIVE) { $('#sent').textContent = sent; $('#cut').textContent = cut; onLiveCount?.(sent, cut, ev); return; } // живой режим: счёт ведёт поток событий поиска
-  setCount(sent, cut);
+  if (LIVE) { onLiveCount?.(sent, cut, ev); return; } // живой режим: счёт ведёт поток событий поиска
   if (sent >= D.limit && Scene.state === 'run') Scene.set('limit');
   if (ev && ++APP.evN === 7 && !APP.autoReply) { APP.autoReply = true; setTimeout(replyArrive, 900); }
 });
-Scene.on('queue', n => { const q = $('#qbadge'); q.hidden = n < 3; q.textContent = `в очереди ${n} · ускоряюсь`; });
-Scene.on('note', openCaptcha);
 Scene.on('env', id => openApp(id));
 setInterval(() => { if (!LIVE && Scene.state === 'run' && Scene.queue === 0) Scene.push(nextEv()); }, 400); // непрерывный цикл, пока агент работает
 show('home'); updDots();

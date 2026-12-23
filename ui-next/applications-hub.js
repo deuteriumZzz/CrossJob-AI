@@ -1441,19 +1441,12 @@
     document.addEventListener('pointerover', anTip);
     document.addEventListener('focusin', anTip);
     bindActs();
-    homeChip();
     window.addEventListener('cj:live-ready', () => { bindActs(); loadData(false); loadChats(); });
     setInterval(poll, POLL_MS);
     renderStats();
     window.CJAppsHub = { refresh: () => loadData(false), openArchive: openLayer, openAnalytics: openLayer, render: renderStats, openNeed: openNeed, kase: kase, buddy: buddy,
       openChatWith: c => { show('stats'); setTimeout(() => openChat(c), 80); }, tree: () => '<div class="ag-wrap" data-ag-tree="big">' + treeHtml(true) + '</div>', watchTree: () => { if (!AG.key) loadAgent(); else { paintTrees(); clearTimeout(AG.timer); loadAgent(); } } };
   }
-  // Главная: место под Сыщика — в шапке «Отклики на HH», рядом со статусом
-  function homeChip() {
-    const h2 = document.querySelector('#home .hud h2');
-    if (h2 && !h2.parentNode.querySelector('[data-ag-chips]')) h2.insertAdjacentHTML('afterend', '<span class="ag-chips" data-ag-chips="search"></span>');
-  }
-  window.addEventListener('cj:live-ready', homeChip);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();

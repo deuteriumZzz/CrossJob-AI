@@ -47,18 +47,17 @@ function agentCount() {
 
 /* Сколько откликов уже ушло сегодня и что осталось до дневного лимита.
    Лимит — из расписания («Откликов в день»), счёт — из журнала откликов. */
-const TODAY = { limit: 30, base: 0 };
+const TODAY = { limit: 30, base: 0, cut: 0 };
 function renderToday() {
-  // До и после поиска сцена показывает день целиком; во время запуска — счёт этого запуска.
-  if (!AG.on) {
-    const b = $('#sent'); if (b) b.textContent = TODAY.base;
-    const unit = b?.nextElementSibling;
-    if (unit) unit.textContent = `из ${TODAY.limit} сегодня`;
-  }
+  // Табло показывает день целиком: до и после запуска — итог из журнала
+  // (минус то, что сцена уже насчитала в последнем запуске); во время запуска
+  // база стоит, а сцена прибавляет отклики этого запуска.
+  if (!AG.on) Scene.day(TODAY.limit, TODAY.base - Scene.sent, TODAY.cut - Scene.cut);
 }
 async function loadToday() {
-  const t = await hhApi('today').catch(() => null);
+  const [t, skipped] = await Promise.all([hhApi('today').catch(() => null), hhApi('skipped?days=1').catch(() => null)]);
   if (t) { TODAY.limit = t.limit; TODAY.base = t.sent; }
+  if (Array.isArray(skipped)) TODAY.cut = skipped.length;
   renderToday();
 }
 
@@ -97,10 +96,7 @@ async function agentStart() {
   }
   const run = ++AG.run; AG.on = true; AG.image = '';
   AG.events = [];
-  Scene.clear(); Scene.counts(0, 0); Scene.set('run');
-  $('#feed').replaceChildren();
-  const unit = $('#sent')?.nextElementSibling;
-  if (unit) unit.textContent = 'откликов отправлено';
+  Scene.clear(); Scene.counts(0, 0); Scene.day(TODAY.limit, TODAY.base, TODAY.cut); Scene.set('run');
   toast(`Отправляю отклики с письмами, не больше ${limit}`);
   try {
     let st = await hhApi('search', { ...agentParams(), send: true, limit }), seen = 0;
@@ -1105,7 +1101,6 @@ liveReady.then(async () => {
   // Выдуманные цифры на главной прячем, подписи счётчика — честные.
   $$('#qn, [data-act="demo"]').forEach(e => { e.hidden = true; }); // демо подмешивало бы выдуманные события
   onLiveCount = () => renderToday();
-  $('.cnt .cut').firstChild.textContent = '✕ отсеяно: ';
   renderSet(); renderQChips();
 
   const baseSaved = saved;
@@ -1126,21 +1121,6 @@ liveReady.then(async () => {
   ST.tempo = hhCarefulStored ? 'careful' : 'normal';
   await schLoad();
   APPLIED = await hhApi('applied-companies').catch(() => []);
-  // что агент читает сейчас; неподходящее зачёркивается, рядом причина
-  $('#scene').insertAdjacentHTML('beforeend', '<div id="feed" aria-live="polite"></div>');
-  Scene.on('look', ev => {
-    const feed = $('#feed');
-    if (feed.lastElementChild?.ev === ev) return;
-    const row = el(`<div class="fv"><b>${esc(ev.t)}</b><small>${ev.fit != null ? ev.fit + '% · ' : ''}${ev.warn ? '⚠ подозрительно · ' : ''}${esc(ev.c)}</small></div>`);
-    row.ev = ev; feed.append(row);
-    while (feed.children.length > 1) feed.firstElementChild.remove();
-  });
-  Scene.on('count', (sent, cut, ev) => {
-    const row = ev && $$('#feed .fv').find(r => r.ev === ev);
-    if (!row) return;
-    row.classList.add(ev.reason ? 'no' : 'ok');
-    if (ev.reason) $('small', row).textContent = (ev.fit != null ? ev.fit + '% · ' : '') + ev.reason;
-  });
   $('#home .agsec').insertBefore(el(dockHtml()), $('#home .sw'));
   [['hh', 'hh'], ['tg', 'tg']].forEach(([src, k]) => { const svg = $(`.swb[data-src="${src}"] .swi svg`); if (svg) svg.outerHTML = BRAND[k]; });
   sideBuild();
