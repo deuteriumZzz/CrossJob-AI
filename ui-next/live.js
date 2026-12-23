@@ -1059,7 +1059,7 @@ function sidePlace() {
 function sideBuild() {
   const tabs = $('#tabs'); if (!tabs || $('#sideLow', tabs)) return;
   // «Аналитика» — слой, который выезжает из левого меню поверх раздела (applications-hub.js)
-  $('[data-tab="stats"]', tabs).insertAdjacentHTML('afterend', `<button type="button" class="tab side-only" data-act="analytics" aria-label="Аналитика">${ic('stats', 22)}<span>Аналитика</span></button><button type="button" class="tab side-only" data-act="forms" aria-label="Компании"><svg class="i" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20.5h16M6 20.5V6.5l7-3v17M13 9.5h5v11"/><path d="M9 9h1M9 12.5h1M9 16h1"/></svg><span>Компании</span></button>`);
+  $('[data-tab="stats"]', tabs).insertAdjacentHTML('afterend', `<button type="button" class="tab side-only" data-act="analytics" aria-label="Аналитика">${ic('stats', 22)}<span>Аналитика</span></button><button type="button" class="tab side-only sh-nav-forms" data-tab="co" aria-label="Компании"><svg class="i" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20.5h16M6 20.5V6.5l7-3v17M13 9.5h5v11"/><path d="M9 9h1M9 12.5h1M9 16h1"/></svg><span>Компании</span></button>`);
   const [i, t] = themeLabel();
   tabs.insertAdjacentHTML('beforeend', `<div id="sideLow" class="side-only"><div id="sideCards"></div>
     <button type="button" id="sideTheme" class="side-theme" data-act="theme-flip">${i}<span>${t}</span></button></div>`);
