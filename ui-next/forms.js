@@ -65,12 +65,12 @@ function coFormsHtml() {
   }).join('')}</div>`;
 }
 function coTabHtml() {
-  if (CO.tab === 'letters') return `<div class="stack">${dPart('letters', 'Письма на проверку', true)}${dPart('mass', 'Рассылка HR', true)}${coMailRow()}</div>`;
+  if (CO.tab === 'letters') return `<div class="stack">${dPart('mass', 'Рассылка HR', true)}${coMailRow()}</div>`;
   if (CO.tab === 'base') return `<div class="stack">${dPart('sources', 'Где агент ищет', true)}${dPart('contacts', 'База компаний и контактов', true)}${dPart('import', 'Загрузить свой список')}</div>`;
   return `<div id="coForms">${coFormsHtml()}</div>`;
 }
 function coFillTab() {
-  if (CO.tab === 'letters') { dLetters(); dCampaigns(); }
+  if (CO.tab === 'letters') dCampaigns();
   if (CO.tab === 'base') { dSources(); dContacts(); dImport(); }
 }
 function coMailRow() {

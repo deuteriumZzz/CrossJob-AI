@@ -12,28 +12,6 @@ const dRun = async (work, done) => {
   try { await work(); if (done) toast(done); } catch (e) { toast(e.message); }
 };
 
-async function dLetters() {
-  const box = $('#d-letters'); if (!box) return;
-  try {
-    const list = await dApi('hr-drafts');
-    box.innerHTML = list.length ? list.map((d, i) => `<div class="card pad stack" data-d="${i}"><b>${esc(d.company || d.contact)}</b>
-      <small class="t2">${d.channel === 'email' ? 'письмо на ' : 'Telegram '}${esc(d.contact)}${d.subject ? ' · ' + esc(d.subject) : ''}</small>
-      <textarea class="field" rows="6" maxlength="8000" aria-label="Текст письма">${esc(d.text || '')}</textarea>
-      <button type="button" class="btn red w" data-act="d-send:${i}">Отправить</button>
-      <button type="button" class="lnk danger c" data-act="d-skip:${i}">Убрать письмо</button></div>`).join('')
-      : hint('Писем на проверку нет. Напишите кому-нибудь из контактов ниже.');
-    list.forEach((d, i) => {
-      const path = 'hr-drafts/' + encodeURIComponent(d.code);
-      ACT['d-send:' + i] = () => {
-        const text = $(`[data-d="${i}"] textarea`, box).value.trim();
-        if (!text || !confirm(`Отправить это письмо: ${d.contact}?`)) return;
-        dRun(async () => { await dApi(path + '/send', { text }); dLetters(); }, 'Отправлено');
-      };
-      ACT['d-skip:' + i] = () => dRun(async () => { await dApi(path + '/skip', {}); dLetters(); });
-    });
-  } catch (e) { dFail('letters', e); }
-}
-
 async function dContacts() {
   const box = $('#d-contacts'); if (!box) return;
   try {
@@ -44,21 +22,14 @@ async function dContacts() {
       const found = all.filter(c => String(c.company).toLowerCase().includes(q));
       const list = found.slice(0, 30);
       $('#d-rows').innerHTML = list.length ? `<div class="card">${list.map((c, i) => {
-        const to = (c.contacts || []).find(x => x.kind === 'email' || x.kind === 'telegram');
+        // сайты компаний пишут только на почту; Telegram — у парсера Telegram
+        const to = (c.contacts || []).find(x => x.kind === 'email');
         const skip = c.status === 'skip';
-        return `<div class="row"><span class="t">${esc(c.company)}<small>${to ? esc(to.value) : 'нет почты и Telegram'}${skip ? ' · не писать' : ''}</small></span>
-          ${to && !skip ? `<button type="button" class="pill" data-act="d-write:${i}">Написать</button>` : ''}
+        return `<div class="row"><span class="t">${esc(c.company)}<small>${to ? esc(to.value) : 'нет почты'}${skip ? ' · рассылка пропустит' : ''}</small></span>
           <button type="button" class="pill" data-act="d-mute:${i}">${skip ? 'Вернуть' : 'Не писать'}</button></div>`;
       }).join('')}</div>${found.length > 30 ? hint(`Найдено компаний: ${found.length}, показаны 30. Уточните название.`) : ''}`
         : hint('Контактов нет. Добавьте компании или загрузите список.');
       list.forEach((c, i) => {
-        const to = (c.contacts || []).find(x => x.kind === 'email' || x.kind === 'telegram');
-        ACT['d-write:' + i] = () => dRun(async () => {
-          toast('Пишу письмо…');
-          await dApi('contacts/draft', { key: c.key, kind: to.kind, value: to.value });
-          await dLetters();
-          $('[data-part="letters"]').open = true;
-        }, 'Письмо ждёт проверки');
         ACT['d-mute:' + i] = () => dRun(async () => {
           await dApi('contacts/bulk', { keys: [c.key], action: c.status === 'skip' ? 'unskip' : 'skip' });
           dContacts();
