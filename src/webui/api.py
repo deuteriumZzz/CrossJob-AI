@@ -3310,18 +3310,39 @@ def post_forms_settings(body: FormSettings, ctx: AppContext = Depends(get_ctx)) 
     return get_forms(ctx)
 
 
+class FormRun(BaseModel):
+    """Одна анкета из чата: «Заполнить с агентом» на карточке Переписки."""
+
+    link: str = Field(default="", pattern=r"^(https://.*)?$")
+    company: str = ""
+    title: str = ""
+    chat_id: str = ""
+    platform: str = ""
+
+
 @app.post("/api/forms/run")
-def post_forms_run(ctx: AppContext = Depends(get_ctx)) -> dict:
-    """Запускает агента анкет в фоне; второй запуск, пока идёт первый, — нет."""
+def post_forms_run(body: Optional[FormRun] = None, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Запускает агента анкет в фоне; второй запуск, пока идёт первый, — нет.
+    С link — только эта анкета (форма из чата встаёт в очередь, если её там нет)."""
     from main import run_direct_forms
+    from src.direct import forms_agent
 
     thread = _FORMS_RUN["thread"]
     if thread and thread.is_alive():
         raise HTTPException(409, "Агент уже заполняет анкеты")
+    only = body.link if body else ""
+    if only:
+        if not forms_agent.is_chat_form(only):
+            raise HTTPException(400, "Агент заполняет только Google и Яндекс Формы")
+        store = forms_agent.FormStore(ctx.config["outputFileDirectory"])
+        where = "Telegram" if body.platform == "telegram" else "hh"
+        store.add_chat(only, body.company, body.title, body.chat_id, note=f"Пришла в чат {where}")
+        if (store.all().get(only) or {}).get("state") not in ("queued", "fill"):
+            store.set(only, state="queued", note="Заполнить ещё раз")
 
     def work() -> None:
         try:
-            _FORMS_RUN["last"] = run_direct_forms(ctx.config)
+            _FORMS_RUN["last"] = run_direct_forms(ctx.config, only=only)
         except Exception as e:  # noqa: BLE001 — показываем на доске
             _FORMS_RUN["last"] = {"error": str(e)[:200]}
 
@@ -6871,7 +6892,7 @@ def _tg_dialog(row: dict) -> dict:
         "id": contact,
         "title": "@" + contact,
         "company": "Telegram",
-        "logo": "",
+        "logo": f"/api/chats/telegram/{contact}/avatar",
         "salary": "",
         "link": f"https://t.me/{contact}",
         "external_id": "",
@@ -6929,6 +6950,48 @@ def _chat_platforms(ctx: AppContext) -> list[dict]:
     return [{**row, "chats": row["id"] in _CHAT_ADAPTERS} for row in rows]
 
 
+def _telegram_history(ctx: AppContext, contact: str) -> list[dict]:
+    creds = _telegram_secrets(ctx)
+    if creds is None or not _telegram_logged_in(ctx):
+        return []
+    try:
+        with TelegramSourceClient(int(creds[0]), creds[1], _telegram_session_path(ctx), interactive=False) as tg:
+            return tg.dialog_history(contact, limit=80)
+    except Exception as exc:  # noqa: BLE001 — журнал остаётся запасным
+        logger.warning(f"История Telegram @{contact}: {exc}")
+        return []
+
+
+_TG_AVATAR_DAYS = 7
+
+
+@app.get("/api/chats/telegram/{contact}/avatar")
+def get_telegram_avatar(contact: str, ctx: AppContext = Depends(get_ctx)) -> Response:
+    """Аватарка контакта Telegram, кэш на неделю; нет фото — 404, и
+    интерфейс показывает букву."""
+    if not re.fullmatch(r"[A-Za-z]\w{3,31}", contact):
+        raise HTTPException(400, "Неверное имя")
+    folder = ctx.output_folder / ".tg_avatars"
+    path, none = folder / f"{contact.lower()}.jpg", folder / f"{contact.lower()}.none"
+    fresh = lambda p: p.exists() and time.time() - p.stat().st_mtime < _TG_AVATAR_DAYS * 86400  # noqa: E731
+    if not fresh(path) and not fresh(none):
+        creds = _telegram_secrets(ctx)
+        if creds is None or not _telegram_logged_in(ctx):
+            raise HTTPException(404, "Telegram не подключён")
+        folder.mkdir(exist_ok=True)
+        try:
+            with TelegramSourceClient(int(creds[0]), creds[1], _telegram_session_path(ctx), interactive=False) as tg:
+                got = tg.profile_photo(contact, path)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Аватарка Telegram @{contact}: {exc}")
+            raise HTTPException(404, "Нет фото")
+        if not got:
+            none.touch()
+    if not path.exists() or fresh(none):
+        raise HTTPException(404, "Нет фото")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+
+
 def _chat_platform(platform: str) -> str:
     if platform not in _CHAT_ADAPTERS:
         raise HTTPException(404, "У этой площадки пока нет переписки")
@@ -6943,8 +7006,12 @@ def get_chat(platform: str, chat_id: str, external_id: str = "", ctx: AppContext
         d = _query_hh("chat", HHChatRequest(action="open", chat_id=int(chat_id)).model_dump_json())
         return {**d, "application": _chat_application(ctx, "headhunter", external_id=external_id)}
     conv = get_telegram_conversation(chat_id, ctx)
-    messages = conv.get("messages") or []
-    link = next((m.get("job_link") for m in messages if m.get("job_link")), "")
+    local = conv.get("messages") or []
+    link = next((m.get("job_link") for m in local if m.get("job_link")), "")
+    # Список диалогов приходит из самого Telegram, а журнал знает только
+    # отправленное ботом — сообщения тоже берём из Telegram (чтение не
+    # отмечает их прочитанными), журнал — если Telegram недоступен.
+    messages = _telegram_history(ctx, chat_id) or local
     return {
         "messages": [
             {"mine": m.get("direction") == "out", "text": m.get("text") or "", "time": m.get("at") or "", "who": "@" + chat_id}

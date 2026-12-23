@@ -69,3 +69,25 @@ def test_chat_platforms_mark_connected_and_readable(client, monkeypatch):
     assert rows["headhunter"]["chats"] and rows["telegram"]["chats"]
     assert rows["habr_career"] == {"id": "habr_career", "label": "Habr Career", "connected": True, "chats": False}
     assert rows["avito"]["connected"] is False
+
+
+def test_form_run_one_link_queues_and_runs_only_it(client, monkeypatch):
+    import main
+    from src.direct import forms_agent
+
+    seen = {}
+    monkeypatch.setattr(main, "run_direct_forms", lambda cfg, only="": seen.setdefault("only", only) and {})
+    link = "https://forms.yandex.ru/u/abc/"
+    r = client.post("/api/forms/run", json={"link": link, "company": "Электрострой", "title": "Python", "chat_id": "7", "platform": "telegram"})
+    assert r.status_code == 200
+    api._FORMS_RUN["thread"].join(5)
+    assert seen["only"] == link
+    row = forms_agent.FormStore(api.get_ctx().config["outputFileDirectory"]).all()[link]
+    assert row["note"] == "Пришла в чат Telegram" and row["source"] == "chat"
+    assert client.post("/api/forms/run", json={"link": "https://example.com/x"}).status_code == 400
+
+
+def test_telegram_avatar_rejects_bad_names_and_404_without_login(client):
+    assert client.get("/api/chats/telegram/..%2Fx/avatar").status_code in (400, 404)
+    assert client.get("/api/chats/telegram/a!b/avatar").status_code == 400
+    assert client.get("/api/chats/telegram/good_name/avatar").status_code == 404

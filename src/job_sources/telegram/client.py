@@ -196,6 +196,14 @@ class TelegramSourceClient:
             for m in reversed(list(messages))
         ]
 
+    def profile_photo(self, contact: str, path: Path) -> bool:
+        """Аватарка контакта (маленькая) в path; False — фото нет."""
+        if self._watcher is not None:
+            got = self._watcher.call(lambda c: c.download_profile_photo(contact, file=str(path), download_big=False))
+        else:
+            got = self._client.download_profile_photo(contact, file=str(path), download_big=False)
+        return bool(got)
+
     def dialog_summaries(self, relevant_contacts: set[str]) -> list[dict]:
         """Только личные диалоги с контактами вакансий парсера."""
         if self._watcher is not None:

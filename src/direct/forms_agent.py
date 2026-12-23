@@ -227,12 +227,13 @@ class FormStore:
     def known_sites(self) -> set[str]:
         return {site_of(k) for k, r in self.all().items() if r.get("state") == "gone"}
 
-    def add_chat(self, link: str, company: str, title: str, chat_id: str) -> bool:
-        """Форма из чата hh в очередь; уже известную не трогаем."""
+    def add_chat(self, link: str, company: str, title: str, chat_id: str,
+                 note: str = "Пришла в чат hh") -> bool:
+        """Форма из чата в очередь; уже известную не трогаем."""
         if link in self.all():
             return False
         self.set(link, company=company, title=title, chat_id=chat_id, source="chat",
-                 state="queued", note="Пришла в чат hh")
+                 state="queued", note=note)
         return True
 
 
