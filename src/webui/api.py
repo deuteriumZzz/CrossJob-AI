@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal, Optional, cast
@@ -54,6 +54,7 @@ from main import (
     candidate_name,
 )
 from main import check_campaign_sending as _check_campaign_sending
+from main import check_email_replies as _check_email_replies
 from main import flush_telegram_scheduled as _flush_telegram_scheduled
 from main import force_refresh_plain_text_resume as _refresh_plain_text
 from main import generate_positions_from_resume as _generate_positions
@@ -348,11 +349,71 @@ def _start_mail_ticker() -> None:
                 _absorb_new_companies(ctx)
                 _check_campaign_sending(ctx.config, ctx.llm_api_key)
                 _flush_telegram_scheduled(ctx.config)
+                if _reply_check_due(ctx):
+                    _start_reply_check(ctx)
             except Exception as e:  # noqa: BLE001 — тикер не должен падать
                 logger.warning(f"Рассылка: проверка продолжения не удалась: {e}")
             time.sleep(300)
 
     threading.Thread(target=loop, name="mail-ticker", daemon=True).start()
+
+
+# Ответы на письма HR: «раз в час» живёт в том же тикере почты — общий
+# планировщик (▶ Запустить) включают не все, а без проверки «ответили»
+# навсегда остаётся нулём. Демон запущен — проверяет он, тикер молчит.
+_REPLY_CHECK: dict = {"thread": None}
+REPLY_CHECK = "check_email_replies"
+
+
+def _reply_check_due(ctx: AppContext) -> bool:
+    own = ctx.config.get(REPLY_CHECK) or {}
+    if not own.get("schedule_enabled"):
+        return False
+    if ctx.scheduler_thread is not None and ctx.scheduler_thread.is_alive():
+        return False
+    next_run = (load_state(ctx.output_folder).get(REPLY_CHECK) or {}).get("next_run")
+    return not next_run or datetime.fromisoformat(next_run) <= datetime.now()
+
+
+def _reply_check_running() -> bool:
+    t = _REPLY_CHECK["thread"]
+    return t is not None and t.is_alive()
+
+
+def _start_reply_check(ctx: AppContext) -> bool:
+    """Одна проверка ящика в фоне (только чтение: кто ответил, что
+    вернулось; напоминания — черновиками). Уже идёт — вторую не начинаем."""
+    import threading
+
+    if _reply_check_running():
+        return False
+    hours = float((ctx.config.get(REPLY_CHECK) or {}).get("interval_hours", 1) or 1)
+
+    def work() -> None:
+        run_at = datetime.now()
+        try:
+            _check_email_replies(ctx.config, ctx.llm_api_key)
+            record_run_result(ctx.output_folder, REPLY_CHECK, "ok", run_at + timedelta(hours=hours), run_at)
+        except Exception as e:  # noqa: BLE001 — ошибку показываем в «Почте»
+            logger.warning(f"Проверка ответов на письма не удалась: {e}")
+            record_run_result(ctx.output_folder, REPLY_CHECK, "error", run_at + timedelta(hours=hours), run_at, error=str(e))
+
+    _REPLY_CHECK["thread"] = threading.Thread(target=work, name="reply-check", daemon=True)
+    _REPLY_CHECK["thread"].start()
+    return True
+
+
+def _reply_check_state(ctx: AppContext) -> dict:
+    own = ctx.config.get(REPLY_CHECK) or {}
+    entry = load_state(ctx.output_folder).get(REPLY_CHECK) or {}
+    return {
+        "enabled": bool(own.get("schedule_enabled")),
+        "interval_hours": own.get("interval_hours", 1),
+        "last_run": entry.get("last_run"),
+        "running": _reply_check_running(),
+        "error": _classify_error(entry.get("last_error")) if entry.get("status") == "error" else None,
+    }
+
 
 
 # limits.cover_letter_* → schedule.params.letter_* движка hh
@@ -1359,6 +1420,15 @@ _MAIL_ERRORS = {
     "imap_off": "В Gmail выключен IMAP — включите его в настройках Gmail → «Пересылка и POP/IMAP»",
     "net": "Нет связи с сервером Gmail — проверьте интернет и попробуйте ещё раз",
 }
+
+
+@app.post("/api/mail/replies/check")
+def post_mail_replies_check(ctx: AppContext = Depends(get_ctx)) -> dict:
+    """«Проверить ответы сейчас» в карточке «Почта»."""
+    secrets = ConfigValidator.load_yaml(ctx.secrets_file).get("email") or {}
+    if not (secrets.get("address") and secrets.get("app_password")):
+        raise HTTPException(400, "Сначала подключите почту")
+    return {"started": _start_reply_check(ctx), **_reply_check_state(ctx)}
 
 
 @app.post("/api/mail/check")
@@ -2382,7 +2452,7 @@ def get_outreach_sent(ctx: AppContext = Depends(get_ctx)) -> dict:
 
 
 @app.get("/api/companies/letters")
-def get_companies_letters(ctx: AppContext = Depends(get_ctx)) -> dict:
+def get_companies_letters(sent: int = 60, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Письма HR для «Компаний» — только чтение: что ушло и что ждёт отправки
     (новые сверху), сколько ушло сегодня из лимита, идёт ли отправка прямо
     сейчас и отправляет ли агент сам (direct.auto_send). Ничего не запускает."""
@@ -2402,7 +2472,11 @@ def get_companies_letters(ctx: AppContext = Depends(get_ctx)) -> dict:
             if status not in ("sent", "replied", "bounced", "failed", "draft"):
                 continue
             draft = drafts.get(item.get("code", ""), {})
+            follow = item.get("follow_up_code", "")
             rows.append({
+                "code": item.get("code", "") if status == "draft" else "",
+                # напоминание уже написано (проверка ящика) и ещё не ушло
+                "follow_up": follow if follow in drafts and not item.get("followed_up_at") else "",
                 "at": item.get("sent_at") or "",
                 "email": email,
                 "key": item.get("key", ""),
@@ -2412,12 +2486,20 @@ def get_companies_letters(ctx: AppContext = Depends(get_ctx)) -> dict:
                 "status": status,
                 "reason": item.get("reason", ""),
             })
-    rows.sort(key=lambda r: (r["status"] != "draft", r["at"]), reverse=True)
-    rows = [r for r in rows if r["status"] == "draft"][:10] + [r for r in rows if r["status"] != "draft"][:50]
+    # по этапам: черновики и ответы/возвраты — все, новые сверху; «ждём ответа» —
+    # сначала те, кто молчит дольше (страницами по sent)
+    rows.sort(key=lambda r: r["at"], reverse=True)
+    counts = {k: sum(1 for r in rows if r["status"] == k) for k in ("draft", "sent", "replied", "bounced", "failed")}
+    silent = sorted((r for r in rows if r["status"] == "sent"), key=lambda r: (not r["follow_up"], r["at"]))
+    rows = [r for r in rows if r["status"] != "sent"] + silent[: max(0, sent)]
+    to_write = _campaign_targets(ctx)
+    counts["to_write"] = len(to_write)
     plan = mail_guard.plan(ctx.config, ctx.output_folder)
     secrets = ConfigValidator.load_yaml(ctx.secrets_file).get("email") or {}
     return {
         "items": rows,
+        "to_write": to_write[:100],
+        "counts": counts,
         "waiting": waiting,
         "working": working,
         "next_in": next_in,  # секунд до следующего письма
@@ -3000,6 +3082,7 @@ def get_companies_overview(ctx: AppContext = Depends(get_ctx)) -> dict:
         },
         "running": forms["running"],
         "mode": forms["settings"],
+        "replies": _reply_check_state(ctx),
     }
 
 class PrepRequest(BaseModel):

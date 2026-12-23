@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 import tempfile
 import threading
 import time
@@ -867,6 +868,30 @@ def test_mail_check_saves_only_after_both_logins_pass(client, monkeypatch):
     assert client.post("/api/mail/check", json={"address": "нет"}).status_code == 400
 
 
+def test_reply_check_runs_once_on_demand_and_hourly_from_the_mail_ticker(client, monkeypatch):
+    from src.webui import api
+    from src.direct import email_channel
+
+    assert client.post("/api/mail/replies/check").status_code == 400  # без почты проверять нечего
+    monkeypatch.setattr(email_channel, "check_login", lambda c: {"smtp": "", "imap": ""})
+    client.post("/api/mail/check", json={"address": "me@gmail.com", "app_password": "abcd efgh ijkl mnop"})
+    calls = []
+    monkeypatch.setattr(api, "_check_email_replies", lambda params, key: calls.append(1))
+    ctx = api.get_ctx()
+    assert api._reply_check_due(ctx) is False  # раз в час не включено — тикер молчит
+    started = client.post("/api/mail/replies/check").json()
+    api._REPLY_CHECK["thread"].join(5)
+    assert started["started"] is True and calls == [1]
+    state = client.get("/api/companies/overview").json()["replies"]
+    assert state["last_run"] and state["running"] is False and state["error"] is None
+
+    client.post("/api/settings", json={"source": "check_email_replies", "schedule_enabled": True, "interval_hours": 1})
+    ctx.reload_config()
+    assert api._reply_check_due(ctx) is False  # только что проверили — следующая через час
+    api.record_run_result(ctx.output_folder, "check_email_replies", "ok", datetime.now() - timedelta(minutes=1), datetime.now())
+    assert api._reply_check_due(ctx) is True
+
+
 def test_agent_tree_branches_come_from_real_state(client):
     branches = client.get("/api/agent/journal").json()["branches"]
     assert [b["key"] for b in branches] == ["bot", "search", "form", "mail"]
@@ -886,5 +911,28 @@ def test_companies_letters_feed_reads_campaigns_without_sending(client, tmp_path
     store.update_item(cid, "hr@b.com", status="draft")
     d = client.get("/api/companies/letters").json()
     assert [(r["company"], r["status"]) for r in d["items"]] == [("B", "draft"), ("A", "sent")]
+    assert d["items"][0]["code"] == "" and d["counts"]["draft"] == 1
     assert d["waiting"] == 1 and d["working"] == "" and d["mail_ok"] is False and d["started"] is False
     assert set(d["today"]) == {"sent", "limit", "can_send", "reason"}
+
+
+def test_companies_letters_come_by_stage_longest_silent_first(client):
+    from src.direct.campaign import CampaignStore
+    from src.job_sources.hr_replies import DraftStore
+    from src.webui import api
+
+    out = api.get_ctx().output_folder
+    store = CampaignStore(out)
+    people = [{"key": f"k{i}", "email": f"hr@{i}.com", "company": f"C{i}"} for i in range(4)]
+    cid = store.create("Тест", people)
+    store.update_item(cid, "hr@0.com", status="sent", sent_at="2026-12-01T10:00:00+03:00")
+    store.update_item(cid, "hr@1.com", status="sent", sent_at="2026-11-01T10:00:00+03:00")
+    follow = DraftStore(out / api.HR_DRAFTS_FILE).add("hr@2.com", "Напоминаю", "follow_up", "", channel="email")
+    store.update_item(cid, "hr@2.com", status="sent", sent_at="2026-12-10T10:00:00+03:00", follow_up_code=follow)
+    store.update_item(cid, "hr@3.com", status="bounced", sent_at="2026-12-05T10:00:00+03:00")
+    d = client.get("/api/companies/letters").json()
+    # возвраты — отдельно; «ждём ответа»: сначала с готовым напоминанием, потом кто молчит дольше
+    assert [(r["company"], r["status"]) for r in d["items"]] == [("C3", "bounced"), ("C2", "sent"), ("C1", "sent"), ("C0", "sent")]
+    assert d["items"][1]["follow_up"] == follow and d["items"][2]["follow_up"] == ""
+    assert d["counts"]["sent"] == 3 and d["counts"]["bounced"] == 1 and d["counts"]["to_write"] == 0 and d["to_write"] == []
+    assert len(client.get("/api/companies/letters?sent=1").json()["items"]) == 2  # страница «ждём ответа»
