@@ -918,6 +918,7 @@ def get_status(ctx: AppContext = Depends(get_ctx)) -> dict:
         # Кто ходит прямо сейчас: ход планировщика (24/7 или по расписанию) или
         # «Запустить сейчас». Главная по нему оживляет сцену и следует за ботом.
         "now": _now_running(ctx, daemon_running),
+        "cycle_sources": _cycle_sources(sources),
         "pause_all": pause_state(ctx.output_folder),
         "telegram_gateway": gateway_state(),
         "chat_checks": chat_checks,
@@ -6000,7 +6001,23 @@ def _now_running(ctx: AppContext, daemon_running: bool) -> Optional[dict]:
         return dict(current)
     if ctx.run_now_thread is not None and ctx.run_now_thread.is_alive() and ctx.run_now_current_source:
         return {"source": ctx.run_now_current_source, "since": None, "cycle": False}
+    # hh ходит своим тикером (hh_engine.schedule), не через планировщик
+    if _hh.status(_data_folder / "hh")["stage"] not in ("idle", "done", "error"):
+        return {"source": "headhunter", "since": None, "cycle": False}
     return None
+
+
+# Порядок площадок в круге 24/7 — тот же, что в Настройках.
+CYCLE_ORDER = ("headhunter", "habr_career", "linkedin", "avito", "geekjob", "getmatch")
+
+
+def _cycle_sources(sources: list[dict]) -> list[str]:
+    """Кто сейчас в круге 24/7: площадки с включённым расписанием
+    (hh — флаг «Откликаться» в его расписании)."""
+    on = {s["name"] for s in sources if s.get("schedule_enabled")}
+    if hh_schedule.load(_data_folder / "hh").get("apply"):
+        on.add("headhunter")
+    return [n for n in CYCLE_ORDER if n in on and n in CONTINUOUS_CYCLE_SOURCES]
 
 
 @app.get("/api/run-now/status")

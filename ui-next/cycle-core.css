@@ -1,0 +1,75 @@
+/* «Отклики 24/7» — ядро с кольцом площадок (cycle-core.js) */
+.cyc {
+  --mark: 0deg;
+  display: flex; align-items: center; gap: 11px; width: 100%;
+  padding: 8px 12px 8px 8px; border-radius: 18px;
+  background: var(--s1); border: 1px solid var(--hair); color: var(--t1);
+  text-align: left; cursor: pointer;
+  transition: background .25s, border-color .25s, transform .2s var(--bounce);
+}
+.cyc:hover { background: var(--s2); }
+.cyc:active { transform: scale(.97); }
+.cyc:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.cyc.is-busy { cursor: progress; opacity: .75; }
+#home .cyc { margin: 0 0 12px; }
+
+.cyc-orb { position: relative; flex: none; width: 58px; height: 58px; }
+.cyc-ring, .cyc-trail { position: absolute; border-radius: 50%; pointer-events: none; }
+.cyc-ring { inset: 5px; border: 1px dashed color-mix(in srgb, var(--t3) 55%, transparent); }
+.cyc-trail {
+  inset: 3px; opacity: 0;
+  background: conic-gradient(from 0deg, transparent 0 62%, rgba(255, 82, 64, .55) 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  transition: opacity .5s;
+}
+.cyc-node {
+  position: absolute; left: 50%; top: 50%; width: 17px; height: 17px; margin: -8.5px 0 0 -8.5px;
+  display: grid; place-items: center; border-radius: 50%;
+  background: var(--bg-1); box-shadow: 0 0 0 1.5px var(--hair);
+  transform: rotate(var(--a)) translate(24px) rotate(calc(-1 * var(--a)));
+  opacity: .14; filter: grayscale(1); transition: opacity .4s, filter .4s, box-shadow .4s;
+}
+.cyc-node img { width: 11px; height: 11px; border-radius: 3px; }
+.cyc-node.in { opacity: .5; }
+.cyc-mark {
+  position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px;
+  border-radius: 50%; background: #fff; box-shadow: 0 0 8px 2px rgba(255, 92, 72, .9);
+  transform: rotate(calc(var(--mark) - 90deg)) translate(15px); opacity: 0;
+  transition: transform 1.2s var(--ios), opacity .4s;
+}
+.cyc-core {
+  position: absolute; inset: 16px; display: grid; place-items: center; border-radius: 50%;
+  background: var(--s3); box-shadow: inset 0 1px 0 var(--gloss);
+  transition: background .4s, box-shadow .4s;
+}
+.cyc-core b { font: 800 8.5px/1 var(--fd); letter-spacing: -.02em; color: var(--t3); transition: color .4s; }
+.cyc-t { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cyc-t b { font: 600 13px/1.15 var(--fd); }
+.cyc-t small { font: 500 11px/1.25 var(--f); color: var(--t3); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+
+/* включено и идёт */
+.cyc.is-on .cyc-node.in { opacity: 1; filter: none; }
+.cyc.is-on .cyc-trail { opacity: 1; animation: cycSpin 4.2s linear infinite; }
+.cyc.is-on .cyc-core { background: radial-gradient(circle at 35% 30%, #ff7a66, var(--red) 60%, #9e1c22); box-shadow: 0 0 14px var(--red-glow), inset 0 1px 0 rgba(255, 255, 255, .3); }
+.cyc.is-on .cyc-core b { color: #fff; }
+.cyc.is-on .cyc-t small { color: #4ade80; }
+.cyc.is-on.has-mark .cyc-mark { opacity: 1; }
+.cyc.is-on .cyc-node.now { box-shadow: 0 0 0 1.5px #fff, 0 0 6px 1px rgba(255, 92, 72, .75); animation: cycNow 1.4s ease-in-out infinite; }
+/* ночью — тише, но идёт */
+.cyc.is-night .cyc-trail { animation-duration: 9s; opacity: .55; }
+.cyc.is-night .cyc-core { filter: brightness(.78); }
+/* включено, но планировщик стоит: честно — не идёт */
+.cyc.is-stalled .cyc-node.in { opacity: .45; }
+.cyc.is-stalled .cyc-core { background: rgba(255, 176, 32, .18); box-shadow: 0 0 0 1.5px rgba(255, 176, 32, .7); }
+.cyc.is-stalled .cyc-core b { color: #ffb020; }
+.cyc.is-stalled .cyc-t small { color: #ffb020; }
+.cyc.is-busy .cyc-core { animation: cycBusy .9s ease-in-out infinite; }
+
+@keyframes cycSpin { to { transform: rotate(360deg); } }
+@keyframes cycNow { 50% { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .7), 0 0 2px 0 rgba(255, 92, 72, .3); } }
+@keyframes cycBusy { 50% { transform: scale(.86); } }
+@media (prefers-reduced-motion: reduce) {
+  .cyc.is-on .cyc-trail, .cyc.is-on .cyc-node.now, .cyc.is-busy .cyc-core { animation: none; }
+  .cyc-mark { transition: none; }
+}

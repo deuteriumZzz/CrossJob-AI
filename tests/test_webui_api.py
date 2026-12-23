@@ -992,3 +992,16 @@ def test_status_tells_which_platform_is_on_turn(client):
         assert client.get("/api/status").json()["now"] == {"source": "linkedin", "since": "2026-12-24T10:00:00", "cycle": True}
     finally:
         ctx.scheduler_thread, ctx.scheduler = old
+
+
+def test_status_shows_hh_turn_and_who_is_in_the_circle(client, monkeypatch):
+    from src.webui import api
+
+    folder = api._data_folder / "hh"
+    api.hh_schedule.save(folder, {**api.hh_schedule.load(folder), "apply": True})
+    body = client.get("/api/status").json()
+    assert body["cycle_sources"][0] == "headhunter"  # hh — по флагу своего расписания
+    assert set(body["cycle_sources"]) <= set(api.CYCLE_ORDER)
+
+    monkeypatch.setattr(api._hh, "status", lambda _d, since=0: {"stage": "search"})
+    assert client.get("/api/status").json()["now"] == {"source": "headhunter", "since": None, "cycle": False}

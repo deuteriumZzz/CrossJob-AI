@@ -1035,7 +1035,7 @@
     return '<div class="sh-cycle-wrap">' + cycleVisualHtml() + '</div>' +
       '<div class="sh-cycle-stats"><span><b>' + active.length + '</b> из 6 площадок в круге</span>' +
       '<span>' + (nextRuns ? 'ближайший ход ' + h(fmtShort(nextRuns)) : (l.continuous_cycle_enabled ? 'ходы идут по кругу' : 'расписание выключено')) + '</span></div>' +
-      toggleRow('limits.continuous_cycle_enabled', 'Работать круглосуточно', 'Площадки идут по кругу 24/7, не только по расписанию', l.continuous_cycle_enabled) +
+      hintLine('loop', 'Включается и выключается кнопкой «Отклики 24/7» в левом нижнем углу меню (на телефоне — на Главной). Здесь — планировщик.') +
       '<div class="sh-daemon-row"><span class="sh-daemon-state"><span class="sh-status-dot ' + daemonKind + '"></span><span id="shDaemonText">' + daemonText + '</span></span>' +
       '<button type="button" class="sh-btn ' + (running && !paused ? 'outline' : 'primary') + ' sm" data-sh-action="daemon-toggle">' +
       (running && !paused ? shUI('stop', 13) + ' Остановить' : paused ? shUI('play', 13) + ' Продолжить' : shUI('play', 13) + ' Запустить') + '</button></div>' +
