@@ -320,9 +320,9 @@ def linkedin_search_params(preferences: dict) -> dict:
                 params[param] = ",".join(own[key])
             else:
                 params.pop(param, None)
-    for key, param in (("company_ids", "f_C"), ("industry_ids", "f_I"), ("function_ids", "f_F")):
-        if own.get(key):
-            params[param] = ",".join(own[key])
+    # отрасли (f_I) и функции (f_F) гостевой поиск LinkedIn не учитывает — только компании
+    if own.get("company_ids"):
+        params["f_C"] = ",".join(own["company_ids"])
     if own.get("sort_by") == "DD":
         params["sortBy"] = "DD"
     return params

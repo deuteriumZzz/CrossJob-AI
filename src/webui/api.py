@@ -5660,6 +5660,25 @@ def post_letter_preview(ctx: AppContext = Depends(get_ctx)) -> dict:
     return {"text": text, "title": last.get("title") or "", "company": last.get("company") or ""}
 
 
+@app.get("/api/suggest")
+def get_suggest(kind: str, q: str = "", ids: str = "") -> dict:
+    """Подсказки фильтров площадок по названию; ids= — названия уже
+    сохранённых ID справочников hh."""
+    import httpx
+
+    from src.webui import suggest
+
+    if kind not in suggest.KINDS:
+        raise HTTPException(400, "Неизвестный вид подсказки")
+    try:
+        if ids:
+            return {"labels": suggest.labels(kind, [i for i in ids.split(",") if i][:200])}
+        q = q.strip()[:80]
+        return {"items": list(suggest.suggest(kind, q)) if len(q) >= 2 else []}
+    except (httpx.HTTPError, ValueError, KeyError) as e:
+        raise HTTPException(502, "Площадка не ответила на подсказку, попробуйте ещё раз") from e
+
+
 @app.get("/api/settings/score-sample")
 def get_score_sample(ctx: AppContext = Depends(get_ctx)) -> dict:
     """Оценки ИИ (0–10) последних 100 вакансий из журнала — экран

@@ -27,8 +27,6 @@ PLATFORM_FIELDS = {
         "experience_codes": ("options", [], ("1", "2", "3", "4", "5", "6")),
         "job_types": ("options", [], ("F", "P", "C", "T", "I", "V", "O")),
         "company_ids": ("ids", []),
-        "industry_ids": ("ids", []),
-        "function_ids": ("ids", []),
         "sort_by": ("choice", "", ("", "DD")),
     },
     "habr_career": {

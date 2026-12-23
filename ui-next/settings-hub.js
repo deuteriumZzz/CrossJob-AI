@@ -124,7 +124,7 @@
 
   const PLATFORM_EDITABLE = {
     habr_career: ['search_positions', 'qualification', 'employment_type', 'specialization_ids', 'skill_ids', 'location_ids', 'company_ids', 'salary_min', 'salary_currency', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days'],
-    linkedin: ['search_positions', 'locations', 'work_types', 'experience_codes', 'job_types', 'company_ids', 'industry_ids', 'function_ids', 'sort_by', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days'],
+    linkedin: ['search_positions', 'locations', 'work_types', 'experience_codes', 'job_types', 'company_ids', 'sort_by', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days'],
     avito: ['search_positions', 'qualification', 'employment_type', 'schedule', 'tags', 'salary_min', 'salary_max', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days'],
     geekjob: ['search_positions', 'search_tags', 'relocate', 'exclude_agencies', 'min_salary', 'sort', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days'],
     getmatch: ['search_positions', 'specializations', 'search_locations', 'seniority', 'salary', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days']
@@ -1424,6 +1424,227 @@
     const text = { wait: 'автоответчик работает' + (since ? ' с ' + since : ''), captcha: 'автоответчик ждёт капчу', code: 'автоответчик ждёт код входа', input: 'автоответчик ждёт ответа', error: 'автоответчик остановился с ошибкой' }[r.stage] || 'автоответчик запустится в течение минуты';
     return '<span class="sh-field-hint">' + h(text) + '</span>';
   }
+
+  /* ─────────── подсказки фильтров: пишешь название — сохраняется ID ─────────── */
+  const SUG_LABELS = (() => { try { return JSON.parse(localStorage.getItem('cj-suggest-labels') || '{}'); } catch (e) { return {}; } })();
+  const SUG_DICTS = ['hh_role', 'hh_industry', 'hh_metro'];
+  function sugRemember(kind, id, title) {
+    (SUG_LABELS[kind] = SUG_LABELS[kind] || {})[id] = title;
+    try { localStorage.setItem('cj-suggest-labels', JSON.stringify(SUG_LABELS)); } catch (e) { /* ignore */ }
+  }
+  function sugValues(path, sep) {
+    const v = getPath(HUB.snap, path);
+    return Array.isArray(v) ? v.map(String) : String(v || '').split(sep).map(x => x.trim()).filter(Boolean);
+  }
+  function sugChips(path, kind, vals, tone) {
+    return vals.map(id => '<span class="sh-tag ' + tone + '" data-sh-sug-item="' + h(id) + '">' + h((SUG_LABELS[kind] || {})[id] || id) +
+      '<button type="button" data-sh-sug-remove="' + h(id) + '" aria-label="Убрать">' + shUI('close', 11) + '</button></span>').join('');
+  }
+  // sep задаёт хранение строкой (отрасли «;», метро «,»); без него — список
+  function suggestField(path, kind, label, placeholder, o) {
+    o = o || {};
+    const sep = o.sep || ',';
+    const vals = sugValues(path, sep);
+    return '<div class="sh-field sh-suggest" data-sh-sug="' + h(path) + '" data-kind="' + h(kind) + '" data-sep="' + h(sep) + '" data-tone="' + (o.tone || 'info') + '">' +
+      fieldLabel(label, sep === 'point' ? '' : '<span class="sh-count-badge" data-sh-sug-count>' + vals.length + '</span>') +
+      '<div class="sh-chip-box">' + sugChips(path, kind, vals, o.tone || 'info') +
+      '<input type="text" data-sh-sug-input placeholder="' + h(placeholder) + '" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="' + h(label) + '"></div>' +
+      '<div class="sh-suggest-list" role="listbox" hidden></div></div>';
+  }
+  function sugSet(field, vals) {
+    const path = field.dataset.shSug;
+    const sep = field.dataset.sep;
+    const cur = getPath(HUB.snap, path);
+    setPath(HUB.snap, path, Array.isArray(cur) ? vals : vals.join(sep === ';' ? '; ' : ', '));
+    qa('.sh-tag', field).forEach(t => t.remove());
+    const input = q('[data-sh-sug-input]', field);
+    input.insertAdjacentHTML('beforebegin', sugChips(path, field.dataset.kind, vals, field.dataset.tone));
+    const count = q('[data-sh-sug-count]', field);
+    count.textContent = String(vals.length);
+    restartClass(count, 'sh-pop');
+    if (field.dataset.sep === 'point') return;
+    queuePathSave(path, 0);
+  }
+  function sugClose(field) {
+    const list = q('.sh-suggest-list', field);
+    if (list) list.hidden = true;
+    const input = q('[data-sh-sug-input]', field);
+    if (input) input.setAttribute('aria-expanded', 'false');
+  }
+  function sugRender(field, items, note) {
+    const list = q('.sh-suggest-list', field);
+    HUB.ui.sugItems = items;
+    list.innerHTML = items.length ? items.map((it, i) =>
+      '<button type="button" class="sh-suggest-item" role="option" data-sh-sug-pick="' + i + '">' +
+      (it.color ? '<i class="sh-suggest-dot" style="background:' + h(it.color) + '"></i>' : '') +
+      '<span>' + h(it.title) + (it.sub ? '<small>' + h(it.sub) + '</small>' : '') + '</span></button>').join('')
+      : '<div class="sh-suggest-empty">' + h(note || 'Ничего не нашлось') + '</div>';
+    list.hidden = false;
+    q('[data-sh-sug-input]', field).setAttribute('aria-expanded', 'true');
+  }
+  async function sugFetch(field, kind, text) {
+    const seq = HUB.ui.sugSeq = (HUB.ui.sugSeq || 0) + 1;
+    try {
+      const res = await api('/api/suggest?kind=' + encodeURIComponent(kind) + '&q=' + encodeURIComponent(text));
+      if (seq === HUB.ui.sugSeq) sugRender(field, res.items || []);
+    } catch (e) {
+      if (seq === HUB.ui.sugSeq) sugRender(field, [], e.message || 'Площадка не ответила');
+    }
+  }
+  function sugPick(field, it) {
+    const input = q('[data-sh-sug-input]', field);
+    input.value = '';
+    sugClose(field);
+    if (field.dataset.sep === 'point') { nearSet(it.lat, it.lng, nearRadius(), it.title); return; }
+    sugRemember(field.dataset.kind, String(it.id), it.title);
+    const vals = sugValues(field.dataset.shSug, field.dataset.sep);
+    if (!vals.includes(String(it.id))) vals.push(String(it.id));
+    sugSet(field, vals);
+    input.focus();
+  }
+  // названия уже сохранённых ID справочников hh — один запрос на поле
+  function sugHydrate() {
+    qa('[data-sh-sug]', HUB.root).forEach(field => {
+      const kind = field.dataset.kind;
+      if (!SUG_DICTS.includes(kind) || field.dataset.sep === 'point') return;
+      const ids = sugValues(field.dataset.shSug, field.dataset.sep).filter(id => /^[0-9.]+$/.test(id) && !(SUG_LABELS[kind] || {})[id]);
+      if (!ids.length) return;
+      api('/api/suggest?kind=' + kind + '&ids=' + encodeURIComponent(ids.join(','))).then(res => {
+        Object.entries(res.labels || {}).forEach(([id, title]) => sugRemember(kind, id, title));
+        qa('[data-sh-sug-item]', field).forEach(tag => {
+          const title = (SUG_LABELS[kind] || {})[tag.dataset.shSugItem];
+          if (title) tag.firstChild.textContent = title;
+        });
+      }).catch(() => {});
+    });
+  }
+  function sugClick(target) {
+    const pick = target.closest('[data-sh-sug-pick]');
+    if (pick) { sugPick(pick.closest('[data-sh-sug]'), HUB.ui.sugItems[Number(pick.dataset.shSugPick)]); return true; }
+    const rm = target.closest('[data-sh-sug-remove]');
+    if (rm) {
+      const field = rm.closest('[data-sh-sug]');
+      sugSet(field, sugValues(field.dataset.shSug, field.dataset.sep).filter(v => v !== rm.dataset.shSugRemove));
+      return true;
+    }
+    qa('.sh-suggest-list:not([hidden])', HUB.root).forEach(l => { if (!l.parentNode.contains(target)) sugClose(l.parentNode); });
+    return false;
+  }
+  function sugInput(t) {
+    const field = t.closest('[data-sh-sug]');
+    clearTimeout(HUB.ui.sugTimer);
+    const text = t.value.trim();
+    if (text.length < 2) { sugClose(field); return; }
+    HUB.ui.sugTimer = setTimeout(() => sugFetch(field, field.dataset.kind, text), 300);
+  }
+  function sugKeydown(e, t) {
+    const field = t.closest('[data-sh-sug]');
+    if (e.key === 'Escape') { sugClose(field); return; }
+    if (e.key === 'ArrowDown') { const first = q('.sh-suggest-item', field); if (first) { e.preventDefault(); first.focus(); } return; }
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const list = q('.sh-suggest-list', field);
+    if (field.dataset.sep === 'point' && t.value.trim().length >= 3) {
+      clearTimeout(HUB.ui.sugTimer);
+      sugFetch(field, 'address', t.value.trim()); // адрес — только по Enter
+    } else if (!list.hidden && HUB.ui.sugItems && HUB.ui.sugItems.length) {
+      sugPick(field, HUB.ui.sugItems[0]);
+    }
+  }
+
+  /* ─────────── «Искать рядом»: точка + радиус → рамка hh и сортировка ─────────── */
+  const NEAR_KEYS = ['top_lat', 'bottom_lat', 'left_lng', 'right_lng', 'sort_point_lat', 'sort_point_lng'];
+  const KM_LAT = 111.32;
+  function nearRadius() {
+    const p = hhParams();
+    if (p.top_lat != null && p.bottom_lat != null) return Math.max(1, Math.min(30, Math.round((p.top_lat - p.bottom_lat) / 2 * KM_LAT)));
+    return HUB.ui.nearRadius || 5;
+  }
+  function nearBox(lat, lng, r) {
+    const dLat = r / KM_LAT;
+    const dLng = r / (KM_LAT * Math.max(0.05, Math.cos(lat * Math.PI / 180)));
+    const f = v => Math.round(v * 1e6) / 1e6;
+    return { top_lat: f(lat + dLat), bottom_lat: f(lat - dLat), left_lng: f(lng - dLng), right_lng: f(lng + dLng), sort_point_lat: f(lat), sort_point_lng: f(lng) };
+  }
+  function nearSet(lat, lng, r, title) {
+    const p = hhParams();
+    const patch = lat == null ? Object.fromEntries(NEAR_KEYS.map(k => [k, null])) : nearBox(lat, lng, r);
+    // без точки сортировка «по расстоянию» не работает — включаем и выключаем вместе
+    if (lat != null && !p.order_by) patch.order_by = 'distance';
+    if (lat == null && p.order_by === 'distance') patch.order_by = '';
+    Object.assign(p, patch);
+    if (title != null) HUB.ui.nearTitle = title;
+    const body = q('[data-sh-near]', HUB.root);
+    if (body) body.outerHTML = nearBody();
+    scheduleSave('hh-near', () => saveHHNow({ params: patch }).then(() => refreshStatusSoon()), 450);
+  }
+  // карта OSM без библиотек: тайлы вокруг точки, круг радиуса, клик — новая точка
+  function nearMap(lat, lng, r) {
+    const z = Math.max(3, Math.min(16, Math.floor(Math.log2(156543.03 * Math.cos(lat * Math.PI / 180) * 80 / (r * 1000)))));
+    const n = 256 * Math.pow(2, z);
+    const x = (lng + 180) / 360 * n;
+    const s = Math.sin(lat * Math.PI / 180);
+    const y = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n;
+    const rPx = r * 1000 / (156543.03 * Math.cos(lat * Math.PI / 180) / Math.pow(2, z));
+    const W = 1024, H = 240, max = Math.pow(2, z);
+    let tiles = '';
+    for (let tx = Math.floor((x - W / 2) / 256); tx <= Math.floor((x + W / 2) / 256); tx++) {
+      for (let ty = Math.floor((y - H / 2) / 256); ty <= Math.floor((y + H / 2) / 256); ty++) {
+        if (ty < 0 || ty >= max) continue;
+        tiles += '<img alt="" draggable="false" src="https://tile.openstreetmap.org/' + z + '/' + ((tx % max) + max) % max + '/' + ty + '.png" style="left:' + Math.round(tx * 256 - x + W / 2) + 'px;top:' + Math.round(ty * 256 - y + H / 2) + 'px">';
+      }
+    }
+    return '<div class="sh-map" data-sh-map data-z="' + z + '" data-x="' + x + '" data-y="' + y + '" aria-hidden="true">' +
+      '<div class="sh-map-tiles">' + tiles + '</div>' +
+      '<span class="sh-map-circle" style="width:' + Math.round(rPx * 2) + 'px;height:' + Math.round(rPx * 2) + 'px"></span><span class="sh-map-pin"></span>' +
+      '<span class="sh-map-copy">© OpenStreetMap</span>' +
+      '<div class="sh-map-fail">Карта не загрузилась — выберите станцию метро или найдите адрес выше.</div></div>';
+  }
+  function nearMapClick(el, e) {
+    const rect = el.getBoundingClientRect();
+    const z = Number(el.dataset.z), n = 256 * Math.pow(2, z);
+    const X = Number(el.dataset.x) + (e.clientX - rect.left - rect.width / 2);
+    const Y = Number(el.dataset.y) + (e.clientY - rect.top - rect.height / 2);
+    const lng = X / n * 360 - 180;
+    const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * Y / n))) * 180 / Math.PI;
+    nearSet(lat, lng, nearRadius(), '');
+  }
+  function nearBody() {
+    const p = hhParams();
+    const has = p.sort_point_lat != null && p.sort_point_lng != null;
+    const r = nearRadius();
+    const lat = has ? p.sort_point_lat : 55.7558, lng = has ? p.sort_point_lng : 37.6173;
+    const where = HUB.ui.nearTitle ? '«' + HUB.ui.nearTitle + '»' : 'точки ' + lat.toFixed(4) + ', ' + lng.toFixed(4);
+    return '<div class="sh-stack" data-sh-near>' +
+      suggestField('hh.near', 'hh_metro', 'Адрес или станция метро', 'Станция — подсказки сразу, адрес — Enter', { sep: 'point' }) +
+      '<div class="sh-near-map' + (has ? '' : ' off') + '">' + nearMap(lat, lng, r) + '</div>' +
+      '<div class="sh-field"><div class="sh-field-label"><span>Радиус</span><span class="sh-field-hint" data-sh-near-out>' + r + ' км</span></div>' +
+      '<input class="sh-range" type="range" min="1" max="30" step="1" value="' + r + '" style="--p:' + pct(r, 1, 30).toFixed(1) + '%" data-sh-near-radius aria-label="Радиус поиска, км"></div>' +
+      (has
+        ? hintLine('geo', h('Ищем вакансии в ' + r + ' км от ' + where + ', ближние — первыми.')) +
+          '<button type="button" class="sh-btn ghost sm" data-sh-action="near-clear">Искать везде</button>'
+        : hintLine('geo', 'Точка не выбрана — расстояние не учитываем. Нажмите на карту или выберите станцию.')) +
+      '</div>';
+  }
+  function nearRadiusInput(t, final) {
+    const r = Number(t.value);
+    HUB.ui.nearRadius = r;
+    t.style.setProperty('--p', pct(r, 1, 30).toFixed(1) + '%');
+    const out = q('[data-sh-near-out]', HUB.root);
+    if (out) out.textContent = r + ' км';
+    const p = hhParams();
+    const has = p.sort_point_lat != null && p.sort_point_lng != null;
+    const lat = has ? p.sort_point_lat : 55.7558, lng = has ? p.sort_point_lng : 37.6173;
+    if (final && has) { nearSet(lat, lng, r); return; }
+    const box = q('.sh-near-map', HUB.root);
+    if (box && final) box.innerHTML = nearMap(lat, lng, r);
+    const map = q('[data-sh-map]', HUB.root), circle = q('.sh-map-circle', HUB.root);
+    if (map && circle) {
+      const px = 2 * r * 1000 / (156543.03 * Math.cos(lat * Math.PI / 180) / Math.pow(2, Number(map.dataset.z)));
+      circle.style.width = circle.style.height = Math.round(px) + 'px';
+    }
+  }
+
   function hhExtraFiltersBody() {
     const p = hhParams();
     const workdays = [
@@ -1438,24 +1659,18 @@
       ['with_address', 'С адресом'], ['internship', 'Стажировка'], ['night_shifts', 'Ночные смены'],
       ['accept_handicapped', 'Для людей с инвалидностью'], ['accept_kids', 'Для детей'], ['accept_teens', 'Для подростков']
     ];
-    const coord = (path, label) => inputField(path, p[path.split('.').pop()], { type: 'number', step: 'any', min: -180, max: 180, labelTop: label, mono: true });
     return '<div class="sh-field">' + fieldLabel('Рабочие дни', '<span class="sh-field-hint">график сменности hh.ru</span>') +
       pills('hh.schedule.params.work_schedule_by_days', workdays, p.work_schedule_by_days || [], true) + '</div>' +
       '<div class="sh-field">' + fieldLabel('Метки вакансий', '<span class="sh-field-hint">фильтры hh.ru</span>') + pills('hh.schedule.params.labels', labels, p.labels || [], true) + '</div>' +
-      '<details class="sh-adv"><summary>Ещё настройки: ID, координаты и флаги</summary><div class="sh-stack">' +
+      '<details class="sh-adv"><summary>Роли, компании, отрасли и метро</summary><div class="sh-stack">' +
       '<div class="sh-split">' +
-      '<div class="sh-field">' + fieldLabel('ID профессиональных ролей') + chipBox('hh.schedule.params.professional_role_ids', p.professional_role_ids || [], 'info', 'Например, 96 — Python') + '</div>' +
-      '<div class="sh-field">' + fieldLabel('ID компаний') + chipBox('hh.schedule.params.employer_ids', p.employer_ids || [], 'info', 'Числовые ID работодателей') + '</div>' +
+      suggestField('hh.schedule.params.professional_role_ids', 'hh_role', 'Профессиональные роли', 'Например, программист') +
+      suggestField('hh.schedule.params.employer_ids', 'hh_company', 'Только эти компании', 'Название компании') +
       '</div>' +
-      '<div class="sh-field">' + fieldLabel('Исключить ID компаний') + chipBox('hh.schedule.params.excluded_employer_ids', p.excluded_employer_ids || [], 'danger', 'Числовые ID работодателей') + '</div>' +
-      '<div class="sh-mini-grid sh-mini-grid-3">' +
-      coord('hh.schedule.params.top_lat', 'Карта: сев. широта') + coord('hh.schedule.params.bottom_lat', 'Карта: юж. широта') +
-      coord('hh.schedule.params.left_lng', 'Карта: зап. долгота') + coord('hh.schedule.params.right_lng', 'Карта: вост. долгота') +
-      coord('hh.schedule.params.sort_point_lat', 'Точка сортировки: широта') + coord('hh.schedule.params.sort_point_lng', 'Точка сортировки: долгота') +
-      '</div>' +
+      suggestField('hh.schedule.params.excluded_employer_ids', 'hh_company', 'Не откликаться в компании', 'Название компании', { tone: 'danger' }) +
       '<div class="sh-split">' +
-      inputField('hh.schedule.params.industry', p.industry || '', { labelTop: 'Отрасли — названия как на hh.ru, через «;»', placeholder: 'Например: Информационные технологии; Банки' }) +
-      inputField('hh.schedule.params.metro', p.metro || '', { labelTop: 'Станции метро через запятую', placeholder: 'Например: Таганская, Курская' }) +
+      suggestField('hh.schedule.params.industry', 'hh_industry', 'Отрасли', 'Например, банк', { sep: ';' }) +
+      suggestField('hh.schedule.params.metro', 'hh_metro', 'Станции метро', 'Например, Курская', { sep: ',' }) +
       '</div>' +
       '<div class="sh-split">' +
       toggleRow('hh.schedule.params.no_magic', 'Без автоматического расширения поиска', 'Не расширять запросы синонимами', !!p.no_magic) +
@@ -1479,7 +1694,10 @@
       resume: [{ anchor: 'hh-account', icon: 'resume', color: '#8FA3BF', title: 'Резюме с hh.ru', sub: 'С каким резюме откликаться', body: hhAccountBody(), search: 'hh.ru резюме поднимать' }],
       messages: [{ anchor: 'hh-chat', icon: 'letter', color: '#F97316', title: 'Чат с работодателем', sub: 'Переписка, напоминания и уведомления', body: hhMessagesBody(), search: 'hh чат переписка автоответ боты уведомления прощание напоминание' }],
       schedule: [{ anchor: 'hh-schedule', icon: 'calendar', color: '#F97316', title: 'Когда откликаться', sub: 'Дни и часы заходов', body: hhScheduleBody(), search: 'расписание hh дни часы заходы' }],
-      more: [{ anchor: 'hh-extra', icon: 'filter', color: '#0EA5E9', title: 'Редкие фильтры hh.ru', sub: 'Рабочие дни, метки, координаты', body: hhExtraFiltersBody(), search: 'hh фильтры рабочие дни сменность метки id ролей компаний даты координаты карта no_magic премиум' }]
+      more: [
+        { anchor: 'hh-near', icon: 'geo', color: '#10B981', title: 'Искать рядом', sub: 'Точка на карте и радиус — ближние вакансии первыми', body: nearBody(), search: 'рядом карта радиус метро адрес расстояние координаты точка' },
+        { anchor: 'hh-extra', icon: 'filter', color: '#0EA5E9', title: 'Редкие фильтры hh.ru', sub: 'Рабочие дни, метки, роли, компании, отрасли, метро', body: hhExtraFiltersBody(), search: 'hh фильтры рабочие дни сменность метки роли компании отрасли метро no_magic премиум' }
+      ]
     });
   }
 
@@ -1624,10 +1842,6 @@
       '<button type="button" class="sh-btn outline w mt10" data-sh-drawer="catalog:' + h(source) + '">' + shUI('layers', 14) + ' Выбрать из каталога</button></div>' +
       hintLine('tag', meta.hint + ' В каталоге ' + (cat.length || meta.fallback) + ' направлений.');
   }
-  function platformIdListField(path, label, items, placeholder) {
-    return '<div class="sh-field">' + fieldLabel(label, '<span class="sh-count-badge" data-sh-chip-count="' + h(path) + '">' + (items || []).length + '</span>') +
-      chipBox(path, items || [], 'info', placeholder) + '</div>';
-  }
   function platformKeywordsField(source, p) {
     return '<div class="sh-field">' + fieldLabel('Ключевые слова', '<span class="sh-count-badge" data-sh-chip-count="platform.' + h(source) + '.search_positions">' + (p.search_positions || []).length + '</span>') +
       chipBox('platform.' + source + '.search_positions', p.search_positions || [], 'info', 'Например, Python, Backend…') + '</div>';
@@ -1652,13 +1866,11 @@
           selectField('platform.habr_career.salary_currency', [['RUR', '₽ Рубль'], ['EUR', '€ Евро'], ['USD', '$ Доллар'], ['KZT', '₸ Тенге'], ['UAH', '₴ Гривна']], p.salary_currency || 'RUR', 'Валюта') +
           '</div>' +
           platformFiltersBody('habr_career', p) +
-          '<details class="sh-adv"><summary>Навыки, города и компании по ID</summary><div class="sh-stack">' +
           '<div class="sh-split">' +
-          platformIdListField('platform.habr_career.skill_ids', 'ID навыков', p.skill_ids || [], 'Например, 1 — Redis') +
-          platformIdListField('platform.habr_career.location_ids', 'ID городов', p.location_ids || [], '678 — Москва, 679 — СПб') +
+          suggestField('platform.habr_career.skill_ids', 'habr_skill', 'Навыки', 'Например, Redis') +
+          suggestField('platform.habr_career.location_ids', 'habr_city', 'Города', 'Например, Москва', { tone: 'amber' }) +
           '</div>' +
-          platformIdListField('platform.habr_career.company_ids', 'ID компаний', p.company_ids || [], 'Числовые ID компаний Хабр Карьеры') +
-          '</div></details>',
+          suggestField('platform.habr_career.company_ids', 'habr_company', 'Только эти компании', 'Название компании'),
         search: 'хабр фильтры опыт квалификация занятость зарплата валюта навыки города компании' }]
     });
   }
@@ -1670,19 +1882,14 @@
     return platformShell('linkedin', {
       search: [{ anchor: 'li-search', icon: 'search', color: '#0A66C2', title: 'Должности', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('linkedin', p), search: 'linkedin должности ключевые слова' }],
       filters: [{ anchor: 'li-filters', icon: 'filter', color: '#38BDF8', title: 'Фильтры LinkedIn', sub: 'Где, формат, опыт, занятость и свежесть',
-        body: '<div class="sh-field">' + fieldLabel('Страны и города', '<span class="sh-count-badge" data-sh-chip-count="platform.linkedin.locations">' + (p.locations || []).length + '</span>') +
-          chipBox('platform.linkedin.locations', p.locations || [], 'amber', 'Например, Moscow, Berlin, Remote…') + '</div>' +
+        body: suggestField('platform.linkedin.locations', 'li_geo', 'Страны и города', 'Например, Berlin', { tone: 'amber' }) +
           '<div class="sh-field">' + fieldLabel('Формат работы') + pills('platform.linkedin.work_types', WORK_TYPES, p.work_types || [], true) + '</div>' +
           '<div class="sh-field">' + fieldLabel('Опыт') + pills('platform.linkedin.experience_codes', LI_EXPERIENCE, p.experience_codes || [], true) + '</div>' +
           '<div class="sh-field">' + fieldLabel('Занятость') + pills('platform.linkedin.job_types', LI_JOB_TYPES, p.job_types || [], true) + '</div>' +
           platformFiltersBody('linkedin', p) +
           selectField('platform.linkedin.sort_by', [['', 'По соответствию'], ['DD', 'Сначала новые']], p.sort_by || '', 'Сортировка') +
-          '<details class="sh-adv"><summary>Компании, отрасли и функции по ID</summary><div class="sh-stack">' +
-          platformIdListField('platform.linkedin.company_ids', 'ID компаний', p.company_ids || [], 'Числовые ID через ввод и Enter') +
-          platformIdListField('platform.linkedin.industry_ids', 'ID отраслей', p.industry_ids || [], 'Числовые ID отраслей') +
-          platformIdListField('platform.linkedin.function_ids', 'ID профессиональных функций', p.function_ids || [], 'Числовые ID функций') +
-          '</div></details>',
-        search: 'linkedin страны города формат опыт занятость сортировка id компаний отраслей функций свежесть' }]
+          suggestField('platform.linkedin.company_ids', 'li_company', 'Только эти компании', 'Название компании, например Revolut'),
+        search: 'linkedin страны города формат опыт занятость сортировка компании свежесть' }]
     });
   }
 
@@ -2149,6 +2356,7 @@
     }
     mountPlatformAuth();
     if (HUB.ui.tab === 'hh') loadHhCounts();
+    sugHydrate();
     updateTabsDOM();
   }
   function rerenderKeepScroll(animate) {
@@ -2634,6 +2842,7 @@
     if (action === 'validate-key') { validateKey(button); return; }
     if (action === 'letter-preview') { letterPreview(button); return; }
     if (action === 'rule-add') { addRule(button.dataset.rule); return; }
+    if (action === 'near-clear') { nearSet(null, null, 0, ''); return; }
     if (action === 'strict-preset') { setStrictness(Number(button.dataset.v), true); return; }
     if (action === 'toggle-total-limit') {
       const l = HUB.snap.limits;
@@ -2886,6 +3095,9 @@
 
     const result = target.closest('[data-sh-result]');
     if (result) { openSearchResult(Number(result.dataset.shResult)); return; }
+    if (sugClick(target)) return;
+    const mapEl = target.closest('[data-sh-map]');
+    if (mapEl && !mapEl.classList.contains('failed')) { nearMapClick(mapEl, e); return; }
 
     /* overlay-specific clicks */
     if (target.closest('#shOverlay')) {
@@ -2991,6 +3203,8 @@
   function handleInput(e) {
     if (!HUB.root) return;
     const t = e.target;
+    if (t.matches && t.matches('[data-sh-sug-input]')) { sugInput(t); return; }
+    if (t.matches && t.matches('[data-sh-near-radius]')) { nearRadiusInput(t, false); return; }
     if (t.closest && t.closest('#shOverlay')) {
       if (t.matches('[data-sh-draft-range]')) {
         const key = t.dataset.shDraftRange;
@@ -3083,6 +3297,7 @@
   function handleChange(e) {
     if (!HUB.root) return;
     const t = e.target;
+    if (t.matches && t.matches('[data-sh-near-radius]')) { nearRadiusInput(t, true); return; }
     if (t.closest && t.closest('#shOverlay')) {
       if (t.matches('[data-sh-draft-select]')) {
         const key = t.dataset.shDraftSelect;
@@ -3218,6 +3433,8 @@
       switchTab(tabs[next].dataset.shTab, {});
       return;
     }
+    if (t && t.matches && t.matches('[data-sh-sug-input]')) { sugKeydown(e, t); return; }
+    if (t && t.matches && t.matches('.sh-suggest-item') && e.key === 'Escape') { sugClose(t.closest('[data-sh-sug]')); return; }
     if (t && t.matches && t.matches('[data-sh-chip-add]') && (e.key === 'Enter' || e.key === ',')) {
       e.preventDefault();
       addChipFromInput(t, false);
@@ -3382,6 +3599,8 @@
     document.addEventListener('change', handleChange);
     document.addEventListener('submit', handleSubmit);
     document.addEventListener('keydown', handleKeydown);
+    // тайл карты не загрузился — показываем запасной путь (метро или адрес)
+    document.addEventListener('error', e => { const m = e.target.closest && e.target.closest('[data-sh-map]'); if (m) m.classList.add('failed'); }, true);
     window.addEventListener('resize', () => requestAnimationFrame(updateLens));
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(updateLens).catch(() => {});
     const tabsEl = document.getElementById('tabs');

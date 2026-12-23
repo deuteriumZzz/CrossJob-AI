@@ -13,15 +13,12 @@ from src.job_sources.avito.native_filters import (
 def test_linkedin_native_filters_are_validated_and_sent():
     values = {
         "company_ids": ["123", "456"],
-        "industry_ids": ["4"],
-        "function_ids": ["25"],
         "sort_by": "DD",
     }
     clean = validate_platform_settings("linkedin", values)
     params = linkedin_search_params({"linkedin": clean})
     assert params["f_C"] == "123,456"
-    assert params["f_I"] == "4"
-    assert params["f_F"] == "25"
+    assert "f_I" not in params and "f_F" not in params
     assert params["sortBy"] == "DD"
 
 
