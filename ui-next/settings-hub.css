@@ -2561,3 +2561,6 @@ body.sh-dragging #set .sh-drop.near {
 #set .sh-xq-arrow { opacity: .5; }
 #set .sh-xq-note { flex-basis: 100%; padding-left: 20px; opacity: .8; }
 @media (prefers-reduced-motion: reduce) { #set .sh-xq { animation: none; } }
+
+/* L17: анкета о себе */
+#set .sh-from-resume, .sh-from-resume { margin-left: 8px; padding: 2px 7px; border-radius: 999px; border: 1px solid rgba(167, 139, 250, .4); color: #C4B5FD; font: 600 9px/1.2 Inter, system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; }

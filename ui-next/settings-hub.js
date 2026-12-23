@@ -15,6 +15,7 @@
 
   /* ────────────────────────────── иконки ────────────────────────────── */
   const SH_ICONS = {
+    user: '<circle class="sh-duo" cx="12" cy="8.5" r="3.8"/><path d="M4.8 20c.9-3.7 3.7-5.6 7.2-5.6s6.3 1.9 7.2 5.6"/>',
     ai: '<path class="sh-duo" d="M10.8 3.4 12.5 8l4.6 1.7-4.6 1.7-1.7 4.6L9.1 11.4 4.5 9.7 9.1 8Z"/><circle cx="18.3" cy="17" r="1.6"/><circle cx="5.7" cy="18" r="1.4"/><path d="M14.3 14.7 16.8 16M8.8 16.4 6.9 17.4"/>',
     key: '<circle class="sh-duo" cx="8" cy="8.2" r="4.1"/><path d="m11.1 11.3 8.4 8.4m-3.2-3.2 2.4-2.4m-4.3.1 2.1-2.1"/>',
     shield: '<path class="sh-duo" d="M12 3.2 19 5.8v5.4c0 4.4-2.9 7.8-7 9.6-4.1-1.8-7-5.2-7-9.6V5.8Z"/><path d="m8.8 12 2.2 2.2 4.4-4.6"/>',
@@ -1934,7 +1935,8 @@
         shFilterCard({ drawer: 'hh-conditions', anchor: 'hh-conditions', icon: 'briefcase', color: '#0EA5E9', title: 'График и выдача', sub: 'График, тесты, поиск в названии, сортировка', value: hhLabelConditions(p), index: 4 }) +
         '</div>'
       ],
-      resume: [{ anchor: 'hh-account', icon: 'resume', color: '#8FA3BF', title: 'Резюме с hh.ru', sub: 'С каким резюме откликаться', body: hhAccountBody(), search: 'hh.ru резюме поднимать' }],
+      resume: [{ anchor: 'hh-account', icon: 'resume', color: '#8FA3BF', title: 'Резюме с hh.ru', sub: 'С каким резюме откликаться', body: hhAccountBody(), search: 'hh.ru резюме поднимать' },
+        '<div class="sh-col-12">' + shFilterCard({ drawer: 'hh-profile', anchor: 'hh-profile', icon: 'user', color: '#A78BFA', title: 'Анкета о себе · ' + profileFilled(), sub: 'Ответы ИИ на тесты и вопросы работодателей', value: profileSummary(), hint: 'Пустые поля ИИ не использует', index: 1 }) + '</div>'],
       messages: [{ anchor: 'hh-chat', icon: 'letter', color: '#F97316', title: 'Чат с работодателем', sub: 'Переписка, напоминания и уведомления', body: hhMessagesBody(), search: 'hh чат переписка автоответ боты уведомления прощание напоминание' }],
       schedule: [{ anchor: 'hh-schedule', icon: 'calendar', color: '#F97316', title: 'Когда откликаться', sub: 'Дни и часы заходов', body: hhScheduleBody(), search: 'расписание hh дни часы заходы' }],
       more: [
@@ -2192,7 +2194,57 @@
     return '<div class="sh-row"><div class="sh-row-text"><div class="sh-row-title">' + h(title) + '</div>' + (sub ? '<div class="sh-row-sub">' + h(sub) + '</div>' : '') + '</div>' +
       '<button type="button" class="sh-switch" role="switch" aria-checked="' + (d[field] ? 'true' : 'false') + '" aria-label="' + h(title) + '" data-sh-draft-toggle="' + h(field) + '"><i></i></button></div>';
   }
+  /* L17: анкета о себе — кнопками, а не полями */
+  const PROFILE_PICK = {
+    relocate: ['Нет', 'Да', 'Возможен'],
+    trips: ['Нет', 'Иногда', 'Да'],
+    english: ['Не владею', 'A1 — Начальный', 'A2 — Элементарный', 'B1 — Средний', 'B2 — Средне-продвинутый', 'C1 — Продвинутый', 'C2 — В совершенстве'],
+    citizenship: ['Россия', 'Беларусь', 'Казахстан', 'Узбекистан', 'Киргизия', 'Армения', 'Другое'],
+  };
+  const PROFILE_PH = { salary: 'например, 200000', start: 'например, сразу или через 2 недели', city: 'например, Москва', years: 'например, 2 года 3 мес.', education: 'например, высшее техническое' };
+  const PROFILE_LONG = ['reason', 'strengths', 'about'];
+  function profileData() { return (HUB.snap.hh && HUB.snap.hh.profile) || { fields: {}, values: {} }; }
+  function profileFilled() {
+    const p = profileData(), keys = Object.keys(p.fields);
+    return keys.filter(k => String(p.values[k] || '').trim()).length + ' из ' + (keys.length || 12);
+  }
+  function profileSummary() {
+    const v = profileData().values;
+    const bits = [v.years && 'опыт ' + v.years, v.english && 'английский ' + v.english, v.relocate && 'переезд: ' + String(v.relocate).toLowerCase(), v.salary && 'от ' + shNum(Number(String(v.salary).replace(/\D/g, '')) || 0) + ' ₽'].filter(Boolean);
+    return bits.length ? bits.join(' · ') : 'Не заполнена';
+  }
+  function profileFromResume() { try { return JSON.parse(localStorage.getItem('cj-prof-src') || '[]'); } catch (e) { return []; } }
+  function profileDrawerBody() {
+    const p = profileData(), d = HUB.ui.drawerDraft || {}, src = profileFromResume();
+    const label = (k, extra) => '<div class="sh-field-label"><span>' + h(String(p.fields[k] || k).replace(', ₽', ' (₽)')) + '</span>' +
+      (src.includes(k) && d[k] === p.values[k] && d[k] ? '<span class="sh-from-resume">из резюме</span>' : '') + (extra || '') + '</div>';
+    const keys = Object.keys(p.fields);
+    return '<div class="sh-hint-line">' + shUI('info', 14) + '<span>Ответы уходят ИИ, когда работодатель спрашивает в тесте или чате. Пустые поля не используются.</span></div>' +
+      keys.map(k => {
+        if (PROFILE_PICK[k]) {
+          const opts = PROFILE_PICK[k].concat(d[k] && !PROFILE_PICK[k].includes(d[k]) ? [d[k]] : []);
+          return '<div class="sh-field">' + label(k) + draftPills(k, [['', 'Не указано']].concat(opts.map(o => [o, o])), k, false, d[k] || '') + '</div>';
+        }
+        if (PROFILE_LONG.includes(k)) return '<div class="sh-field">' + label(k) + '<textarea class="sh-textarea" rows="2" maxlength="500" data-sh-draft-text="' + h(k) + '">' + h(d[k] || '') + '</textarea></div>';
+        return '<div class="sh-field">' + label(k) + '<input class="sh-input" maxlength="500" data-sh-draft-text="' + h(k) + '" value="' + h(d[k] || '') + '" placeholder="' + h(PROFILE_PH[k] || '') + '"' + (k === 'salary' ? ' inputmode="numeric"' : '') + '></div>';
+      }).join('');
+  }
   const DRAWERS = {
+    'hh-profile': {
+      icon: 'user', color: '#A78BFA', title: 'Анкета о себе', sub: 'Чего нет в резюме hh — ИИ отвечает по этим данным',
+      draft() { return clone(profileData().values); },
+      render: profileDrawerBody,
+      async save(draft) {
+        const before = profileData().values;
+        const src = profileFromResume().filter(k => draft[k] === before[k]); // поправили руками — уже не «из резюме»
+        localStorage.setItem('cj-prof-src', JSON.stringify(src));
+        const r = await fetch('/api/hh/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.detail || 'Сервер не ответил');
+        HUB.snap.hh.profile = j;
+        return 'Анкета сохранена — ' + profileFilled();
+      }
+    },
     'hh-salary': {
       icon: 'wallet', color: '#22C55E', title: 'Зарплата', sub: 'Минимальная зарплата и валюта — «только с зарплатой» в Общих',
       render() {
@@ -2236,7 +2288,7 @@
     if (!def) return;
     HUB.ui.lastFocus = document.activeElement;
     HUB.ui.drawer = type;
-    HUB.ui.drawerDraft = clone(hhParams());
+    HUB.ui.drawerDraft = def.draft ? def.draft() : clone(hhParams());
     const html = '<div class="sh-drawer" role="dialog" aria-modal="true" aria-label="' + h(def.title) + '">' +
       '<div class="sh-drawer-head">' + icTile(def.icon, def.color) +
       '<div class="sh-card-titles"><h2>' + h(def.title) + '</h2><p>' + h(def.sub) + '</p></div>' +
@@ -2264,6 +2316,13 @@
   async function applyDrawer() {
     if (!HUB.ui.drawer || !HUB.ui.drawerDraft) return;
     const def = DRAWERS[HUB.ui.drawer];
+    if (def && def.save) {
+      const draft = HUB.ui.drawerDraft;
+      closeOverlay();
+      try { toastHub('<b>' + h(await def.save(draft)) + '</b>'); } catch (err) { toastHub('<b>Не сохранилось</b> — ' + h(err.message)); }
+      renderContent(false);
+      return;
+    }
     const keys = def && def.apply ? def.apply() : [];
     const params = hhParams();
     const patch = {};
@@ -3426,6 +3485,7 @@
     if (t.matches && t.matches('[data-sh-sug-input]')) { sugInput(t); return; }
     if (t.matches && t.matches('[data-sh-near-radius]')) { nearRadiusInput(t, false); return; }
     if (t.closest && t.closest('#shOverlay')) {
+      if (t.matches('[data-sh-draft-text]') && HUB.ui.drawerDraft) { HUB.ui.drawerDraft[t.dataset.shDraftText] = t.value; return; }
       if (t.matches('[data-sh-draft-range]')) {
         const key = t.dataset.shDraftRange;
         if (HUB.ui.drawerDraft) {
@@ -3869,6 +3929,7 @@
       refresh: () => refreshAll(false),
       resync: () => loadHubData(true).then(() => { if (HUB.root) { renderContent(false); updateTabsDOM(); } }),
       getSnapshot: () => HUB.snap,
+      openProfile: () => { if (typeof window.show === 'function') window.show('set'); switchTab('hh'); setTimeout(() => openDrawer('hh-profile'), 80); },
       getState: () => HUB,
       api: (path, method, body) => api(path, method, body),
       toast: (html) => toastHub(html),

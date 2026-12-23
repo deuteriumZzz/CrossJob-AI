@@ -787,47 +787,9 @@ function dupMark() {
 }
 
 /* ---------- анкета о себе и пробное письмо ---------- */
-let PROF = { fields: {}, values: {} };
-const profFilled = () => `${Object.values(PROF.values).filter(Boolean).length} из ${Object.keys(PROF.fields).length || 12}`;
-// Анкета прямо в настройках, как у Сизифа: списки там, где ответ из короткого набора, пометка «из резюме», автосохранение.
-const PROF_PICK = {
-  relocate: ['Нет', 'Да', 'Возможен'],
-  trips: ['Нет', 'Иногда', 'Да'],
-  english: ['Не владею', 'A1 — Начальный', 'A2 — Элементарный', 'B1 — Средний', 'B2 — Средне-продвинутый', 'C1 — Продвинутый', 'C2 — В совершенстве'],
-  citizenship: ['Россия', 'Беларусь', 'Казахстан', 'Узбекистан', 'Киргизия', 'Армения', 'Другое'],
-};
-const PROF_PH = { salary: 'напр. 200000', start: 'напр. сразу / через 2 недели', city: 'напр. Москва', years: 'напр. 4', education: 'напр. высшее техническое' };
-const PROF_LONG = ['reason', 'strengths', 'about'];
+// Анкета о себе живёт в Настройках → hh → «Анкета о себе» (settings-hub.js, L17).
 const profSrc = () => JSON.parse(localStorage.getItem('cj-prof-src') || '[]');
-function profField(k, label) {
-  const v = PROF.values[k] || '', tag = profSrc().includes(k) ? '<em>из резюме</em>' : '';
-  const ctl = PROF_PICK[k]
-    ? `<select class="field" data-pk="${k}"><option value="">не указано</option>${[...new Set([...PROF_PICK[k], ...(v ? [v] : [])])].map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
-    : PROF_LONG.includes(k)
-      ? `<textarea class="field" rows="2" maxlength="500" data-pk="${k}">${esc(v)}</textarea>`
-      : `<input class="field" maxlength="500" data-pk="${k}" placeholder="${PROF_PH[k] || ''}" value="${esc(v)}"${k === 'salary' || k === 'years' ? ' inputmode="numeric"' : ''}>`;
-  return `<label class="pf"><span>${esc(label.replace(', ₽', ' (₽)'))}${tag}</span>${ctl}</label>`;
-}
-let profT;
-const profSave = () => {
-  clearTimeout(profT);
-  profT = setTimeout(async () => {
-    const values = Object.fromEntries($$('[data-pk]').map(e => [e.dataset.pk, e.value.trim()]));
-    try {
-      PROF = { ...PROF, ...(await hhApi('profile', values)) };
-      const v = $('[data-v="profile"]'); if (v) v.innerHTML = `<span>${profFilled()}</span>`;
-      saved();
-    } catch (e) { toast(e.message); }
-  }, 600);
-};
-['input', 'change'].forEach(t => document.addEventListener(t, e => {
-  const k = e.target.dataset?.pk; if (!k) return;
-  // поправили руками — это уже не «из резюме»
-  localStorage.setItem('cj-prof-src', JSON.stringify(profSrc().filter(x => x !== k)));
-  e.target.closest('.pf')?.querySelector('em')?.remove();
-  profSave();
-}));
-ACT.profile = () => { show('set'); setTimeout(() => openFold('profile'), 80); };
+ACT.profile = () => window.CJSettingsHub?.openProfile?.();
 // письмо на настоящую вакансию, но никуда не отправляется
 function letterPreview() {
   if (!OB.resumes.length) return onboarding(0);
@@ -980,12 +942,12 @@ liveReady.then(async () => {
     try {
       const r = await chatApi('autofill', { resume_id: rid });
       localStorage.setItem('cj-autofill', rid);
-      PROF = await hhApi('profile');
       localStorage.setItem('cj-prof-src', JSON.stringify([...new Set([...profSrc(), ...r.from_resume])]));
       const addQ = D.queries.length ? 0 : r.queries.length;
       if (addQ) r.queries.forEach(q => D.queries.push({ q }));
       renderQ?.(); renderQChips(); renderSet(); agentStore(); if (addQ) agentCount();
-      if (force) setTimeout(() => openFold('profile'), 80);
+      if (force) ACT.profile();
+      window.CJSettingsHub?.resync?.();
       const got = [r.from_resume.length && plural(r.from_resume.length, 'поле анкеты', 'поля анкеты', 'полей анкеты'), addQ && plural(addQ, 'поисковый запрос', 'поисковых запроса', 'поисковых запросов')].filter(Boolean);
       if (got.length || force) toast(got.length ? 'Из резюме: ' + got.join(' и ') : 'Всё уже заполнено — пустых полей нет');
     } catch (e) { if (force) toast(e.message); }
@@ -1030,7 +992,6 @@ liveReady.then(async () => {
   ST.tempo = hhCarefulStored ? 'careful' : 'normal';
   await schLoad();
   APPLIED = await hhApi('applied-companies').catch(() => []);
-  PROF = await hhApi('profile').catch(() => PROF);
   // что агент читает сейчас; неподходящее зачёркивается, рядом причина
   $('#scene').insertAdjacentHTML('beforeend', '<div id="feed" aria-live="polite"></div>');
   Scene.on('look', ev => {

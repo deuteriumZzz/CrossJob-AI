@@ -7273,6 +7273,8 @@ def _settings_hub_snapshot(ctx: AppContext) -> dict:
                 "left": max(0, per_day - today_sent),
             },
             "has_schedule": bool(hh_sched_raw),
+            # L17: анкета о себе — ответы ИИ на тесты и вопросы работодателей
+            "profile": {"fields": hh_ai.PROFILE, "values": hh_ai.load_profile(hh_folder)},
             # очередь категорий опыта (M1.7): что движок ищет первым
             "experience": {
                 "profession": hh_ai.load_profile(hh_folder).get("years", ""),
