@@ -22,10 +22,10 @@ from src.job_sources.avito.search import _navigate_protected
 from src.job_sources.http_session import SubmissionUncertain
 
 
-def apply_to_job(driver, job_link: str, dry_run: bool = False, careful: bool = True) -> bool:
+def apply_to_job(driver, job_link: str, dry_run: bool = False) -> bool:
     if driver is None:
         raise RuntimeError("Avito: HTTP application is unavailable; browser session required")
-    _navigate_protected(driver, job_link, careful)
+    _navigate_protected(driver, job_link)
     buttons = [
         el for el in driver.find_elements(By.CSS_SELECTOR, 'button, a[role="button"]')
         if el.is_displayed()

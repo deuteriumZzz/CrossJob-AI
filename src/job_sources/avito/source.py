@@ -53,7 +53,6 @@ class AvitoSource:
                     experience_level,
                     employment_type,
                     avito_click_format(preferences),
-                    av_prefs.get("careful", True) is not False,
                     av_prefs,
                 )
             except (PlatformBlockedError, AvitoFilterError):

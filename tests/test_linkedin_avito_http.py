@@ -65,28 +65,26 @@ def test_avito_block_stops_navigation(monkeypatch):
     assert driver.get.call_count == 1
 
 
-@pytest.mark.parametrize("careful, interval", [(True, 12.0), (False, 8.0)])
-def test_linkedin_careful_interval(monkeypatch, careful, interval):
+def test_linkedin_careful_interval(monkeypatch):
     sleep = Mock()
     monkeypatch.setattr(http_search, "time", SimpleNamespace(monotonic=lambda: 100.0, sleep=sleep))
     monkeypatch.setattr(http_search, "_last_request", 100.0)
     monkeypatch.setattr(http_search, "_blocked_until", 0.0)
     client = Mock()
     client.get.return_value = httpx.Response(200, text="<html></html>", request=httpx.Request("GET", "https://www.linkedin.com"))
-    request_search_page(client, {}, careful)
-    sleep.assert_called_once_with(interval)
+    request_search_page(client, {})
+    sleep.assert_called_once_with(12.0)
 
 
-@pytest.mark.parametrize("careful, interval", [(True, 12.0), (False, 8.0)])
-def test_avito_careful_interval(monkeypatch, careful, interval):
+def test_avito_careful_interval(monkeypatch):
     sleep = Mock()
     monkeypatch.setattr(avito_search, "time", SimpleNamespace(monotonic=lambda: 100.0, sleep=sleep))
     monkeypatch.setattr(avito_search, "_last_navigation", 100.0)
     monkeypatch.setattr(avito_search, "_blocked_until", 0.0)
     monkeypatch.setattr(avito_search, "dismiss_vpn_notice", lambda _: None)
     monkeypatch.setattr(avito_search, "raise_if_page_blocked", lambda _: None)
-    avito_search._navigate_protected(Mock(), "https://www.avito.ru/all/vakansii", careful)
-    assert sleep.call_args_list[0].args == (interval,)
+    avito_search._navigate_protected(Mock(), "https://www.avito.ru/all/vakansii")
+    assert sleep.call_args_list[0].args == (12.0,)
 
 
 def test_avito_explicitly_cleared_filters_do_not_use_legacy(monkeypatch):

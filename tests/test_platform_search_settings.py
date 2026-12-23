@@ -46,7 +46,6 @@ def test_native_filters_can_be_cleared():
     params = linkedin_search_params(platform_search_preferences(config, "linkedin"))
     assert "f_WT" not in params
     assert params["f_E"] == "6"
-    assert platform_settings(config)["headhunter"]["careful"] is True
 
 
 def test_rejects_invalid_or_foreign_settings():

@@ -288,6 +288,14 @@ def test_search_argv_cannot_send():
     assert "--excluded-filter=a\\|b" in argv
 
 
+
+def test_search_argv_joins_common_stop_words():
+    """Стоп-слова из «Общих» действуют и на hh, без повторов."""
+    argv = worker._search_argv(
+        {"stop": ["1С", "продажи"], "common_stop": ["продажи", "стажёр"]}, "python"
+    )
+    assert "--excluded-filter=1С|продажи|стажёр" in argv
+
 def test_search_events_reach_status(tmp_path):
     (tmp_path / "resumes.json").write_text("[]")
     fake = (

@@ -99,6 +99,7 @@ from src.hh_engine import interview as hh_interview
 from src.hh_engine import journal as hh_journal
 from src.hh_engine import schedule as hh_schedule
 from src.hh_engine.session import HHSession, query_worker
+from src.job_sources.job_fit import SCORING_UNAVAILABLE_GAP
 from src.job_sources.applied_log import (
     STAGES,
     AppliedLog,
@@ -368,7 +369,21 @@ def _hh_letter_defaults() -> dict:
         style = (get_ctx().config.get("limits") or {}).get("cover_letter_style")
     except Exception:  # noqa: BLE001 — до настройки data_folder конфига нет
         style = None
-    return {"letter_style": style or hh_ai.DEFAULT_LETTER_STYLE}
+    return {"letter_style": style or hh_ai.DEFAULT_LETTER_STYLE, **_hh_common_lists()}
+
+
+def _hh_common_lists() -> dict:
+    """Стоп-слова и компании-исключения из «Общих» — для hh тоже. Ключи
+    свои, а не stop/excl: сохранённые параметры hh их не перекрывают, а
+    воркер объединяет оба списка."""
+    try:
+        config = get_ctx().config
+    except Exception:  # noqa: BLE001 — до настройки data_folder конфига нет
+        return {}
+    return {
+        "common_stop": list(config.get("title_blacklist") or []),
+        "common_excl": list(config.get("company_blacklist") or []),
+    }
 
 
 def _hh_continuous() -> tuple[bool, int]:
@@ -5591,6 +5606,19 @@ def post_contacts_do_not_contact(
     return {"keys": keys, "do_not_contact": body.on}
 
 
+@app.get("/api/settings/score-sample")
+def get_score_sample(ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Оценки ИИ (0–10) последних 100 вакансий из журнала — экран
+    считает, сколько из них прошло бы при выбранной строгости."""
+    scored = [
+        float(e["score"])
+        for e in ctx.applied_log.find_by_company("")
+        if isinstance(e.get("score"), (int, float))
+        and SCORING_UNAVAILABLE_GAP not in (e.get("gaps") or [])
+    ]
+    return {"scores": scored[-100:]}
+
+
 @app.post("/api/settings/generate-positions")
 def post_generate_positions(ctx: AppContext = Depends(get_ctx)) -> dict:
     """Кнопка "Сгенерировать из резюме" — один LLM-вызов (не Selenium),
@@ -6251,7 +6279,6 @@ class HHSearchRequest(BaseModel):
     email_employer: bool = False
     send: bool = False
     limit: int = Field(10, ge=1, le=200)
-    careful: bool = True
     experience: str = Field("", pattern=r"^[a-zA-Z0-9]*$")
     period: int = Field(0, ge=0, le=30)
     # флаги apply-vacancies модуля: --search-field name, --skip-tests,
@@ -6646,7 +6673,7 @@ def post_hh_login(body: HHLoginRequest) -> dict:
 def post_hh_search(body: HHSearchRequest) -> dict:
     """Отбор вакансий; настоящие отклики — только с send=true."""
     try:
-        _hh.search(_data_folder / "hh", body.model_dump())
+        _hh.search(_data_folder / "hh", {**body.model_dump(), **_hh_common_lists()})
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     return get_hh_status(0)
@@ -6668,7 +6695,7 @@ def get_hh_areas() -> list[str]:
 
 @app.post("/api/hh/counts")
 def post_hh_counts(body: HHSearchRequest) -> dict:
-    return _query_hh("counts", body.model_dump_json())
+    return _query_hh("counts", json.dumps({**body.model_dump(), **_hh_common_lists()}))
 
 
 @app.post("/api/hh/answer")

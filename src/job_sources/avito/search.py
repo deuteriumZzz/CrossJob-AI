@@ -138,17 +138,15 @@ def _apply_click_filters(driver, experience_level: str, employment_type: str) ->
 _navigation_lock = threading.Lock()
 _last_navigation = 0.0
 _blocked_until = 0.0
-_MIN_NAVIGATION_INTERVAL = 8.0
-_CAREFUL_NAVIGATION_INTERVAL = 12.0
+_NAVIGATION_INTERVAL = 12.0
 
 
-def _navigate_protected(driver, url: str, careful: bool = True) -> None:
+def _navigate_protected(driver, url: str) -> None:
     global _last_navigation, _blocked_until
     with _navigation_lock:
         if time.monotonic() < _blocked_until:
             raise PlatformBlockedError("Avito requests are cooling down")
-        interval = _CAREFUL_NAVIGATION_INTERVAL if careful else _MIN_NAVIGATION_INTERVAL
-        time.sleep(max(0.0, interval - (time.monotonic() - _last_navigation)))
+        time.sleep(max(0.0, _NAVIGATION_INTERVAL - (time.monotonic() - _last_navigation)))
         wait_before_request("avito")
         _last_navigation = time.monotonic()
         driver.get(url)
@@ -168,23 +166,22 @@ def search_jobs(
     experience_level: str = "",
     employment_type: str = "",
     work_format: str = "",
-    careful: bool = True,
     native_settings: dict | None = None,
 ) -> list[Job]:
     if remote_only:
         url = f"{REMOTE_SEARCH_URL}?{REMOTE_FILTER_PARAM}&q={quote(position)}"
     else:
         url = f"{SEARCH_URL}?q={quote(position)}"
-    _navigate_protected(driver, url, careful)
+    _navigate_protected(driver, url)
     try:
         if work_format and not remote_only and _apply_work_format(driver, work_format):
-            time.sleep(_CAREFUL_NAVIGATION_INTERVAL if careful else _MIN_NAVIGATION_INTERVAL)
+            time.sleep(_NAVIGATION_INTERVAL)
             dismiss_vpn_notice(driver)
             raise_if_page_blocked(driver)
         if (experience_level or employment_type) and _apply_click_filters(
             driver, experience_level, employment_type
         ):
-            time.sleep(_CAREFUL_NAVIGATION_INTERVAL if careful else _MIN_NAVIGATION_INTERVAL)
+            time.sleep(_NAVIGATION_INTERVAL)
             dismiss_vpn_notice(driver)
             raise_if_page_blocked(driver)
         if native_settings:

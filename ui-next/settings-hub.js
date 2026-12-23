@@ -123,11 +123,11 @@
   const CHANNEL_OK = /^[A-Za-z0-9_]{5,32}$/;
 
   const PLATFORM_EDITABLE = {
-    habr_career: ['search_positions', 'careful', 'qualification', 'employment_type', 'specialization_ids', 'skill_ids', 'location_ids', 'company_ids', 'salary_min', 'salary_currency', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days'],
-    linkedin: ['search_positions', 'careful', 'locations', 'work_types', 'experience_codes', 'job_types', 'company_ids', 'industry_ids', 'function_ids', 'sort_by', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days'],
-    avito: ['search_positions', 'careful', 'qualification', 'employment_type', 'schedule', 'tags', 'salary_min', 'salary_max', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days'],
-    geekjob: ['search_positions', 'careful', 'search_tags', 'relocate', 'exclude_agencies', 'min_salary', 'sort', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days'],
-    getmatch: ['search_positions', 'careful', 'specializations', 'search_locations', 'seniority', 'salary', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days']
+    habr_career: ['search_positions', 'qualification', 'employment_type', 'specialization_ids', 'skill_ids', 'location_ids', 'company_ids', 'salary_min', 'salary_currency', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days'],
+    linkedin: ['search_positions', 'locations', 'work_types', 'experience_codes', 'job_types', 'company_ids', 'industry_ids', 'function_ids', 'sort_by', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days'],
+    avito: ['search_positions', 'qualification', 'employment_type', 'schedule', 'tags', 'salary_min', 'salary_max', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days'],
+    geekjob: ['search_positions', 'search_tags', 'relocate', 'exclude_agencies', 'min_salary', 'sort', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days'],
+    getmatch: ['search_positions', 'specializations', 'search_locations', 'seniority', 'salary', 'filter_remote', 'filter_hybrid', 'filter_onsite', 'filter_only_with_salary', 'filter_levels', 'filter_employment_types', 'filter_posted_within_days']
   };
 
   /* ────────────────────────────── state ────────────────────────────── */
@@ -495,6 +495,12 @@
     }
     if (path.startsWith('telegram.')) {
       const field = path.slice(9);
+      if (field === 'max_post_age_days') {
+        // одно поле «Смотреть посты за последние N дней» задаёт и глубину истории каналов
+        const days = clone(HUB.snap.telegram[field]);
+        if (HUB.snap.telegram_watch) HUB.snap.telegram_watch.channel_backfill_days = days;
+        return Promise.all([saveTelegramNow({ [field]: days }), saveWatchNow({ channel_backfill_days: days })]);
+      }
       return saveTelegramNow({ [field]: clone(HUB.snap.telegram[field]) });
     }
     if (path.startsWith('outreach.')) {
@@ -925,7 +931,6 @@
     if (typeof window.openPlatformAuthLogin === 'function') {
       window.openPlatformAuthLogin(cfg.platform, function () {
         loadHubData(true).then(function () {
-          if (HUB.ui.modal === tab) { refreshPlatformModalBody(); }
           renderContent(false);
           updateTabsDOM();
         });
@@ -990,31 +995,6 @@
     if (!prev) return 'Нужен ключ';
     return 'Ключ сохранён';
   }
-  function fallbackHtml() {
-    const llm = HUB.snap.llm;
-    if (!llm.fallback_enabled) return '';
-    const order = Array.isArray(llm.fallback_order) ? llm.fallback_order.filter(id => id !== llm.provider) : [];
-    const rest = PROVIDERS.map(p => p.id).filter(id => id !== llm.provider && !order.includes(id));
-    const rows = order.map((id, i) => {
-      const p = PROVIDERS.find(x => x.id === id) || { id: id, name: id, logo: '' };
-      return '<div class="sh-fb-row">' +
-        '<span class="sh-fb-num mono">' + (i + 1) + '</span>' +
-        '<span class="sh-prov-logo sm"><img src="' + p.logo + '" alt=""></span>' +
-        '<span class="sh-fb-name">' + h(p.name) + '</span>' +
-        (providerKeyPreview(id) ? '<span class="sh-fb-ok" title="Ключ сохранён">' + shUI('check', 12) + '</span>' : '<span class="sh-fb-nok">нет ключа</span>') +
-        '<span class="sh-fb-actions">' +
-        '<button type="button" data-sh-action="fallback-up" data-id="' + h(id) + '" aria-label="Выше" ' + (i === 0 ? 'disabled' : '') + '>' + shUI('up', 13) + '</button>' +
-        '<button type="button" data-sh-action="fallback-down" data-id="' + h(id) + '" aria-label="Ниже" ' + (i === order.length - 1 ? 'disabled' : '') + '>' + shUI('down', 13) + '</button>' +
-        '<button type="button" data-sh-action="fallback-remove" data-id="' + h(id) + '" aria-label="Убрать из резерва">' + shUI('close', 13) + '</button>' +
-        '</span></div>';
-    }).join('');
-    const adds = rest.length ? '<div class="sh-fb-add"><span>Добавить резерв:</span>' + rest.map(id => {
-      const p = PROVIDERS.find(x => x.id === id);
-      return '<button type="button" class="sh-fb-add-btn" data-sh-action="fallback-add" data-id="' + h(id) + '">' + providerLogo(p, 14) + h(p.name) + '</button>';
-    }).join('') + '</div>' : '';
-    return '<div class="sh-fallback" id="shFallback"><div class="sh-fallback-cap">Резервные провайдеры — пробуются по порядку</div>' +
-      (rows || '<div class="sh-fb-empty">Пока никого — при ошибке основной модели запрос не переключится.</div>') + adds + '</div>';
-  }
   function aiBody() {
     const llm = HUB.snap.llm;
     const previews = llm.api_key_previews || {};
@@ -1030,26 +1010,25 @@
     const modelSelect = '<select class="sh-select mono" data-sh-select="llm.model" aria-label="Модель ИИ">' +
       models.map(m => '<option value="' + h(m.id) + '"' + (m.id === llm.model ? ' selected' : '') + '>' +
         h(m.id) + (m.recommended ? ' · рекомендуемая' : m.free ? ' · бесплатная' : '') + '</option>').join('') + '</select>';
-    const keyRows = PROVIDERS.map(function (p) {
+    const keyRow = function (p) {
       const prev = previews[p.id] || '';
       return '<div class="sh-keyrow" data-sh-keyrow="' + p.id + '" data-valid="' + (prev ? 'true' : 'false') + '">' +
         '<span class="sh-prov-logo sm"><img src="' + p.logo + '" alt=""></span>' +
         '<span class="sh-keymeta"><b>' + h(p.name) + '</b><small>' + (prev ? 'Ключ сохранён · ' + h(prev) : 'Ключ не задан') + '</small></span>' +
         '<div class="sh-keyfield"><input class="sh-input mono" type="password" data-sh-key-input="' + p.id + '" value="" placeholder="' + (prev ? 'Новый ключ (текущий: ' + h(prev) + ')' : 'Вставьте API-ключ') + '" autocomplete="off" spellcheck="false" aria-label="API-ключ ' + h(p.name) + '">' +
         '<button type="button" class="sh-mini-btn" data-sh-action="validate-key" data-sh-provider="' + p.id + '">Проверить</button></div></div>';
-    }).join('');
+    };
+    const cur = PROVIDERS.find(p => p.id === llm.provider) || PROVIDERS[0];
+    const otherRows = PROVIDERS.filter(p => p !== cur).map(keyRow).join('');
     return '<div class="sh-providers">' + providerCards + '</div>' +
-      '<div class="sh-split">' +
       '<div class="sh-field">' + fieldLabel('Модель', '<span class="sh-field-hint">' + h(PROVIDER_LABEL[llm.provider] || '') + '</span>') + modelSelect + '</div>' +
-      '<div class="sh-field">' + fieldLabel('Режим выбора модели') + seg('llm.mode', [['auto', 'Авто'], ['free', 'Бесплатные'], ['paid', 'Платные']], llm.mode) + '</div>' +
-      '</div>' +
-      toggleRow('llm.fallback_enabled', 'Резервная модель при сбое', 'Если основная недоступна или вернула ошибку', llm.fallback_enabled) +
-      fallbackHtml() +
+      '<div class="sh-keyrows">' + keyRow(cur) + '</div>' +
+      toggleRow('llm.fallback_enabled', 'Если ИИ не отвечает — пробовать другие ключи', 'Берём по очереди остальные сохранённые ключи', llm.fallback_enabled) +
       '<div class="sh-acc ' + (HUB.ui.keysOpen ? 'open' : '') + '">' +
       '<button type="button" class="sh-acc-head" data-sh-action="toggle-keys" aria-expanded="' + (HUB.ui.keysOpen ? 'true' : 'false') + '">' +
-      '<span class="sh-acc-title">' + shIcon('key', 15) + ' API-ключи <span class="sh-acc-count" id="shKeysCount">' + savedCount + ' из ' + PROVIDERS.length + ' сохранено</span></span>' +
+      '<span class="sh-acc-title">' + shIcon('key', 15) + ' Другие ключи <span class="sh-acc-count" id="shKeysCount">' + savedCount + ' из ' + PROVIDERS.length + ' сохранено</span></span>' +
       '<span class="sh-acc-chev">' + shUI('chev', 15) + '</span></button>' +
-      '<div class="sh-acc-body"><div class="sh-acc-inner"><div class="sh-keyrows">' + keyRows + '</div>' +
+      '<div class="sh-acc-body"><div class="sh-acc-inner"><div class="sh-keyrows">' + otherRows + '</div>' +
       '<div class="sh-hint-line">' + shIcon('shield', 14) + '<span>Ключ проверяется реальным запросом к провайдеру и сохраняется только на этом компьютере.</span></div></div></div></div>';
   }
 
@@ -1091,7 +1070,6 @@
       '<div class="sh-cycle-stats"><span><b>' + active.length + '</b> из 6 площадок в круге</span>' +
       '<span>' + (nextRuns ? 'ближайший ход ' + h(fmtShort(nextRuns)) : (l.continuous_cycle_enabled ? 'ходы идут по кругу' : 'расписание выключено')) + '</span></div>' +
       toggleRow('limits.continuous_cycle_enabled', 'Работать круглосуточно', 'Площадки идут по кругу 24/7, не только по расписанию', l.continuous_cycle_enabled) +
-      rangeField({ label: 'Пауза между ходами площадок', path: 'limits.continuous_cycle_gap_minutes', outPath: 'limits.continuous_cycle_gap_minutes', min: 1, max: 60, step: 1, value: l.continuous_cycle_gap_minutes, display: l.continuous_cycle_gap_minutes + ' мин', scale: ['1 мин', '60 мин'] }) +
       '<div class="sh-daemon-row"><span class="sh-daemon-state"><span class="sh-status-dot ' + daemonKind + '"></span><span id="shDaemonText">' + daemonText + '</span></span>' +
       '<button type="button" class="sh-btn ' + (running && !paused ? 'outline' : 'primary') + ' sm" data-sh-action="daemon-toggle">' +
       (running && !paused ? shUI('stop', 13) + ' Остановить' : paused ? shUI('play', 13) + ' Продолжить' : shUI('play', 13) + ' Запустить') + '</button></div>' +
@@ -1165,7 +1143,7 @@
       '</div>' +
       '<div class="sh-dist-head"><span>Площадка</span><span>Вкл.</span><span>Лимит в день</span><span>Сегодня</span><span>Статус</span><span>Следующий ход</span></div>' +
       '<div class="sh-dist-body" id="shDistRows">' + distributionRowsHtml() + '</div>' +
-      '<div class="sh-hint-line">' + shIcon('info', 14) + '<span>Жмите на число лимита, чтобы задать площадке своё значение. Крестик возвращает общий лимит из «Лимитов».</span></div>';
+      '<div class="sh-hint-line">' + shIcon('info', 14) + '<span>Число в строке — лимит площадки в день. Крестик возвращает значение по умолчанию.</span></div>';
   }
 
   function selectionBody() {
@@ -1194,26 +1172,49 @@
       chipBox('search.title_blacklist', s.title_blacklist || [], 'danger', 'Например, стажировка, 1С…') + '</div>' +
       '<div class="sh-field">' + fieldLabel('Компании-исключения', '<span class="sh-count-badge" data-sh-chip-count="search.company_blacklist">' + (s.company_blacklist || []).length + '</span>') +
       chipBox('search.company_blacklist', s.company_blacklist || [], 'amber', 'Название компании…') + '</div>' +
-      hintLine('filter', 'Запросы действуют на все площадки; у каждой можно добавить свои ключевые слова во вкладке площадки.');
+      hintLine('filter', 'Должности, стоп-слова и компании-исключения действуют на все площадки, включая hh.ru.');
   }
-  function limitsBody() {
+  // B6/B7: один ползунок «Насколько строго отбирать» вместо двух порогов.
+  const STRICT_PRESETS = [[3, 'Мягко', 'отсекать только явные несовпадения'], [6, 'Баланс', 'пропускать не про мою профессию · рекомендуем'], [8, 'Строго', 'только уверенные совпадения']];
+  function strictHint(v) {
+    const sc = HUB.scoreSample;
+    if (!sc) return 'Считаем по журналу откликов…';
+    if (!sc.length) return 'Оценок в журнале пока нет — подсказка появится после первых откликов.';
+    const pass = sc.filter(x => x >= v).length;
+    return 'Из последних ' + sc.length + ' оценённых вакансий прошли бы <b class="mono">' + pass + '</b>';
+  }
+  function strictnessBody() {
+    const v = Number(HUB.snap.limits.job_min_score) || 0;
+    if (!HUB.scoreSample) loadScoreSample();
+    return rangeField({ label: 'Насколько строго отбирать', path: 'limits.strictness', outPath: 'limits.strictness', min: 0, max: 10, step: 0.5, value: v, display: v.toFixed(1) + ' / 10', scale: ['всё подряд', 'только уверенные'] }) +
+      '<div class="sh-hint-line" id="shStrictHint">' + shIcon('spark', 14) + '<span>' + strictHint(v) + '</span></div>' +
+      '<div class="sh-pills">' + STRICT_PRESETS.map(p => '<button type="button" class="sh-pill' + (Math.abs(v - p[0]) < 0.01 ? ' on' : '') + '" data-sh-action="strict-preset" data-v="' + p[0] + '" title="' + h(p[2]) + '">' + h(p[1]) + '</button>').join('') + '</div>' +
+      hintLine('info', 'ИИ ставит каждой вакансии балл 0–10. Ниже порога — не откликаемся. На hh.ru работает так же.');
+  }
+  async function loadScoreSample() {
+    HUB.scoreSample = [];
+    try { HUB.scoreSample = (await api('/api/settings/score-sample')).scores || []; } catch (e) { /* подсказка просто скажет, что оценок нет */ }
+    const box = q('#shStrictHint span', HUB.root);
+    if (box) box.innerHTML = strictHint(Number(HUB.snap.limits.job_min_score) || 0);
+  }
+  function setStrictness(v, final) {
     const l = HUB.snap.limits;
-    const min = Number(l.job_min_score);
-    const suit = Number(l.job_suitability_score);
-    return '<div class="sh-split">' +
-      rangeField({ label: 'Минимальный балл ИИ', path: 'limits.job_min_score', outPath: 'limits.job_min_score', min: 0, max: 10, step: 0.1, value: min, display: min.toFixed(1) + ' / 10', scale: ['0', '10'] }) +
-      rangeField({ label: 'Балл уверенного совпадения', path: 'limits.job_suitability_score', outPath: 'limits.job_suitability_score', min: 0, max: 10, step: 0.1, value: suit, display: suit.toFixed(1) + ' / 10', scale: ['0', '10'] }) +
-      '</div>' +
-      '<div class="sh-hint-line">' + shIcon('spark', 14) + '<span>Оценка 0–10: ниже минимального — вакансия отсеивается, между порогами уходит с пометкой «слабое совпадение».</span></div>' +
-      '<div class="sh-mini-grid sh-mini-grid-3">' +
-      inputField('limits.daily_application_limit', l.daily_application_limit, { type: 'number', min: 1, max: 200, labelTop: 'Лимит на площадку', suffix: 'в день', mono: true }) +
-      inputField('limits.linkedin_daily_application_limit', l.linkedin_daily_application_limit, { type: 'number', min: 1, max: 100, labelTop: 'Лимит LinkedIn', suffix: 'в день', mono: true }) +
-      inputField('limits.job_max_applications', l.job_max_applications, { type: 'number', min: 1, max: 500, labelTop: 'Макс. новых за прогон', suffix: 'вакансий', mono: true }) +
-      '</div>' +
-      '<div class="sh-mini-grid">' +
-      inputField('limits.application_retention_days', l.application_retention_days, { type: 'number', min: 0, max: 3650, labelTop: 'Хранить историю откликов', suffix: 'дней · 0 — бессрочно', mono: true }) +
-      '<div class="sh-field"><div class="sh-field-label"><span>Итог оценки</span><span class="sh-field-hint">порог отсева → уверенное совпадение</span></div><div class="sh-score-line"><b class="mono">' + min.toFixed(1) + '</b><i></i><b class="mono">' + suit.toFixed(1) + '</b><span>/ 10</span></div></div>' +
-      '</div>';
+    l.job_min_score = v;
+    l.job_suitability_score = Math.min(10, v + 2);
+    const out = q('[data-sh-out="limits.strictness"]', HUB.root);
+    if (out) out.textContent = v.toFixed(1) + ' / 10';
+    const r = q('[data-sh-range="limits.strictness"]', HUB.root);
+    if (r) { r.value = v; r.style.setProperty('--p', pct(v, 0, 10).toFixed(1) + '%'); }
+    const hint = q('#shStrictHint span', HUB.root);
+    if (hint) hint.innerHTML = strictHint(v);
+    qa('[data-sh-action="strict-preset"]', HUB.root).forEach(b => b.classList.toggle('on', Math.abs(Number(b.dataset.v) - v) < 0.01));
+    queuePathSave('limits.job_min_score', final ? 0 : 400);
+    // hh отбирает своим ИИ в процентах: тот же порог и режим.
+    if (HUB.snap.hh && HUB.snap.hh.connected) {
+      const patch = { mode: v >= 5 ? 'balance' : 'normal', min_fit: Math.round(v * 10) };
+      Object.assign(hhParams(), patch);
+      scheduleSave('hh-strict', () => saveHHNow({ params: patch }), final ? 0 : 600);
+    }
   }
   function lettersBody() {
     const l = HUB.snap.limits;
@@ -1239,19 +1240,6 @@
       '<button type="button" class="sh-btn" data-sh-action="first-run">' + shIcon('sparkles', 15) + 'Пройти заново</button>' +
       hintLine('bolt', 'Нейросеть, должности и площадки — по шагам.') + '</div>' +
       '</div>';
-  }
-  function otherPlatformsBody() {
-    const rows = ['geekjob', 'getmatch'].map(id => {
-      const auth = !!(HUB.snap.auth || {})[id];
-      const src = (HUB.snap.sources || {})[id] || {};
-      return '<div class="sh-other-row">' +
-        '<span class="sh-other-ic">' + brandIcon(id, 22) + '</span>' +
-        '<div class="sh-other-txt"><b>' + h(PLATFORM_LABEL[id]) + '</b><small>' + (auth ? 'сессия активна' : 'нужен вход') + ' · ' + (src.schedule_enabled ? 'в расписании' : 'выключена') + '</small></div>' +
-        '<span class="sh-card-badge">' + (src.schedule_enabled ? 'вкл.' : 'выкл.') + '</span>' +
-        '<button type="button" class="sh-btn outline sm" data-sh-action="open-platform" data-platform="' + id + '">Настроить</button>' +
-        '</div>';
-    }).join('');
-    return rows + '<div class="sh-hint-line">' + shIcon('info', 14) + '<span>Остальные площадки — на вкладках сверху. Здесь — оставшиеся GeekJob и GetMatch: у них свои фильтры и вход.</span></div>';
   }
   function currentTheme() {
     try { return localStorage.getItem('cj-theme') || (typeof ST !== 'undefined' && ST.theme) || 'dark'; } catch (e) { return 'dark'; }
@@ -1283,7 +1271,7 @@
       body = '<div class="sh-bento">' +
         shCard({ anchor: 'card-selection', icon: 'stop', color: '#F43F5E', title: 'Отбор вакансий', sub: 'Формат, уровни, занятость, свежесть и дубликаты', cls: 'sh-col-6', index: 0, body: selectionBody(), search: 'отбор вакансий формат работы уровни занятость свежесть только с зарплатой один отклик в компанию дубликаты' }) +
         shCard({ anchor: 'card-queries', icon: 'tag', color: '#F59E0B', title: 'Запросы и исключения', sub: 'Должности, стоп-слова и компании-исключения', cls: 'sh-col-6', index: 1, body: queriesBody(), search: 'запросы должности стоп-слова компании исключения blacklist positions title_blacklist' }) +
-        shCard({ anchor: 'card-limits', icon: 'speedometer', color: '#22C55E', title: 'Лимиты и оценка ИИ', sub: 'Порог отсева, балл совпадения и суточные лимиты', cls: 'sh-col-6', index: 2, body: limitsBody(), search: 'лимиты оценка ии match score порог балл суточный лимит linkedin хранение история' }) +
+        shCard({ anchor: 'card-limits', icon: 'speedometer', color: '#22C55E', title: 'Строгость отбора', sub: 'Какие вакансии ИИ пропускает к отклику', cls: 'sh-col-6', index: 2, body: strictnessBody(), search: 'лимиты оценка ии match score порог балл суточный лимит linkedin хранение история' }) +
         shCard({ anchor: 'card-letters', icon: 'letter', color: '#A855F7', title: 'Сопроводительные письма', sub: 'Стиль и свои правила для всех площадок', cls: 'sh-col-6', index: 3, body: lettersBody(), search: 'сопроводительные письма стиль промт правила cover letter prompt' }) +
         '</div>';
     } else {
@@ -1316,15 +1304,6 @@
     if (p.experience) parts.push((HH_EXPERIENCE.find(s => s[0] === p.experience) || [])[1] || p.experience);
     if (Number(p.period) > 0) parts.push('за ' + p.period + ' дн.');
     return parts.join(' · ') || 'Любая занятость';
-  }
-  function hhLabelProfile(p) {
-    const parts = [];
-    if (p.mode === 'balance') parts.push('Баланс');
-    if (p.careful) parts.push('осторожный режим');
-    if ((p.stop || []).length) parts.push('стоп-слов: ' + p.stop.length);
-    if ((p.excl || []).length) parts.push('исключений: ' + p.excl.length);
-    if (p.skip_tests) parts.push('без тестов');
-    return parts.join(' · ') || 'Стандартный профиль';
   }
   function hhQueriesBody() {
     const queries = hhParams().queries || [];
@@ -1374,10 +1353,11 @@
       return '<button type="button" class="' + (on ? 'on' : '') + '" data-sh-multi="hh.schedule.hours" data-sh-value="' + hh + '" aria-pressed="' + on + '" aria-label="' + hh + ':00">' + hh + '</button>';
     }).join('') + '</div>';
     const note = continuous
-      ? '<div class="sh-warn-line">' + shUI('loop', 14) + '<span>Включён режим 24/7: дни и часы не используются. Отклики идут по кругу с паузой ' + h(HUB.snap.limits.continuous_cycle_gap_minutes) + ' мин, дневной лимит сохраняется.</span></div>'
+      ? '<div class="sh-warn-line">' + shUI('loop', 14) + '<span>Включён режим 24/7 (Общие → ИИ и отклики): отклики идут по кругу, дневной лимит сохраняется.</span></div>'
       : hintLine('calendar', 'Отклики идут в выбранные дни и часы; дневной лимит делится между заходами.');
-    return '<div class="sh-field' + (continuous ? ' sh-muted' : '') + '">' + fieldLabel('Дни недели') + pills('hh.schedule.days', WEEKDAYS.map((d, i) => [String(i), d]), days, true) + '</div>' +
-      '<div class="sh-field' + (continuous ? ' sh-muted' : '') + '">' + fieldLabel('Часы заходов', '<span class="sh-field-hint">' + (hours.length ? hours.length + ' заходов' : 'не выбрано') + '</span>') + hoursHtml + '</div>' +
+    if (continuous) return note;
+    return '<div class="sh-field">' + fieldLabel('Дни недели') + pills('hh.schedule.days', WEEKDAYS.map((d, i) => [String(i), d]), days, true) + '</div>' +
+      '<div class="sh-field">' + fieldLabel('Часы заходов', '<span class="sh-field-hint">' + (hours.length ? hours.length + ' заходов' : 'не выбрано') + '</span>') + hoursHtml + '</div>' +
       note;
   }
   function hhMessagesBody() {
@@ -1398,28 +1378,21 @@
       ['ONE_ON_THREE_OFF', '1/3'], ['ONE_ON_TWO_OFF', '1/2'], ['WEEKEND', 'Выходные'],
       ['FLEXIBLE', 'Гибкий'], ['OTHER', 'Другой']
     ];
-    const searchFields = [['name', 'Название'], ['company_name', 'Компания'], ['description', 'Описание']];
     const labels = [
       ['not_from_agency', 'Без агентств'], ['low_performance', 'Мало откликов'], ['accept_labor_contract', 'Трудовой договор'],
-      ['with_address', 'С адресом'], ['internship', 'Стажировка'], ['accredited_it', 'Аккредитованная IT-компания'],
-      ['night_shifts', 'Ночные смены'], ['with_salary', 'С указанной зарплатой'],
+      ['with_address', 'С адресом'], ['internship', 'Стажировка'], ['night_shifts', 'Ночные смены'],
       ['accept_handicapped', 'Для людей с инвалидностью'], ['accept_kids', 'Для детей'], ['accept_teens', 'Для подростков']
     ];
     const coord = (path, label) => inputField(path, p[path.split('.').pop()], { type: 'number', step: 'any', min: -180, max: 180, labelTop: label, mono: true });
     return '<div class="sh-field">' + fieldLabel('Рабочие дни', '<span class="sh-field-hint">график сменности hh.ru</span>') +
       pills('hh.schedule.params.work_schedule_by_days', workdays, p.work_schedule_by_days || [], true) + '</div>' +
-      '<div class="sh-field">' + fieldLabel('Где искать запрос') + pills('hh.schedule.params.search_fields', searchFields, p.search_fields || [], true) + '</div>' +
       '<div class="sh-field">' + fieldLabel('Метки вакансий', '<span class="sh-field-hint">фильтры hh.ru</span>') + pills('hh.schedule.params.labels', labels, p.labels || [], true) + '</div>' +
-      '<details class="sh-adv"><summary>Ещё настройки: ID, даты, координаты и флаги</summary><div class="sh-stack">' +
+      '<details class="sh-adv"><summary>Ещё настройки: ID, координаты и флаги</summary><div class="sh-stack">' +
       '<div class="sh-split">' +
       '<div class="sh-field">' + fieldLabel('ID профессиональных ролей') + chipBox('hh.schedule.params.professional_role_ids', p.professional_role_ids || [], 'info', 'Например, 96 — Python') + '</div>' +
       '<div class="sh-field">' + fieldLabel('ID компаний') + chipBox('hh.schedule.params.employer_ids', p.employer_ids || [], 'info', 'Числовые ID работодателей') + '</div>' +
       '</div>' +
       '<div class="sh-field">' + fieldLabel('Исключить ID компаний') + chipBox('hh.schedule.params.excluded_employer_ids', p.excluded_employer_ids || [], 'danger', 'Числовые ID работодателей') + '</div>' +
-      '<div class="sh-split">' +
-      inputField('hh.schedule.params.date_from', p.date_from || '', { labelTop: 'Дата публикации с', placeholder: 'ГГГГ-ММ-ДД' }) +
-      inputField('hh.schedule.params.date_to', p.date_to || '', { labelTop: 'Дата публикации по', placeholder: 'ГГГГ-ММ-ДД' }) +
-      '</div>' +
       '<div class="sh-mini-grid sh-mini-grid-3">' +
       coord('hh.schedule.params.top_lat', 'Карта: сев. широта') + coord('hh.schedule.params.bottom_lat', 'Карта: юж. широта') +
       coord('hh.schedule.params.left_lng', 'Карта: зап. долгота') + coord('hh.schedule.params.right_lng', 'Карта: вост. долгота') +
@@ -1445,37 +1418,17 @@
         '<div class="sh-hh-filters sh-col-12">' +
         shFilterCard({ drawer: 'hh-salary', anchor: 'hh-salary', icon: 'wallet', color: '#22C55E', title: 'Зарплата', sub: 'Минимум, валюта и вилка', value: hhLabelSalary(p), index: 2 }) +
         shFilterCard({ drawer: 'hh-geo', anchor: 'hh-geo', icon: 'geo', color: '#06B6D4', title: 'Где', sub: 'Город, переезд, удалёнка', value: hhLabelGeo(p), index: 3 }) +
-        shFilterCard({ drawer: 'hh-conditions', anchor: 'hh-conditions', icon: 'briefcase', color: '#0EA5E9', title: 'Опыт и занятость', sub: 'Занятость, опыт, свежесть', value: hhLabelConditions(p), index: 4 }) +
-        shFilterCard({ drawer: 'hh-profile', anchor: 'hh-profile', icon: 'resume', color: '#6366F1', title: 'Отбор и компании', sub: 'Режим, стоп-слова, компании', value: hhLabelProfile(p), index: 5 }) +
+        shFilterCard({ drawer: 'hh-conditions', anchor: 'hh-conditions', icon: 'briefcase', color: '#0EA5E9', title: 'Опыт и занятость', sub: 'Занятость, опыт, свежесть, тесты', value: hhLabelConditions(p), index: 4 }) +
         '</div>'
       ],
       resume: [{ anchor: 'hh-account', icon: 'resume', color: '#8FA3BF', title: 'Резюме с hh.ru', sub: 'С каким резюме откликаться', body: hhAccountBody(), search: 'hh.ru резюме поднимать' }],
       messages: [{ anchor: 'hh-chat', icon: 'letter', color: '#F97316', title: 'Чат с работодателем', sub: 'Автоответ ботам и уведомления', body: hhMessagesBody(), search: 'hh чат автоответ боты уведомления прощание напоминание' }],
       schedule: [{ anchor: 'hh-schedule', icon: 'calendar', color: '#F97316', title: 'Когда откликаться', sub: 'Дни и часы заходов', body: hhScheduleBody(), search: 'расписание hh дни часы заходы' }],
-      more: [{ anchor: 'hh-extra', icon: 'filter', color: '#0EA5E9', title: 'Редкие фильтры hh.ru', sub: 'Рабочие дни, поля поиска, метки, даты и координаты', body: hhExtraFiltersBody(), search: 'hh фильтры рабочие дни сменность метки id ролей компаний даты координаты карта no_magic премиум' }]
+      more: [{ anchor: 'hh-extra', icon: 'filter', color: '#0EA5E9', title: 'Редкие фильтры hh.ru', sub: 'Рабочие дни, метки, координаты', body: hhExtraFiltersBody(), search: 'hh фильтры рабочие дни сменность метки id ролей компаний даты координаты карта no_magic премиум' }]
     });
   }
 
   /* ────────────────────────────── Telegram tab ────────────────────────────── */
-  function tgSessionBody() {
-    const tg = HUB.snap.telegram || {};
-    const status = tg.status || {};
-    const watch = HUB.snap.telegram_watch || {};
-    const configured = !!status.configured;
-    const connected = !!status.connected;
-    const daemon = !!(HUB.status && HUB.status.daemon_running);
-    const title = !configured ? 'Telegram не настроен' : connected ? 'Аккаунт Telegram подключён' : 'Сессия не авторизована';
-    const sub = !configured ? 'нужны api_id и api_hash с my.telegram.org' : connected ? (watch.running ? 'парсер слушает каналы' : 'сессия сохранена · парсер не запущен') : 'подключите аккаунт по коду из Telegram';
-    return '<div class="sh-account-status">' + statusDot(connected ? 'ok' : configured ? 'warn' : '') +
-      '<div><b>' + h(title) + '</b><small>' + h(sub) + '</small></div>' +
-      '<span class="sh-badge-soft">' + (connected ? 'Сессия OK' : 'Нет сессии') + '</span></div>' +
-      '<div class="sh-mono-line"><span>api_id</span><code>' + (configured ? 'настроен' : 'не задан') + '</code></div>' +
-      '<div class="sh-mono-line"><span>сессия</span><code>' + (connected ? '.telegram_session' : '—') + '</code></div>' +
-      (connected
-        ? '<button type="button" class="sh-btn outline w" data-sh-action="tg-logout">' + shUI('refresh', 14) + '<span>Выйти из аккаунта</span></button>'
-        : '<button type="button" class="sh-btn primary w" data-sh-action="tg-login">' + shUI('shield', 14) + '<span>' + 'Подключить' + '</span></button>') +
-      hintLine('shield', daemon ? 'Планировщик работает — парсер запустится при включении сбора постов.' : 'Планировщик остановлен: включите его во вкладке «Общие», чтобы парсер и 24/7 работали.');
-  }
   function tgWatchBody() {
     const w = HUB.snap.telegram_watch || {};
     const tg = HUB.snap.telegram || {};
@@ -1488,15 +1441,13 @@
       (defaults.length && !(w.keywords || []).length ? '<div class="sh-field-hint sh-mt6">По умолчанию из должностей: ' + h(defaults.join(', ')) + '</div>' : '') + '</div>' +
       '<div class="sh-field">' + fieldLabel('Стоп-слова', '<span class="sh-count-badge" data-sh-chip-count="watch.stop_words">' + (w.stop_words || []).length + '</span>') +
       chipBox('watch.stop_words', w.stop_words || [], 'danger', 'Добавить стоп-слово…') + '</div>' +
-      inputField('watch.role_bonus', w.role_bonus || '', { labelTop: 'Бонус за целевую должность', placeholder: 'Например: python, backend, llm', wrapClass: 'sh-field' }) +
       '<div class="sh-split">' +
       toggleRow('watch.llm_vacancy_filter', 'ИИ-фильтр вакансий', 'Проверять соответствие должности и стека', w.llm_vacancy_filter) +
       toggleRow('watch.preview_before_send', 'Показывать текст перед отправкой', 'Автоотправка готовит черновик', w.preview_before_send) +
       toggleRow('watch.night_to_morning', 'Ночные вакансии — утром', 'Откладывать уведомления до утра', w.night_to_morning) +
       '</div>' +
       '<div class="sh-mini-grid sh-mini-grid-3">' +
-      inputField('watch.channel_backfill_days', w.channel_backfill_days, { type: 'number', min: 1, max: 90, labelTop: 'Глубина истории чатов', suffix: 'дней', mono: true }) +
-      inputField('telegram.max_post_age_days', tg.max_post_age_days, { type: 'number', min: 1, max: 30, labelTop: 'Брать посты не старше', suffix: 'дней', mono: true }) +
+      inputField('telegram.max_post_age_days', tg.max_post_age_days, { type: 'number', min: 1, max: 30, labelTop: 'Смотреть посты за последние', suffix: 'дней', mono: true }) +
       '<div class="sh-field"><div class="sh-field-label"><span>Парсер</span></div><div class="sh-window-line">' + (running ? 'работает' : 'не запущен') + (w.last_post_at ? ' · последний пост ' + h(fmtShort(w.last_post_at)) : '') + '</div></div>' +
       '</div>';
   }
@@ -1531,10 +1482,6 @@
       selectField('telegram.active_hours_start', hourOpts, tg.active_hours_start == null ? '' : String(tg.active_hours_start), 'Активен с', { attrs: ' data-sh-nullable="start"' }) +
       selectField('telegram.active_hours_end', hourOpts, tg.active_hours_end == null ? '' : String(tg.active_hours_end), 'Активен до', { attrs: ' data-sh-nullable="end"' }) +
       '</div>' +
-      '<div class="sh-mini-grid">' +
-      inputField('telegram.message_delay_min_seconds', tg.message_delay_min_seconds, { type: 'number', min: 1, max: 600, labelTop: 'Пауза от', suffix: 'сек', mono: true }) +
-      inputField('telegram.message_delay_max_seconds', tg.message_delay_max_seconds, { type: 'number', min: 2, max: 900, labelTop: 'Пауза до', suffix: 'сек', mono: true }) +
-      '</div>' +
       textareaField('telegram.intro_message_template', tg.intro_message_template || '', 4, 'Здравствуйте! Увидел вакансию…', 'Шаблон первого сообщения');
   }
   function renderTelegram() {
@@ -1543,7 +1490,7 @@
     return platformShell('telegram', {
       search: [{ anchor: 'tg-watch', icon: 'filter', color: '#8B5CF6', title: 'Какие посты брать', sub: 'Ключевые слова, стоп-слова и отсев ИИ', body: tgWatchBody(), search: 'telegram парсер ключевые слова стоп-слова ии отсев' }],
       filters: [{ anchor: 'tg-channels', icon: 'channels', color: '#0EA5E9', title: 'Каналы и чаты', sub: 'Откуда брать вакансии', badge: (tg.channels || []).length + ' каналов', body: tgChannelsBody(), search: 'telegram каналы чаты добавить канал' }],
-      messages: [{ anchor: 'tg-auto', icon: 'letter', color: '#F97316', title: 'Первое сообщение HR', sub: 'Лимит, часы активности, паузы и шаблон', body: tgAutoBody(), search: 'telegram автосообщения hr лимит часы шаблон приветствие' }]
+      messages: [{ anchor: 'tg-auto', icon: 'letter', color: '#F97316', title: 'Первое сообщение HR', sub: 'Лимит, часы активности и шаблон', body: tgAutoBody(), search: 'telegram автосообщения hr лимит часы шаблон приветствие' }]
     });
   }
 
@@ -1657,8 +1604,7 @@
           '</div>' +
           platformIdListField('platform.habr_career.company_ids', 'ID компаний', p.company_ids || [], 'Числовые ID компаний Хабр Карьеры') +
           '</div></details>',
-        search: 'хабр фильтры опыт квалификация занятость зарплата валюта навыки города компании' }],
-      more: [{ anchor: 'habr_career-more', icon: 'shield', color: '#8FA3BF', title: 'Ещё', sub: 'Редкие настройки', body: toggleRow('platform.habr_career.careful', 'Осторожный режим', 'Реже запросы — меньше риска блокировки', p.careful), search: 'осторожный режим' }]
+        search: 'хабр фильтры опыт квалификация занятость зарплата валюта навыки города компании' }]
     });
   }
 
@@ -1681,8 +1627,7 @@
           platformIdListField('platform.linkedin.industry_ids', 'ID отраслей', p.industry_ids || [], 'Числовые ID отраслей') +
           platformIdListField('platform.linkedin.function_ids', 'ID профессиональных функций', p.function_ids || [], 'Числовые ID функций') +
           '</div></details>',
-        search: 'linkedin страны города формат опыт занятость сортировка id компаний отраслей функций свежесть' }],
-      more: [{ anchor: 'linkedin-more', icon: 'shield', color: '#8FA3BF', title: 'Ещё', sub: 'LinkedIn строже блокирует автоматизацию — держите лимит небольшим', body: toggleRow('platform.linkedin.careful', 'Осторожный режим', 'Реже запросы — меньше риска блокировки', p.careful), search: 'осторожный режим' }]
+        search: 'linkedin страны города формат опыт занятость сортировка id компаний отраслей функций свежесть' }]
     });
   }
 
@@ -1704,8 +1649,7 @@
           inputField('platform.avito.salary_max', p.salary_max, { type: 'number', min: 0, max: 10000000, step: 10000, labelTop: 'Зарплата до', suffix: '₽', mono: true }) +
           '</div>' +
           '<div class="sh-field">' + fieldLabel('Особенности') + pills('platform.avito.tags', AVITO_TAGS, p.tags || [], true) + '</div>',
-        search: 'авито опыт занятость график формат удалённо гибрид офис зарплата особенности выплаты' }],
-      more: [{ anchor: 'avito-more', icon: 'shield', color: '#8FA3BF', title: 'Ещё', sub: 'Редкие настройки', body: toggleRow('platform.avito.careful', 'Осторожный режим', 'Реже запросы — меньше риска блокировки', p.careful), search: 'осторожный режим' }]
+        search: 'авито опыт занятость график формат удалённо гибрид офис зарплата особенности выплаты' }]
     });
   }
 
@@ -1725,8 +1669,7 @@
           toggleRow('platform.geekjob.relocate', 'С переездом', 'Показывать вакансии с релокацией', p.relocate) +
           toggleRow('platform.geekjob.exclude_agencies', 'Без агентств', 'Скрывать кадровые агентства', p.exclude_agencies) +
           '</div>',
-        search: 'geekjob формат удалённо офис занятость зарплата сортировка переезд агентства свежесть' }],
-      more: [{ anchor: 'geekjob-more', icon: 'shield', color: '#8FA3BF', title: 'Ещё', sub: 'Редкие настройки', body: toggleRow('platform.geekjob.careful', 'Осторожный режим', 'Реже запросы — меньше риска блокировки', p.careful), search: 'осторожный режим' }]
+        search: 'geekjob формат удалённо офис занятость зарплата сортировка переезд агентства свежесть' }]
     });
   }
 
@@ -1739,10 +1682,9 @@
       filters: [{ anchor: 'getmatch-filters', icon: 'filter', color: '#8B5CF6', title: 'Фильтры GetMatch', sub: 'Где, опыт, зарплата и свежесть',
         body: '<div class="sh-field">' + fieldLabel('Где и формат') + pills('platform.getmatch.search_locations', GETMATCH_LOCATIONS, p.search_locations || [], true) + '</div>' +
           '<div class="sh-field">' + fieldLabel('Опыт') + pills('platform.getmatch.seniority', [['junior', 'Junior'], ['middle', 'Middle'], ['senior', 'Senior'], ['lead', 'Lead']], p.seniority || [], true) + '</div>' +
-          selectField('platform.getmatch.salary', [[0, 'Любая'], [150000, '150 000 ₽'], [200000, '200 000 ₽'], [250000, '250 000 ₽'], [350000, '350 000 ₽']], String(p.salary || 0), 'Зарплата от') +
+          inputField('platform.getmatch.salary', p.salary || '', { type: 'number', min: 0, max: 10000000, step: 10000, labelTop: 'Зарплата от', suffix: '₽', mono: true }) +
           platformFiltersBody('getmatch', p),
-        search: 'getmatch регион формат опыт уровень зарплата свежесть' }],
-      more: [{ anchor: 'getmatch-more', icon: 'shield', color: '#8FA3BF', title: 'Ещё', sub: 'Редкие настройки', body: toggleRow('platform.getmatch.careful', 'Осторожный режим', 'Реже запросы — меньше риска блокировки', p.careful), search: 'осторожный режим' }]
+        search: 'getmatch регион формат опыт уровень зарплата свежесть' }]
     });
   }
 
@@ -1818,21 +1760,10 @@
           selectField('draft:order_by', HH_ORDER, d.order_by || '', 'Сортировка', { attrs: ' data-sh-draft-select="order_by"' }) +
           '</div>' +
           draftToggle('skip_tests', 'Пропускать вакансии с тестом', 'Не тратить отклики на тестовые') +
-          draftToggle('title_only', 'Искать только в названии', 'Не искать по описанию вакансии');
+          draftToggle('title_only', 'Искать только в названии', 'Не искать по описанию вакансии') +
+          draftToggle('accr', 'Только аккредитованные IT-компании', 'Фильтр hh.ru');
       },
-      apply() { return ['employment_values', 'schedule', 'experience', 'period', 'order_by', 'skip_tests', 'title_only']; }
-    },
-    'hh-profile': {
-      icon: 'resume', color: '#6366F1', title: 'Профиль и отбор', sub: 'Режим ИИ, стоп-слова и компании',
-      render() {
-        const d = HUB.ui.drawerDraft || {};
-        return '<div class="sh-field">' + fieldLabel('Режим отбора') + draftPills('mode', [['normal', 'Как обычно'], ['balance', 'Баланс']], 'mode', false, d.mode || 'normal') + '</div>' +
-          draftToggle('careful', 'Осторожный режим', 'Реже запросы к hh.ru') +
-          draftToggle('accr', 'Только аккредитованные IT-компании', 'Фильтр hh.ru') +
-          '<div class="sh-field">' + fieldLabel('Стоп-слова') + draftChipBox('stop', d.stop || [], 'danger', 'Например, 1С, продажи…') + '</div>' +
-          '<div class="sh-field">' + fieldLabel('Компании-исключения') + draftChipBox('excl', d.excl || [], 'amber', 'Название компании…') + '</div>';
-      },
-      apply() { return ['mode', 'careful', 'accr', 'stop', 'excl']; }
+      apply() { return ['employment_values', 'schedule', 'experience', 'period', 'order_by', 'skip_tests', 'title_only', 'accr']; }
     }
   };
   function openDrawer(type) {
@@ -1991,115 +1922,6 @@
       '<div class="sh-modal-foot"><button type="button" class="sh-btn ghost" data-sh-action="close-overlay">Отмена</button>' +
       '<button type="button" class="sh-btn danger" data-sh-action="' + h(action) + '"' + Object.entries(data || {}).map(([k, v]) => ' data-' + k + '="' + h(v) + '"').join('') + '>Подтвердить</button></div></div></div>';
     openModal(html);
-  }
-
-  /* platform modal (GeekJob / GetMatch) */
-  function platformModalBody(source) {
-    if (!isPlatformConnected(source)) {
-      return '<div class="sh-modal-body aut-gate-modal-body">' + platformGateInnerHtml(source) + '</div>' +
-        '<div class="sh-modal-foot"><button type="button" class="sh-btn ghost" data-sh-action="close-overlay">Закрыть</button></div>';
-    }
-    const d = HUB.ui.modalDraft || {};
-    const cat = source === 'geekjob' ? HUB.catalogs.geekjob : HUB.catalogs.getmatch;
-    const tagsField = source === 'geekjob' ? 'search_tags' : 'specializations';
-    const selectedRaw = source === 'geekjob' ? String(d.search_tags || '').split(',').map(x => x.trim()).filter(Boolean) : (d.specializations || []);
-    const selected = selectedRaw.map(String);
-    const specList = '<div class="sh-field">' + fieldLabel(source === 'geekjob' ? 'Специализации и технологии' : 'Специализации', '<span class="sh-field-hint">' + selected.length + ' выбрано</span>') +
-      '<input class="sh-input" type="search" id="shPlatCatSearch" placeholder="Поиск по каталогу…" aria-label="Поиск по каталогу">' +
-      '<div class="sh-cat-list sh-cat-list-sm" id="shPlatCatList">' + (cat || []).map(it => {
-        const on = selected.includes(String(it.id));
-        return '<button type="button" class="sh-cat-item' + (on ? ' on' : '') + '" data-sh-modal-cat="' + h(it.id) + '" aria-pressed="' + on + '">' +
-          '<span>' + h(it.group ? it.group + ' · ' + it.title : it.title) + '</span>' + shUI('check', 12) + '</button>';
-      }).join('') + '</div></div>';
-    const common = '<div class="sh-field">' + fieldLabel('Ключевые слова', '<span class="sh-field-hint">свои для площадки</span>') +
-      '<input class="sh-input" data-sh-modal-field="search_positions" value="' + h((d.search_positions || []).join(', ')) + '" placeholder="Python, Backend…" autocomplete="off" aria-label="Ключевые слова"></div>';
-    const fields = source === 'geekjob' ? (
-      '<div class="sh-split">' +
-      inputField('draft:min_salary', d.min_salary, { type: 'number', min: 0, max: 10000000, step: 10000, labelTop: 'Минимальная зарплата', suffix: '₽', mono: true, attrs: ' data-sh-modal-num="min_salary"' }) +
-      selectField('draft:sort', [[0, 'По соответствию'], [1, 'По дате'], [2, 'По зарплате']], String(d.sort || 0), 'Сортировка', { attrs: ' data-sh-modal-select="sort"' }) +
-      '</div>' +
-      '<div class="sh-split">' +
-      '<div><div class="sh-row"><div class="sh-row-text"><div class="sh-row-title">С переездом</div></div><button type="button" class="sh-switch" role="switch" aria-checked="' + (d.relocate ? 'true' : 'false') + '" data-sh-modal-toggle="relocate"><i></i></button></div>' +
-      '<div class="sh-row"><div class="sh-row-text"><div class="sh-row-title">Без агентств</div></div><button type="button" class="sh-switch" role="switch" aria-checked="' + (d.exclude_agencies ? 'true' : 'false') + '" data-sh-modal-toggle="exclude_agencies"><i></i></button></div></div>' +
-      '<div><div class="sh-row"><div class="sh-row-text"><div class="sh-row-title">Осторожный режим</div></div><button type="button" class="sh-switch" role="switch" aria-checked="' + (d.careful ? 'true' : 'false') + '" data-sh-modal-toggle="careful"><i></i></button></div></div>' +
-      '</div>'
-    ) : (
-      '<div class="sh-split">' +
-      selectField('draft:salary', [[0, 'Любая'], [150000, '150 000 ₽'], [200000, '200 000 ₽'], [250000, '250 000 ₽'], [350000, '350 000 ₽']], String(d.salary || 0), 'Минимальная зарплата', { attrs: ' data-sh-modal-select="salary"' }) +
-      '<div class="sh-field"><div class="sh-field-label"><span>Режим</span></div><div class="sh-window-line">Осторожный режим</div><button type="button" class="sh-switch" role="switch" aria-checked="' + (d.careful ? 'true' : 'false') + '" data-sh-modal-toggle="careful"><i></i></button></div>' +
-      '</div>' +
-      '<div class="sh-field">' + fieldLabel('Регион и формат') + '<div class="sh-pills">' + [['remote', 'Удалённо'], ['moscow', 'Москва'], ['saints_p', 'Санкт-Петербург'], ['regions_ru', 'Регионы России'], ['relocate', 'Релокация']].map(function (o) {
-        const on = (d.search_locations || []).includes(o[0]);
-        return '<button type="button" class="sh-pill ' + (on ? 'on' : '') + '" data-sh-modal-multi="search_locations" data-sh-value="' + o[0] + '" aria-pressed="' + on + '">' + o[1] + '</button>';
-      }).join('') + '</div></div>' +
-      '<div class="sh-field">' + fieldLabel('Уровень вакансии') + '<div class="sh-pills">' + [['junior', 'Junior'], ['middle', 'Middle'], ['senior', 'Senior'], ['lead', 'Lead']].map(function (o) {
-        const on = (d.seniority || []).includes(o[0]);
-        return '<button type="button" class="sh-pill ' + (on ? 'on' : '') + '" data-sh-modal-multi="seniority" data-sh-value="' + o[0] + '" aria-pressed="' + on + '">' + o[1] + '</button>';
-      }).join('') + '</div></div>'
-    );
-    return '<div class="sh-modal-body">' +
-      common + specList + fields +
-      '<div class="sh-modal-note">' + shUI('info', 14) + '<span>Сохранение применяет поля сразу к поиску на площадке. Вход и сессия — в блоке выше.</span></div>' +
-      '</div><div class="sh-modal-foot"><button type="button" class="sh-btn ghost" data-sh-action="close-overlay">Отмена</button>' +
-      '<button type="button" class="sh-btn primary" data-sh-action="save-platform-modal">' + shUI('save', 14) + ' Сохранить</button></div>';
-  }
-  function platformModalHtml(source) {
-    return '<div class="sh-modal sh-modal-wide" role="dialog" aria-modal="true" aria-label="' + h(PLATFORM_LABEL[source]) + '">' +
-      '<div class="sh-modal-head">' + '<span class="sh-prov-logo sm">' + brandIcon(source, 22) + '</span>' +
-      '<div class="sh-card-titles"><h2>' + h(PLATFORM_LABEL[source]) + '</h2><p>Вход, ключевые слова и фильтры площадки</p></div>' +
-      '<button type="button" class="sh-icon-btn" data-sh-action="close-overlay" aria-label="Закрыть">' + shUI('close', 16) + '</button></div>' +
-      platformModalBody(source) + '</div>';
-  }
-  function openPlatformModal(source) {
-    HUB.ui.modal = source;
-    HUB.ui.modalDraft = clone(HUB.snap.platform[source] || {});
-    if (source === 'geekjob') HUB.ui.modalDraft.search_tags = HUB.ui.modalDraft.search_tags || '';
-    if (source === 'getmatch') {
-      HUB.ui.modalDraft.specializations = HUB.ui.modalDraft.specializations || [];
-      HUB.ui.modalDraft.search_locations = HUB.ui.modalDraft.search_locations || [];
-      HUB.ui.modalDraft.seniority = HUB.ui.modalDraft.seniority || [];
-    }
-    openModal(platformModalHtml(source));
-    mountPlatformAuth();
-  }
-  function refreshPlatformModalBody() {
-    const ov = q('#shOverlay', HUB.root);
-    if (!ov || !HUB.ui.modal) return;
-    const modal = q('.sh-modal', ov);
-    if (!modal) return;
-    const tmp = document.createElement('div');
-    tmp.innerHTML = platformModalHtml(HUB.ui.modal);
-    const fresh = tmp.firstElementChild;
-    if (fresh) modal.replaceWith(fresh);
-    mountPlatformAuth();
-  }
-  async function savePlatformModal() {
-    const source = HUB.ui.modal;
-    if (!source) return;
-    const d = HUB.ui.modalDraft || {};
-    const values = {};
-    if (source === 'geekjob') {
-      values.search_positions = Array.isArray(d.search_positions) ? d.search_positions : String(d.search_positions || '').split(',').map(s => s.trim()).filter(Boolean);
-      values.careful = !!d.careful;
-      values.search_tags = String(d.search_tags || '');
-      values.relocate = !!d.relocate;
-      values.exclude_agencies = !!d.exclude_agencies;
-      values.min_salary = Number(d.min_salary) || 0;
-      values.sort = Number(d.sort) || 0;
-    } else {
-      values.search_positions = Array.isArray(d.search_positions) ? d.search_positions : String(d.search_positions || '').split(',').map(s => s.trim()).filter(Boolean);
-      values.careful = !!d.careful;
-      values.specializations = d.specializations || [];
-      values.search_locations = d.search_locations || [];
-      values.seniority = d.seniority || [];
-      values.salary = Number(d.salary) || 0;
-    }
-    try {
-      await execSave('platform.' + source, () => savePlatformNow(source, values));
-      closeOverlay();
-      renderContent(false);
-      toastHub('<b>' + h(PLATFORM_LABEL[source]) + ' сохранён</b> — настройки применены');
-    } catch (e) { /* toast already shown */ }
   }
 
   /* Telegram login wizard */
@@ -2560,23 +2382,6 @@
     return raw;
   }
   function updateDerivedUI(path) {
-    if (path === 'limits.job_min_score' || path === 'limits.job_suitability_score') {
-      const l = HUB.snap.limits;
-      const minOut = q('[data-sh-out="limits.job_min_score"]', HUB.root);
-      const suitOut = q('[data-sh-out="limits.job_suitability_score"]', HUB.root);
-      if (minOut) minOut.textContent = Number(l.job_min_score).toFixed(1) + ' / 10';
-      if (suitOut) suitOut.textContent = Number(l.job_suitability_score).toFixed(1) + ' / 10';
-      const minRange = q('[data-sh-range="limits.job_min_score"]', HUB.root);
-      const suitRange = q('[data-sh-range="limits.job_suitability_score"]', HUB.root);
-      if (minRange) { minRange.value = l.job_min_score; minRange.style.setProperty('--p', pct(l.job_min_score, 0, 10).toFixed(1) + '%'); }
-      if (suitRange) { suitRange.value = l.job_suitability_score; suitRange.style.setProperty('--p', pct(l.job_suitability_score, 0, 10).toFixed(1) + '%'); }
-      const scoreLine = q('.sh-score-line', HUB.root);
-      if (scoreLine) scoreLine.innerHTML = '<b class="mono">' + Number(l.job_min_score).toFixed(1) + '</b><i></i><b class="mono">' + Number(l.job_suitability_score).toFixed(1) + '</b><span>/ 10</span>';
-    }
-    if (path === 'limits.continuous_cycle_gap_minutes') {
-      const out = q('[data-sh-out="limits.continuous_cycle_gap_minutes"]', HUB.root);
-      if (out) out.textContent = HUB.snap.limits.continuous_cycle_gap_minutes + ' мин';
-    }
     if (path === 'platform.habr_career.tags' || path === 'platform.avito.tags') { /* pills updated in place */ }
   }
   function setToggleElement(btn, on) {
@@ -2604,14 +2409,6 @@
       return;
     }
     if (path === 'llm.fallback_enabled') {
-      const fb = q('#shFallback', HUB.root);
-      if (fb) fb.outerHTML = fallbackHtml() || '<div id="shFallback"></div>';
-      else {
-        const row = btn.closest('.sh-row');
-        if (row && next) {
-          row.insertAdjacentHTML('afterend', fallbackHtml());
-        }
-      }
       scheduleSave('llm', saveLLMNow, 0);
       return;
     }
@@ -2763,32 +2560,6 @@
       button.textContent = oldLabel || 'Проверить';
     }
   }
-  function moveFallback(id, dir) {
-    const order = HUB.snap.llm.fallback_order || [];
-    const i = order.indexOf(id);
-    if (i < 0) return;
-    const j = i + dir;
-    if (j < 0 || j >= order.length) return;
-    [order[i], order[j]] = [order[j], order[i]];
-    HUB.snap.llm.fallback_order = order;
-    const fb = q('#shFallback', HUB.root);
-    if (fb) fb.outerHTML = fallbackHtml() || '<div id="shFallback"></div>';
-    scheduleSave('llm', saveLLMNow, 0);
-  }
-  function addFallback(id) {
-    const order = (HUB.snap.llm.fallback_order || []).filter(x => x !== id);
-    order.push(id);
-    HUB.snap.llm.fallback_order = order;
-    const fb = q('#shFallback', HUB.root);
-    if (fb) fb.outerHTML = fallbackHtml() || '<div id="shFallback"></div>';
-    scheduleSave('llm', saveLLMNow, 0);
-  }
-  function removeFallback(id) {
-    HUB.snap.llm.fallback_order = (HUB.snap.llm.fallback_order || []).filter(x => x !== id);
-    const fb = q('#shFallback', HUB.root);
-    if (fb) fb.outerHTML = fallbackHtml() || '<div id="shFallback"></div>';
-    scheduleSave('llm', saveLLMNow, 0);
-  }
   async function toggleContinuousAction(btn) { /* handled by generic toggle */ }
 
   async function handleAction(action, button, e) {
@@ -2800,10 +2571,7 @@
       return;
     }
     if (action === 'validate-key') { validateKey(button); return; }
-    if (action === 'fallback-up') { moveFallback(button.dataset.id, -1); return; }
-    if (action === 'fallback-down') { moveFallback(button.dataset.id, 1); return; }
-    if (action === 'fallback-add') { addFallback(button.dataset.id); return; }
-    if (action === 'fallback-remove') { removeFallback(button.dataset.id); return; }
+    if (action === 'strict-preset') { setStrictness(Number(button.dataset.v), true); return; }
     if (action === 'toggle-total-limit') {
       const l = HUB.snap.limits;
       const on = !l.total_daily_application_limit;
@@ -2886,8 +2654,6 @@
       await removeCatalogItem(source, button.dataset.id);
       return;
     }
-    if (action === 'open-platform') { openPlatformModal(button.dataset.platform); return; }
-    if (action === 'save-platform-modal') { savePlatformModal(); return; }
     if (action === 'gate-back') {
       HUB.ui.gate = null;
       renderContent(false);
@@ -3129,49 +2895,6 @@
         }
         return;
       }
-      const modalCat = target.closest('[data-sh-modal-cat]');
-      if (modalCat) {
-        const id = modalCat.dataset.shModalCat;
-        const source = HUB.ui.modal;
-        const d = HUB.ui.modalDraft;
-        if (d && source) {
-          if (source === 'geekjob') {
-            const arr = String(d.search_tags || '').split(',').map(x => x.trim()).filter(Boolean);
-            const i = arr.indexOf(id);
-            if (i >= 0) arr.splice(i, 1); else arr.push(id);
-            d.search_tags = arr.join(',');
-          } else {
-            const arr = d.specializations || [];
-            const i = arr.indexOf(id);
-            if (i >= 0) arr.splice(i, 1); else arr.push(id);
-            d.specializations = arr;
-          }
-          refreshPlatformModalBody();
-        }
-        return;
-      }
-      const modalMulti = target.closest('[data-sh-modal-multi]');
-      if (modalMulti) {
-        const key = modalMulti.dataset.shModalMulti;
-        const val = modalMulti.dataset.shValue;
-        if (HUB.ui.modalDraft) {
-          const arr = HUB.ui.modalDraft[key] || [];
-          const i = arr.indexOf(val);
-          if (i >= 0) arr.splice(i, 1); else arr.push(val);
-          HUB.ui.modalDraft[key] = arr;
-          refreshPlatformModalBody();
-        }
-        return;
-      }
-      const modalToggle = target.closest('[data-sh-modal-toggle]');
-      if (modalToggle) {
-        const key = modalToggle.dataset.shModalToggle;
-        if (HUB.ui.modalDraft) {
-          HUB.ui.modalDraft[key] = !HUB.ui.modalDraft[key];
-          modalToggle.setAttribute('aria-checked', HUB.ui.modalDraft[key] ? 'true' : 'false');
-        }
-        return;
-      }
       return;
     }
 
@@ -3230,20 +2953,6 @@
           group.style.display = any ? '' : 'none';
         });
       }
-      if (t.id === 'shPlatCatSearch') {
-        const qv = t.value.trim().toLowerCase();
-        qa('#shPlatCatList .sh-cat-item', HUB.root).forEach(btn => {
-          btn.style.display = !qv || btn.textContent.toLowerCase().includes(qv) ? '' : 'none';
-        });
-      }
-      if (t.matches('[data-sh-modal-field]')) {
-        const key = t.dataset.shModalField;
-        if (HUB.ui.modalDraft) HUB.ui.modalDraft[key] = t.value;
-      }
-      if (t.matches('[data-sh-modal-num]')) {
-        const key = t.dataset.shModalNum;
-        if (HUB.ui.modalDraft) HUB.ui.modalDraft[key] = t.value === '' ? 0 : Number(t.value);
-      }
       return;
     }
     if (t.closest && t.closest('#shPalette')) {
@@ -3259,13 +2968,8 @@
       const path = t.dataset.shRange;
       let value = Number(t.value);
       const l = HUB.snap.limits;
-      if (path === 'limits.job_min_score') {
-        if (value > Number(l.job_suitability_score)) { value = Number(l.job_suitability_score); t.value = value; }
-        l.job_min_score = value;
-      } else if (path === 'limits.job_suitability_score') {
-        if (value < Number(l.job_min_score)) { value = Number(l.job_min_score); t.value = value; }
-        l.job_suitability_score = value;
-      } else {
+      if (path === 'limits.strictness') { setStrictness(value); return; }
+      {
         setPath(HUB.snap, path, value);
       }
       t.style.setProperty('--p', pct(value, Number(t.min), Number(t.max)).toFixed(1) + '%');
@@ -3322,10 +3026,6 @@
         if (HUB.ui.drawerDraft) {
           HUB.ui.drawerDraft[key] = key === 'period' || key === 'sort' || key === 'salary' ? Number(t.value) : t.value;
         }
-      }
-      if (t.matches('[data-sh-modal-select]')) {
-        const key = t.dataset.shModalSelect;
-        if (HUB.ui.modalDraft) HUB.ui.modalDraft[key] = Number(t.value);
       }
       return;
     }

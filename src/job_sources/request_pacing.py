@@ -17,12 +17,11 @@ from src.job_sources.block_detection import PlatformBlockedError
 from src.job_sources.persistent_pacing import HTTP_PLATFORMS, SharedRateLimiter
 
 _logger = logging.getLogger(__name__)
-_MIN_INTERVAL = 1.0
+_BASE_INTERVAL = 3.0  # «осторожный» темп — единственный
 _DEFAULT_COOLDOWN = 900.0
 _lock = threading.Lock()
 _next_request: dict[str, float] = {}
 _blocked_until: dict[str, float] = {}
-_policies: ContextVar[dict[str, bool]] = ContextVar("request_policies", default={})
 _state_paths: ContextVar[dict[str, Path]] = ContextVar("request_state_paths", default={})
 _penalties: dict[str, int] = {}
 
@@ -30,8 +29,6 @@ _penalties: dict[str, int] = {}
 @contextmanager
 def request_policy(platform: str, preferences: dict):
     """Scope pacing and shared state to this platform's current run."""
-    careful = (preferences.get(platform) or {}).get("careful", True) is not False
-    token = _policies.set({**_policies.get(), platform: careful})
     output = preferences.get("outputFileDirectory")
     paths = _state_paths.get()
     path = Path(output) / ".http_rate_limits.json" if output and platform in HTTP_PLATFORMS else None
@@ -40,7 +37,6 @@ def request_policy(platform: str, preferences: dict):
         yield
     finally:
         _state_paths.reset(path_token)
-        _policies.reset(token)
 
 
 def wait_before_request(platform: str) -> None:
@@ -48,7 +44,7 @@ def wait_before_request(platform: str) -> None:
     path = _state_paths.get().get(platform)
     if path:
         limiter = SharedRateLimiter(path)
-        base = 3.0 if _policies.get().get(platform, True) else _MIN_INTERVAL
+        base = _BASE_INTERVAL
         while True:
             with _lock:
                 if _blocked_until.get(platform, 0) > time.monotonic():
@@ -65,7 +61,7 @@ def wait_before_request(platform: str) -> None:
                 raise PlatformBlockedError(f"{platform}: HTTP cooldown, запросы остановлены")
             delay = _next_request.get(platform, 0) - now
             if delay <= 0:
-                base = 3.0 if _policies.get().get(platform, True) else _MIN_INTERVAL
+                base = _BASE_INTERVAL
                 interval = min(60.0, base * 2 ** _penalties.get(platform, 0))
                 _next_request[platform] = now + interval
                 return
@@ -103,7 +99,7 @@ def note_rate_limit(platform: str, retry_after: str | None = None) -> None:
     delay = retry_after_delay(retry_after)
     path = _state_paths.get().get(platform)
     if path:
-        base = 3.0 if _policies.get().get(platform, True) else _MIN_INTERVAL
+        base = _BASE_INTERVAL
         _persist_feedback(platform, path, base, error=True, cooldown=delay)
         return
     with _lock:
@@ -116,7 +112,7 @@ def note_request_error(platform: str) -> None:
     """Increase spacing after a transient transport or server failure."""
     if platform not in HTTP_PLATFORMS:
         return
-    base = 3.0 if _policies.get().get(platform, True) else _MIN_INTERVAL
+    base = _BASE_INTERVAL
     path = _state_paths.get().get(platform)
     if path:
         _persist_feedback(platform, path, base, error=True)
@@ -136,7 +132,7 @@ def note_request_result(platform: str, status_code: int, retry_after: str | None
     elif status_code in (408, 425) or 500 <= status_code < 600:
         note_request_error(platform)
     elif 200 <= status_code < 300:
-        base = 3.0 if _policies.get().get(platform, True) else _MIN_INTERVAL
+        base = _BASE_INTERVAL
         path = _state_paths.get().get(platform)
         if path:
             _persist_feedback(platform, path, base, error=False)

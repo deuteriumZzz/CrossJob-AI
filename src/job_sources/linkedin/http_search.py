@@ -13,25 +13,23 @@ from src.job_sources.filters import linkedin_search_params
 from src.job_sources.request_pacing import note_rate_limit, perform_reserved_request, retry_after_delay, wait_before_request
 from src.job_sources.linkedin.search import _GEO_IDS, _WORK_TYPE_LABELS, SEARCH_URL, PAGE_SIZE
 
-_REQUEST_INTERVAL = 8.0
-_CAREFUL_INTERVAL = 12.0
+_REQUEST_INTERVAL = 12.0
 _request_lock = threading.Lock()
 _last_request = 0.0
 _blocked_until = 0.0
 
 
-def request_search_page(client: httpx.Client, params: dict, careful: bool = True) -> str:
-    return _request_page(client, SEARCH_URL, params, careful)
+def request_search_page(client: httpx.Client, params: dict) -> str:
+    return _request_page(client, SEARCH_URL, params)
 
 
-def _request_page(client: httpx.Client, url: str, params: dict, careful: bool = True) -> str:
+def _request_page(client: httpx.Client, url: str, params: dict) -> str:
     """Space public requests across searches and propagate blocks immediately."""
     global _last_request, _blocked_until
     with _request_lock:
         if time.monotonic() < _blocked_until:
             raise PlatformBlockedError("LinkedIn requests are cooling down")
-        interval = _CAREFUL_INTERVAL if careful else _REQUEST_INTERVAL
-        time.sleep(max(0.0, interval - (time.monotonic() - _last_request)))
+        time.sleep(max(0.0, _REQUEST_INTERVAL - (time.monotonic() - _last_request)))
         wait_before_request("linkedin")
         _last_request = time.monotonic()
         response = perform_reserved_request("linkedin", client.get, url, params=params)
@@ -101,8 +99,7 @@ def search_public_jobs(client: httpx.Client, position: str, location: str, prefe
     seen = set()
     for page in range(pages):
         page_params = {**params, "start": page * PAGE_SIZE}
-        careful = (preferences.get("linkedin") or {}).get("careful", True) is not False
-        found = parse_public_cards(request_search_page(client, page_params, careful), params.get("f_WT", ""))
+        found = parse_public_cards(request_search_page(client, page_params), params.get("f_WT", ""))
         new = [job for job in found if job.external_id not in seen]
         if not new:
             break
@@ -111,11 +108,11 @@ def search_public_jobs(client: httpx.Client, position: str, location: str, prefe
     return jobs
 
 
-def load_public_description(client: httpx.Client, job: Job, careful: bool = True) -> Job:
+def load_public_description(client: httpx.Client, job: Job) -> Job:
     """Read the public job page without opening a browser."""
     from dataclasses import replace
 
-    html = _request_page(client, job.link, {}, careful)
+    html = _request_page(client, job.link, {})
     node = BeautifulSoup(html, "html.parser").select_one(
         ".show-more-less-html__markup, .description__text"
     )

@@ -18,15 +18,29 @@ def test_platform_settings_round_trip_isolated(tmp_path, monkeypatch):
     monkeypatch.setitem(api.app.dependency_overrides, api.get_ctx, lambda: ctx)
     client = TestClient(api.app)
     response = client.post("/api/settings/platform-search/geekjob", json={"values": {
-        "careful": False, "filter_remote": False, "filter_onsite": True,
+        "filter_remote": False, "filter_onsite": True,
         "search_positions": ["Python"], "search_tags": "308,299",
     }})
     assert response.status_code == 200
     data = client.get("/api/settings/platform-search").json()
     assert data["geekjob"]["search_positions"] == ["Python"]
-    assert data["geekjob"]["careful"] is False
-    assert data["getmatch"]["careful"] is True
     assert "getmatch" not in yaml.safe_load(path.read_text())
     assert client.post("/api/settings/platform-search/geekjob", json={
         "values": {"auto_apply": True}
     }).status_code == 422
+
+
+def test_score_sample_skips_unscored_and_ai_failures(monkeypatch):
+    """Подсказка к ползунку строгости берёт только настоящие оценки ИИ."""
+    from src.job_sources.job_fit import SCORING_UNAVAILABLE_GAP
+
+    entries = [
+        {"score": 7, "gaps": []},
+        {"score": None, "gaps": []},  # hh: без оценки
+        {"score": 0, "gaps": [SCORING_UNAVAILABLE_GAP]},  # ИИ не ответил
+        {"score": 3.5, "gaps": []},
+    ]
+    log = SimpleNamespace(find_by_company=lambda q: entries)
+    monkeypatch.setitem(api.app.dependency_overrides, api.get_ctx, lambda: SimpleNamespace(applied_log=log))
+    client = TestClient(api.app, headers={"host": "127.0.0.1:8787"})
+    assert client.get("/api/settings/score-sample").json() == {"scores": [7.0, 3.5]}

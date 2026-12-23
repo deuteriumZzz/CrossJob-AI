@@ -62,7 +62,6 @@ _SEARCH_FIELDS = {
     "posted_within_days": ("choice", 0, (0, 1, 3, 7, 30)),
 }
 for _site, _fields in PLATFORM_FIELDS.items():
-    _fields["careful"] = ("bool", True)
     if _site != "headhunter":
         _fields["search_positions"] = ("strings", [])
         _fields.update({f"filter_{key}": spec for key, spec in _SEARCH_FIELDS.items()})

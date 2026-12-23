@@ -215,7 +215,8 @@ def _search_argv(params: dict[str, Any], query: str) -> list[str]:
     employment = params.get("employment_values") or ([params["emp"]] if params.get("emp") in ("full", "part") else [])
     if employment:
         argv += ["--employment", *employment]
-    stop = [re.escape(w) for w in params.get("stop", []) if w.strip()]
+    words = [*params.get("stop", []), *params.get("common_stop", [])]
+    stop = [re.escape(w) for w in dict.fromkeys(words) if w.strip()]
     if stop:
         argv.append(f"--excluded-filter={'|'.join(stop)}")
     if params.get("area"):
@@ -380,7 +381,11 @@ def _watched(
 ) -> type:
     """Операция отклика, которая рассказывает о каждой вакансии."""
 
-    banned = [w.lower() for w in params.get("excl", []) if w.strip()]
+    banned = [
+        w.lower()
+        for w in [*params.get("excl", []), *params.get("common_excl", [])]
+        if w.strip()
+    ]
     try:
         min_fit = max(0, min(100, int(params.get("min_fit") or 0)))
     except (TypeError, ValueError):
@@ -583,8 +588,7 @@ def search(
     flags = ["--config-dir", config_dir, "--manual-captcha"]
     if has_ai:
         flags.append("--use-ai")
-    # Даже старые расписания с careful=false сохраняют минимальную паузу.
-    flags.append("--api-delay=5" if params.get("careful", True) else "--api-delay=3")
+    flags.append("--api-delay=5")  # «осторожный» темп всегда
     if params.get("industry") or params.get("metro"):
         api = _open(config_dir, ask, tool_cls).api_client
         params = {**params, **_named_ids(api, params)}

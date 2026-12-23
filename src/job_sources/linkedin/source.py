@@ -42,5 +42,5 @@ class LinkedInSource:
                             return jobs
                         opened += 1
                         if passes_blacklists(job, preferences):
-                            jobs.append(load_public_description(client, job, (preferences.get("linkedin") or {}).get("careful", True) is not False))
+                            jobs.append(load_public_description(client, job))
         return jobs
