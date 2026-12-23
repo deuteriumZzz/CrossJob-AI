@@ -1,338 +1,28 @@
-import io
 import json
 import tempfile
-import zipfile
 from pathlib import Path
-from types import SimpleNamespace
 
 import main
 from src.direct import campaign as camp
-from src.direct import importer
 from src.job_sources.contact_book import ContactBook
 from src.job_sources.hr_replies import DraftStore
 from src.webui import api
 
 pytest_plugins = ("tests.test_webui_api",)
 
-CSV = (
-    "Компания;E-mail;Имя HR;Сайт;На что сделать упор\n"
-    "Acme;hr@acme.io, careers@acme.io;Анна;acme.io;финтех, Python\n"
-    "Beta;bad-address;;beta.io;\n"
-    "Gamma;HR@acme.io;;;\n"
-).encode("utf-8")
 
-
-def _xlsx(rows):
-    buf = io.BytesIO()
-    shared = [v for r in rows for v in r]
-    with zipfile.ZipFile(buf, "w") as z:
-        z.writestr(
-            "xl/sharedStrings.xml",
-            '<sst xmlns="http://schemas.openxmlformats.org/'
-            'spreadsheetml/2006/main">'
-            + "".join(f"<si><t>{v}</t></si>" for v in shared)
-            + "</sst>",
-        )
-        z.writestr(
-            "xl/workbook.xml",
-            '<workbook xmlns="http://schemas.openxmlformats.org/'
-            'spreadsheetml/2006/main" '
-            'xmlns:r="http://schemas.openxmlformats.org/'
-            'officeDocument/2006/relationships"><sheets>'
-            '<sheet name="Sheet1" sheetId="1" r:id="rId1"/>'
-            "</sheets></workbook>",
-        )
-        z.writestr(
-            "xl/_rels/workbook.xml.rels",
-            '<Relationships xmlns="http://schemas.openxmlformats.org/'
-            'package/2006/relationships"><Relationship Id="rId1" '
-            'Type="http://schemas.openxmlformats.org/officeDocument/2006/'
-            'relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-            "</Relationships>",
-        )
-        cells, i = [], 0
-        for r_idx, row in enumerate(rows, start=1):
-            cs = []
-            for c_idx, _ in enumerate(row):
-                col = ""
-                col_number = c_idx + 1
-                while col_number:
-                    col_number, remainder = divmod(col_number - 1, 26)
-                    col = chr(65 + remainder) + col
-                cs.append(f'<c r="{col}{r_idx}" t="s"><v>{i}</v></c>')
-                i += 1
-            cells.append(f'<row r="{r_idx}">{"".join(cs)}</row>')
-        z.writestr(
-            "xl/worksheets/sheet1.xml",
-            '<worksheet xmlns="http://schemas.openxmlformats.org/'
-            'spreadsheetml/2006/main"><sheetData>'
-            + "".join(cells)
-            + "</sheetData></worksheet>",
-        )
-    return buf.getvalue()
-
-
-def test_read_csv_and_xlsx_by_headers():
-    table, _ = importer.read_file("list.csv", CSV)
-    rows = importer.rows_from_table(table)
-    assert [(r["company"], r["email"], r["name"], r["emphasis"]) for r in rows] == [
-        ("Acme", "hr@acme.io", "Анна", "финтех, Python"),
-        ("Beta", "bad-address", "", ""),
-        ("Gamma", "hr@acme.io", "", ""),
-    ]
-    table, _ = importer.read_file(
-        "list.xlsx", _xlsx([["Company", "Email"], ["Delta", "jobs@delta.dev"]])
-    )
-    assert importer.rows_from_table(table)[0]["email"] == "jobs@delta.dev"
-
-
-def test_table_import_skips_title_and_notes_before_headers():
-    table = [
-        ["Удалённые Python вакансии с опубликованными email"],
-        ["Проверено 14.10.2026; адреса явно опубликованы в источниках."],
-        ["Профиль: Python backend, коммерческий опыт."],
-        [
-            "Группа",
-            "Компания",
-            "Страна / команда",
-            "Вакансия",
-            "Удалёнка и география",
-            "Совпадение",
-            "Опубликованный email",
-            "Тип адреса",
-            "На что сделать упор",
-            "Источник",
-            "Статус проверки",
-        ],
-        [
-            "Россия",
-            "Kotelov",
-            "Россия",
-            "Python-разработчик",
-            "Worldwide",
-            "Хорошее совпадение",
-            "hr@kotelov.com",
-            "HR",
-            "Python backend",
-            "https://kotelov.com/hr",
-            "Активная вакансия",
-        ],
-    ]
-
-    [item] = importer.rows_from_table(table)
-
-    assert item["company"] == "Kotelov"
-    assert item["email"] == "hr@kotelov.com"
-    assert item["title"] == "Python-разработчик"
-    assert item["source_url"] == "https://kotelov.com/hr"
-    assert item["row"] == 5
-
-
-def test_table_import_accepts_manual_column_mapping():
-    table = [
-        ["Employer Label", "Public Contact", "Opening Text"],
-        ["Acme", "jobs@acme.dev", "Python backend developer"],
-    ]
-
-    [item] = importer.rows_from_table(
-        table, field_mapping={"company": 0, "email": 1, "title": 2}
-    )
-
-    assert (item["company"], item["email"], item["title"]) == (
-        "Acme",
-        "jobs@acme.dev",
-        "Python backend developer",
-    )
-    assert item["row"] == 2
-
-
-def test_header_detection_does_not_treat_hr_email_as_a_header():
-    table = [
-        ["Entity label", "Public route", "Opening text"],
-        ["Acme", "hr@acme.dev", "Python backend developer"],
-    ]
-
-    header_index, _, mapping = importer.table_mapping(table)
-
-    assert header_index == 0
-    assert mapping["email"] == 1
-
-
-def test_import_api_can_reprocess_custom_columns_with_manual_mapping(
-    client, monkeypatch  # noqa: F811
-):
-    monkeypatch.setattr(importer, "domain_accepts_mail", lambda domain: True)
-    table = [
-        ["Entity label", "Public route", "Opening text"],
-        ["Acme", "jobs@acme.dev", "Python backend developer"],
-    ]
-    token = client.post(
-        "/api/import/preview",
-        files={"file": ("custom.xlsx", _xlsx(table))},
-    ).json()["token"]
-
-    needs_mapping = client.get(f"/api/import/preview/{token}").json()
-    assert needs_mapping["state"] == "done"
-    assert needs_mapping["headers"] == table[0]
-    assert needs_mapping["column_mapping"]["email"] == 1
-
-    response = client.post(
-        f"/api/import/preview/{token}/mapping",
-        json={"mapping": {"company": 0, "email": 1, "title": 2}},
-    )
-    assert response.status_code == 200
-    done = _wait_for_import(client, token)
-    assert done["state"] == "done"
-    assert done["items"][0]["email"] == "jobs@acme.dev"
-    assert done["items"][0]["title"] == "Python backend developer"
-
-
-def test_import_waits_for_mapping_when_company_header_is_unknown(
-    client,
-):  # noqa: F811
-    table = [["Entity label", "Opening text"], ["Acme", "Python backend"]]
-    token = client.post(
-        "/api/import/preview",
-        files={"file": ("unknown.xlsx", _xlsx(table))},
-    ).json()["token"]
-
-    job = _wait_for_import(client, token)
-
-    assert job["state"] == "needs_mapping"
-    assert job["headers"] == table[0]
-    assert job["column_mapping"] == {}
-
-
-def test_preview_checks(monkeypatch):
-    monkeypatch.setattr(importer, "domain_accepts_mail", lambda d: d != "nomx.io")
-    rows = importer.rows_from_table(importer.read_file("list.csv", CSV)[0])
-    rows.append({**rows[0], "company": "NoMX", "email": "hr@nomx.io", "row": 9})
-    result = importer.preview(rows, known_emails=set(), written_emails=set())
-    checks = [(i["company"], i["check"]) for i in result["items"]]
-    assert checks == [
-        ("Acme", "ok"),
-        ("Beta", "bad"),
-        ("Gamma", "duplicate"),
-        ("NoMX", "bad"),
-    ]
-    assert result["stats"]["ok"] == 1 and result["stats"]["duplicate"] == 1
-    written = importer.preview(rows[:1], set(), {"hr@acme.io"})
-    assert written["items"][0]["check"] == "written"
-
-
-def test_free_text_drops_invented_emails(monkeypatch):
-    fake = SimpleNamespace(
-        companies=[
-            SimpleNamespace(
-                company="Acme",
-                email="hr@acme.io",
-                name="",
-                website="",
-                title="",
-                emphasis="",
-            ),
-            SimpleNamespace(
-                company="Ghost",
-                email="guessed@ghost.io",
-                name="",
-                website="",
-                title="",
-                emphasis="",
-            ),
-        ]
-    )
-    llm = SimpleNamespace(
-        with_structured_output=lambda schema: SimpleNamespace(invoke=lambda p: fake)
-    )
-    import src.job_sources.llm_provider as lp
-
-    monkeypatch.setattr(lp, "get_chat_llm", lambda *a, **k: llm)
-    rows = importer.rows_from_text("Acme пишите hr@acme.io. Ghost — без почты.", "key")
-    assert [(r["company"], r["email"]) for r in rows] == [
-        ("Acme", "hr@acme.io"),
-        ("Ghost", ""),
-    ]
-
-
-def _wait_for_import(client, token):
-    import time
-
-    for _ in range(100):
-        job = client.get(f"/api/import/preview/{token}").json()
-        if job["state"] != "running":
-            return job
-        time.sleep(0.05)
-    raise AssertionError("импорт не закончился")
-
-
-def _import(client, name, data):  # noqa: F811
-    token = client.post("/api/import/preview", files={"file": (name, data)}).json()[
-        "token"
-    ]
-    return _wait_for_import(client, token)
-
-
-def test_big_text_import_in_chunks_keeps_every_email(client, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(importer, "domain_accepts_mail", lambda d: True)
-    monkeypatch.setattr(importer, "CHUNK_CHARS", 60)
-    calls = []
-
-    def invoke(prompt):
-        calls.append(prompt)
-        if "Acme" in prompt:
-            return SimpleNamespace(
-                companies=[
-                    SimpleNamespace(
-                        company="Acme",
-                        email="hr@acme.io",
-                        name="Ann",
-                        website="",
-                        title="",
-                        emphasis="",
-                    )
-                ]
-            )
-        raise RuntimeError(
-            "LLM timeout"
-        )  # часть не разобралась — адрес всё равно не теряем
-
-    llm = SimpleNamespace(
-        with_structured_output=lambda schema: SimpleNamespace(invoke=invoke)
-    )
-    import src.job_sources.llm_provider as lp
-
-    monkeypatch.setattr(lp, "get_chat_llm", lambda *a, **k: llm)
-    api.get_ctx().llm_api_key = "key"
-    text = (
-        "Acme — пишите hr@acme.io, Анна\n"
-        + "x" * 50
-        + "\nBeta Corp jobs@mail.beta.co.uk\n"
-    )
-    job = _import(client, "list.txt", text.encode())
-    assert job["state"] == "done" and len(calls) >= 2
-    assert {(i["company"], i["email"]) for i in job["items"]} == {
-        ("Acme", "hr@acme.io"),
-        ("Beta", "jobs@mail.beta.co.uk"),
-    }
-
-    bad = _import(client, "scan.txt", b"   ")
-    assert bad["state"] == "error" and "нет текста" in bad["detail"]
-
-
-def test_import_api_and_full_campaign(client, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(importer, "domain_accepts_mail", lambda d: True)
-    prev = _import(client, "list.csv", CSV)
-    assert prev["stats"]["ok"] == 1 and prev["stats"]["bad"] == 1
-    res = client.post("/api/import/commit", json={"token": prev["token"]}).json()
-    assert res["companies"] == 3 and res["contacts"] == 1
+def test_full_campaign_from_base(client, monkeypatch):  # noqa: F811
     ctx = api.get_ctx()
-    card = ContactBook(ctx.output_folder).get("acme")
-    assert card["emphasis"] == "финтех, Python"
-    assert card["contacts"][0]["source"] == "файл list.csv, строка 2"
-
+    # компанию и адрес агент кладёт в базу сам (досье сайта, тексты вакансий)
+    ContactBook(ctx.output_folder).add(
+        "Acme",
+        [{"kind": "email", "value": "hr@acme.io", "name": "Анна", "source": "сайт acme.io"}],
+        website="acme.io",
+        emphasis="финтех, Python",
+    )
     info = client.get("/api/campaigns").json()
-    assert info["available"] == 1 and info["sources"] == {"файл list.csv": 1}
-    campaign = client.post("/api/campaigns", json={"source": "файл list.csv"}).json()
+    assert info["available"] == 1 and info["sources"] == {"Досье компаний": 1}
+    campaign = client.post("/api/campaigns", json={}).json()
     cid = campaign["id"]
     assert campaign["stats"]["pending"] == 1
 
@@ -770,19 +460,11 @@ def test_activity_shows_running_work(client):  # noqa: F811
     )
     job = camp.CampaignJob(cid, "send", ["a@x.io"], lambda e: None, pause=False)
     camp.CampaignJob.RUNNING[cid] = job
-    api.IMPORT_JOBS["t1"] = {
-        "state": "running",
-        "stage": "",
-        "done": 2,
-        "total": 5,
-        "filename": "big.pdf",
-    }
     try:
         texts = [a["text"] for a in client.get("/api/activity").json()]
-        assert texts == ["Отправляю письма — Осень", "Разбираю big.pdf"]
+        assert texts == ["Отправляю письма — Осень"]
     finally:
         camp.CampaignJob.RUNNING.pop(cid, None)
-        api.IMPORT_JOBS.pop("t1", None)
 
 
 def test_resumes_overview(client):  # noqa: F811
@@ -1058,55 +740,6 @@ def test_campaign_uses_language_specific_resume_for_each_company(monkeypatch):
         }
 
 
-def test_markdown_table_import_skips_non_application_inboxes():
-    """Таблица Markdown (как data/companies.md в byborh/careerLauncher):
-    Source URL — источник контакта, а не вакансия; accessibility@ и
-    accommodations@ — не для откликов."""
-    md = (
-        "# Big Tech Contacts\n\n"
-        "| Company | Domain | Role Email | Department / Team | Location | "
-        "Description | Source URL | Last Verified |\n"
-        "|---|---|---|---|---|---|---|---|\n"
-        "| NVIDIA | nvidia.com | `hr@nvidia.com` | For Employment | Global "
-        "| GPUs. | https://nvidia.com/jobs | 2025-10-18 |\n"
-        "| Disney | disney.com | Candidate.Accommodations@Disney.com | For "
-        "Employment | Global | Media. | https://disney.com | 2025-11-03 |\n"
-    ).encode()
-    table, _ = importer.read_file("companies.md", md)
-    rows = importer.rows_from_table(table)
-    nvidia = rows[0]
-    assert (nvidia["company"], nvidia["email"], nvidia["website"]) == (
-        "NVIDIA",
-        "hr@nvidia.com",
-        "nvidia.com",
-    )
-    assert nvidia["source_url"] == "https://nvidia.com/jobs" and nvidia["link"] == ""
-    assert nvidia["emphasis"] == "GPUs."
-    assert importer.check_email(rows[1]["email"])[0] == "bad"
-
-
-def test_pdf_table_wrapped_cell_rejoins_its_row():
-    """Длинный email в PDF-таблице переносится: обрывки сверху и снизу
-    приклеиваются к своей строке, «name@site.» + «com» — без пробела."""
-    rows = [
-        (700.0, ["1", "Ann", "ann@a.com", "HR", "A"]),
-        (695.0, ["", "", "very.long.name@excelencia.", "", ""]),
-        (692.0, ["2", "Gita V", "", "Head TA", "Excelencia"]),
-        (689.0, ["", "", "com", "", ""]),
-        (684.0, ["3", "Bob", "bob@b.com", "HR", "B"]),
-    ]
-    from src.direct.import_file_formats import _join_cell, _merge_wrapped
-
-    merged = _merge_wrapped(rows, 5)
-    assert [r[2] for r in merged] == [
-        "ann@a.com",
-        "very.long.name@excelencia.com",
-        "bob@b.com",
-    ]
-    assert merged[1][4] == "Excelencia"
-    assert _join_cell("Lakshmi", "Radhakrishnan") == "Lakshmi Radhakrishnan"
-
-
 def test_mail_guard_warmup_window_and_bounces(tmp_path):
     """Разогрев: 15 в первый день, +5 за каждый день отправки; вне рабочих
     часов и в выходные — ждём; 3 возврата за сутки — стоп."""
@@ -1211,72 +844,6 @@ def test_mail_status_waiting_stopped_and_gmail_auth(client, monkeypatch):  # noq
         json={"email_app_password": "abcd efgh ijkl mnop"},
     )
     assert store.get(cid)["error"] == ""
-
-
-def test_ai_prompt_table_columns_map_to_fields():
-    """Столбцы из промта «Где взять список компаний?» раскладываются по
-    полям импорта: должность — человека, ссылка — вакансия, источник —
-    где опубликован email."""
-    header = [
-        "Компания",
-        "Сайт",
-        "Email",
-        "Имя",
-        "Должность",
-        "Вакансия",
-        "Ссылка",
-        "Источник",
-    ]
-    row = [
-        "Acme",
-        "acme.io",
-        "hr@acme.io",
-        "Анна",
-        "HR-директор",
-        "Python Dev",
-        "https://acme.io/jobs/1",
-        "https://acme.io/careers",
-    ]
-    [item] = importer.rows_from_table([header, row])
-    assert (item["company"], item["website"], item["email"], item["name"]) == (
-        "Acme",
-        "acme.io",
-        "hr@acme.io",
-        "Анна",
-    )
-    assert (
-        item["position"],
-        item["title"],
-        item["link"],
-        item["source_url"],
-    ) == (
-        "HR-директор",
-        "Python Dev",
-        "https://acme.io/jobs/1",
-        "https://acme.io/careers",
-    )
-    # Тот же промт по-английски (README.en.md).
-    [en] = importer.rows_from_table(
-        [
-            [
-                "Company",
-                "Website",
-                "Email",
-                "Name",
-                "Position",
-                "Vacancy",
-                "Link",
-                "Source",
-            ],
-            row,
-        ]
-    )
-    assert (en["position"], en["title"], en["link"], en["source_url"]) == (
-        item["position"],
-        item["title"],
-        item["link"],
-        item["source_url"],
-    )
 
 
 def test_outreach_summary_for_home_card(client):  # noqa: F811
