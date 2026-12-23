@@ -4,7 +4,8 @@
    (totals — одна шкала на весь экран, H5), лента откликов с полосой дней
    (C1 — вместо отдельного архива), шторка отклика с этапом, оценкой и
    собеседованием (C7, H2). Без сервера — «Нет связи · Повторить» (C8),
-   без демо-данных. Переписка hh/Telegram — из live.js. */
+   без демо-данных. Раздел «Переписка» (#stats) — диалоги всех площадок,
+   на компьютере список и чат рядом; «Аналитика» — слой из левого меню. */
 (function () {
   if (window.__crossjobAppsHub) return;
   window.__crossjobAppsHub = true;
@@ -38,7 +39,6 @@
     live: false,
     error: '',
     data: null,
-    view: 'feed',
     source: 'all',
     status: 'all',
     period: localStorage.getItem('cj.ah.period') || 'week',
@@ -88,6 +88,7 @@
       close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
       spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
       list: '<path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.5" fill="currentColor" stroke="none"/>',
+      chart: '<path d="M4 20h16"/><path d="M7 16v-5M12 16V6M17 16v-8"/>',
       inbox: '<path d="M4 13.5h4.5l1.5 2h4l1.5-2H20"/><path d="M5.5 5h13L20 13.5v4A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5v-4Z"/>'
     };
     return '<svg class="ah-svg" width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || paths.list) + '</svg>';
@@ -257,7 +258,6 @@
       '</div>' + dayStripHtml();
   }
   function platformStripHtml() {
-    if (AH.view === 'chats') return '';
     const t = ((AH.data && AH.data.totals) || {})[AH.period] || {};
     const has = id => (t[id] || {}).sent || (t[id] || {}).skipped;
     const ids = sourceOrder().filter(id => KNOWN_SOURCES.indexOf(id) < 7 || has(id))
@@ -268,25 +268,42 @@
       btn('all', 'Все площадки', '<span class="ah-plat-all">' + icon('inbox', 15) + '</span>') +
       ids.map(id => btn(id, sourceLabel(id), '<span class="ah-plat-ic">' + brand(id, 17) + '</span>')).join('') + '</div>';
   }
+  // «Переписка»: диалоги всех площадок; на компьютере чат открывается справа от списка
   function shellHtml() {
-    const tabs = [['feed', 'Лента', 'list'], ['chats', 'Переписка', 'chat']].map(t =>
-      '<button type="button" class="ah-tab' + (AH.view === t[0] ? ' on' : '') + '" data-ah-view="' + t[0] + '" role="tab" aria-selected="' + (AH.view === t[0]) + '">' + icon(t[2], 16) + '<span>' + t[1] + '</span></button>').join('');
+    return '<div class="wrap ah ah-inbox">' +
+      '<header class="ah-top"><h1>Переписка</h1><span class="grow"></span>' + needButtonHtml() +
+      '<button type="button" class="ah-btn outline ah-an-btn" data-act="analytics">' + icon('chart', 15) + '<span>Аналитика</span></button></header>' +
+      '<div class="ah-split"><div class="ah-split-list">' + chatsHtml() + '</div>' +
+      '<div class="ah-pane" id="ahPane" aria-live="polite">' + paneEmptyHtml() + '</div></div></div>';
+  }
+  function paneEmptyHtml() {
+    return '<div class="ah-pane-empty"><span class="ah-empty-art">' + icon('chat', 30) + '</span><b>Выберите диалог</b><p>Переписка, черновик агента и этап отклика откроются здесь.</p></div>';
+  }
+  // «Аналитика» — слой, который выезжает из левого меню: период, полоса дней, площадки, лента откликов
+  function layerHtml() {
     const periods = PERIODS.map(p => '<button type="button" class="' + (AH.period === p[0] ? 'on' : '') + '" data-ah-period="' + p[0] + '" aria-pressed="' + (AH.period === p[0]) + '">' + p[1] + '</button>').join('');
-    // C6: одна строка шапки, живой индикатор вместо «Обновить»
-    return '<div class="wrap ah">' +
-      '<header class="ah-top"><h1>Отклики</h1><span class="ah-live" title="Лента обновляется сама"><i></i><span id="ahUpdated">' + esc(updatedText()) + '</span></span>' +
-      '<span class="grow"></span>' + needButtonHtml() +
+    const body = !AH.data ? (AH.error ? shellOffline() : shellLoading())
+      : '<div id="ahSum">' + summaryHtml() + '</div><div id="ahPlat">' + platformStripHtml() + '</div><div id="ahBody" class="ah-body">' + feedHtml() + '</div>';
+    return '<div class="sh-head ah-layer-head"><div class="grow"><h3>Аналитика</h3><div class="sub"><span class="ah-live" title="Обновляется сама"><i></i><span id="ahUpdated">' + esc(updatedText()) + '</span></span></div></div>' +
       '<div class="ah-period" role="group" aria-label="Период" style="--i:' + Math.max(0, PERIODS.findIndex(p => p[0] === AH.period)) + '"><i class="ah-period-thumb"></i>' + periods + '</div>' +
       '<a class="ah-btn ghost sq" href="/api/export/applied-log" download title="Скачать журнал откликов" aria-label="Скачать журнал откликов">' + icon('down', 15) + '</a>' +
-      '</header>' +
-      '<div id="ahSum">' + (AH.view === 'feed' ? summaryHtml() : '') + '</div>' +
-      '<nav class="ah-tabs" role="tablist" aria-label="Разделы откликов">' + tabs + '</nav>' +
-      '<div id="ahPlat">' + platformStripHtml() + '</div>' +
-      '<div id="ahBody" class="ah-body">' + bodyHtml() + '</div>' +
-      '</div>';
+      '<button type="button" class="sq" data-close aria-label="Закрыть">' + icon('close', 18) + '</button></div>' +
+      '<div class="sh-body ah ah-an" id="ahLayer">' + body + '</div>';
   }
-  function bodyHtml() {
-    return AH.view === 'chats' ? chatsHtml() : feedHtml();
+  function sideOn(on) {
+    document.querySelectorAll('[data-act="analytics"].tab').forEach(b => b.classList.toggle('on', on));
+  }
+  function openLayer() {
+    if (document.getElementById('ahLayer')) return;
+    try { window.open(layerHtml(), { kind: 'side', cls: 'ah-side', label: 'Аналитика', onClose: () => { sideOn(false); AH.openEntry = null; } }); } catch (e) { return; }
+    sideOn(true);
+    loadData(true).then(changed => { if (changed || !AH.data) refreshLayer(); });
+  }
+  function refreshLayer() {
+    const box = document.getElementById('ahLayer');
+    if (!box) return;
+    if (!AH.data || !box.querySelector('#ahBody')) { box.innerHTML = AH.data ? '<div id="ahSum"></div><div id="ahPlat"></div><div id="ahBody" class="ah-body"></div>' : AH.error ? shellOffline() : shellLoading(); if (!AH.data) return; }
+    updateShellDataOnly();
   }
   function feedHtml() {
     const counts = statusCounts();
@@ -477,7 +494,7 @@
   }
   function renderChats() {
     const box = document.getElementById('ahChats');
-    if (box) box.innerHTML = chatsListHtml();
+    if (box) { box.innerHTML = chatsListHtml(); markOpenRow(); }
     const btn = document.getElementById('ahNeedBtn');
     if (btn) btn.outerHTML = needButtonHtml();
     const need = document.getElementById('ahNeed');
@@ -510,7 +527,14 @@
       '<button type="button" class="sq" data-close aria-label="Закрыть">' + icon('close', 18) + '</button></div>' +
       '<div class="sh-body chat ah-chat-body" id="ahChatBody"><div class="ah-loading"><i class="ah-spin"></i><span>Открываю переписку…</span></div></div>' +
       '<form class="sh-foot chatbar" id="ahChatBar" hidden><input class="field" name="text" maxlength="4000" placeholder="Сообщение работодателю" aria-label="Сообщение работодателю" autocomplete="off"><button class="send" aria-label="Отправить">' + icon('send', 18) + '</button></form>';
-    try { window.open(html, { cls: 'tall ah-drawer', label: c.title, onClose: () => { AH.openEntry = null; } }); } catch (e) { return; }
+    const pane = matchMedia('(min-width:1024px)').matches && document.getElementById('ahPane');
+    if (pane) {
+      pane.innerHTML = '<div class="ah-pane-in" role="region" aria-label="' + esc(c.title) + '">' + html.replace('data-close aria-label="Закрыть"', 'data-ah-action="pane-close" aria-label="Закрыть диалог"') + '</div>';
+      CH.open = c.platform + ':' + c.id;
+      markOpenRow();
+    } else {
+      try { window.open(html, { cls: 'tall ah-drawer', label: c.title, onClose: () => { AH.openEntry = null; } }); } catch (e) { return; }
+    }
     const box = document.getElementById('ahChatBody'), bar = document.getElementById('ahChatBar');
     const scroll = () => box.scrollTo({ top: box.scrollHeight, behavior: REDUCE ? 'auto' : 'smooth' });
     const tail = () => box.querySelector('.ah-chat-tail');
@@ -568,7 +592,7 @@
       if (ev.target.closest('[data-ah-chat-ask]')) { draft(false); return; }
       if (ev.target.closest('[data-ah-chat-leave]')) {
         if (!confirm('Выйти из чата на hh? Вернуться в него будет нельзя.')) return;
-        post(api + '/leave', {}).then(() => { CH.items = CH.items.filter(x => x !== c); syncLive(); renderChats(); if (typeof close === 'function') close(); }).catch(e => toast(e.message));
+        post(api + '/leave', {}).then(() => { CH.items = CH.items.filter(x => x !== c); syncLive(); renderChats(); if (pane) closePane(); else if (typeof close === 'function') close(); }).catch(e => toast(e.message));
       }
     };
     bar.onsubmit = ev => {
@@ -581,6 +605,7 @@
       const r = await fetch(api + (c.external_id ? '?external_id=' + encodeURIComponent(c.external_id) : ''), { headers: { Accept: 'application/json' } });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.detail || 'Сервер не ответил');
+      if (!box.isConnected) return; // пока грузилось, открыли другой диалог
       c.unread = 0; syncLive(); renderChats();
       const entry = entry0 || d.application;
       AH.openEntry = entry || null;
@@ -599,6 +624,17 @@
     } catch (e) {
       box.innerHTML = '<div class="ah-empty"><b>Не открылось</b><p>' + esc(e.message) + '</p></div>';
     }
+  }
+
+  function markOpenRow() {
+    $$('[data-ah-chat].on').forEach(n => n.classList.remove('on'));
+    if (CH.open) $$('#ahChatList [data-ah-chat="' + CH.open.replace(/"/g, '') + '"]').forEach(n => n.classList.add('on'));
+  }
+  function closePane() {
+    const pane = document.getElementById('ahPane');
+    CH.open = ''; AH.openEntry = null;
+    if (pane) pane.innerHTML = paneEmptyHtml();
+    markOpenRow();
   }
 
   /* ────────────────────────────── detail ────────────────────────────── */
@@ -808,15 +844,10 @@
   function renderStats() {
     const box = document.getElementById('stats');
     if (!box) return;
-    if (!AH.data) {
-      box.innerHTML = AH.error ? shellOffline() : shellLoading();
-      if (!AH.error) loadData(false);
-      return;
-    }
-    const top = box.scrollTop;
-    box.innerHTML = shellHtml();
-    box.scrollTop = top;
-    if (AH.view === 'chats') initChats();
+    if (!box.querySelector('.ah-inbox')) { box.innerHTML = shellHtml(); CH.open = ''; }
+    else renderChats();
+    initChats();
+    if (!AH.data && !AH.loading) loadData(true);
   }
   function updateHomePromo() {
     if (!AH.data) return;
@@ -827,36 +858,21 @@
       if (b && week) b.textContent = '+' + num(week);
     }
   }
-  // Главная «Архив» и «Отклики» ведут сюда — архив стал полосой дней (C1)
-  function openFeed() {
-    AH.view = 'feed';
-    if (typeof window.show === 'function') window.show('stats');
-  }
-  function setView(view) {
-    AH.view = view;
-    renderStats();
-    const stats = document.getElementById('stats');
-    if (stats) stats.scrollTo({ top: 0, behavior: REDUCE ? 'auto' : 'smooth' });
-  }
   function updateShellDataOnly() {
     if (!AH.data) return;
-    const box = document.getElementById('stats');
-    if (!box || !box.querySelector('.ah')) return;
+    const layer = document.getElementById('ahLayer');
+    if (!layer) return;
+    const box = layer.closest('.sheet') || layer;
     const set = (id, html) => { const n = document.getElementById(id); if (n) n.innerHTML = html; };
-    set('ahSum', AH.view === 'feed' ? summaryHtml() : '');
+    set('ahSum', summaryHtml());
     set('ahPlat', platformStripHtml());
     set('ahUpdated', esc(updatedText()));
-    set('ahBody', bodyHtml());
-    if (AH.view === 'chats') initChats();
+    set('ahBody', feedHtml());
     const per = box.querySelector('.ah-period');
     if (per) {
       per.style.setProperty('--i', Math.max(0, PERIODS.findIndex(p => p[0] === AH.period)));
       $$('button', per).forEach(b => { const on = b.dataset.ahPeriod === AH.period; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     }
-    $$('.ah-tab', box).forEach(b => {
-      const on = b.dataset.ahView === AH.view;
-      b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
   }
   function toast(msg) {
     if (typeof window.toast === 'function') { try { window.toast(msg); return; } catch (e) { /* ignore */ } }
@@ -878,7 +894,7 @@
     const target = e.target;
     if (!target || !target.closest) return;
     const appEl = target.closest('[data-ah-app]');
-    if (appEl && !target.closest('.ov')) {
+    if (appEl && !target.closest('.k-sheet, .k-page')) {
       const key = appEl.dataset.ahApp || '';
       const idx = key.indexOf(':');
       const entry = findEntry(key.slice(0, idx), key.slice(idx + 1));
@@ -890,17 +906,22 @@
     if (pick('[data-ah-status]', n => { AH.status = n.dataset.ahStatus; AH.limit = 60; updateShellDataOnly(); })) return;
     if (pick('[data-ah-period]', n => { AH.period = n.dataset.ahPeriod; AH.day = null; AH.limit = 60; localStorage.setItem('cj.ah.period', AH.period); updateShellDataOnly(); })) return;
     if (pick('[data-ah-day]', n => { AH.day = AH.day === n.dataset.ahDay ? null : n.dataset.ahDay; AH.limit = 60; updateShellDataOnly(); })) return;
-    if (pick('[data-ah-view]', n => setView(n.dataset.ahView))) return;
     if (pick('[data-ah-stage]', n => setStage(n.dataset.ahStage))) return;
     if (pick('[data-ah-fb]', n => setFeedback(n.dataset.ahFb))) return;
-    if (pick('[data-ah-chat]', n => { const c = chatByKey(n.dataset.ahChat); if (!c) return; if (n.closest('.ov') && typeof close === 'function') close(); openChat(c); })) return;
+    if (pick('[data-ah-chat]', n => {
+      const c = chatByKey(n.dataset.ahChat); if (!c) return;
+      // из шторки или слоя Аналитики — сначала к Переписке, чат откроется в ней
+      if (n.closest('.ov')) { if (typeof closeAll === 'function') closeAll(); const st = document.getElementById('stats'); if (st && st.hidden && typeof window.show === 'function') window.show('stats'); }
+      openChat(c);
+    })) return;
+    if (pick('[data-ah-action="pane-close"]', closePane)) return;
     if (pick('[data-ah-need-tab]', n => { const box = document.getElementById('ahNeed'); if (!box) return; box.dataset.new = n.dataset.ahNeedTab === 'new' ? '1' : ''; box.innerHTML = needHtml(!!box.dataset.new); })) return;
     if (pick('[data-ah-chat-plat]', n => { CH.platform = n.dataset.ahChatPlat; renderChats(); })) return;
     if (pick('[data-ah-chat-kind]', n => { CH.kind = n.dataset.ahChatKind; renderChats(); })) return;
     const actEl = target.closest('[data-ah-action]');
     if (!actEl) return;
     const action = actEl.dataset.ahAction;
-    if (action === 'retry') { AH.error = ''; renderStats(); return; }
+    if (action === 'retry') { AH.error = ''; refreshLayer(); loadData(true).then(refreshLayer); return; }
     if (action === 'more') { AH.limit += 60; updateShellDataOnly(); return; }
     if (action === 'older') { AH.feed += 400; AH.limit += 60; loadData(true).then(updateShellDataOnly); return; }
     if (action === 'clear-q') { AH.q = ''; updateShellDataOnly(); return; }
@@ -945,10 +966,9 @@
 
   // C6: лента обновляется сама, пока экран открыт и человек ничего не вводит
   function poll() {
-    const stats = document.getElementById('stats');
-    if (!stats || stats.hidden || document.hidden || AH.loading || AH.openEntry) return;
-    if (document.activeElement && stats.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-    if (AH.view === 'chats') return; // переписка грузится с площадок — по входу на вкладку, не по таймеру
+    const layer = document.getElementById('ahLayer');
+    if (!layer || document.hidden || AH.loading || AH.openEntry) return;
+    if (document.activeElement && layer.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
     loadData(true).then(changed => { if (changed) updateShellDataOnly(); else if (AH.data) { const n = document.getElementById('ahUpdated'); if (n) n.textContent = updatedText(); } });
   }
   function wrapShow() {
@@ -956,14 +976,14 @@
     const prev = window.show;
     const wrapped = function (v) {
       const res = prev.apply(this, arguments);
-      if (v === 'stats') { renderStats(); if (AH.data) loadData(true).then(changed => { if (changed) updateShellDataOnly(); }); }
+      if (v === 'stats') renderStats();
       return res;
     };
     wrapped.__ahWrapped = true;
     window.show = wrapped;
   }
   function bindActs() {
-    try { if (typeof ACT !== 'undefined') { ACT.archive = openFeed; ACT.stats = openFeed; } } catch (e) { /* ignore */ }
+    try { if (typeof ACT !== 'undefined') { ACT.archive = openLayer; ACT.stats = openLayer; ACT.analytics = openLayer; } } catch (e) { /* ignore */ }
     window.renderStats = renderStats;
     wrapShow();
   }
@@ -974,7 +994,7 @@
     window.addEventListener('cj:live-ready', () => { bindActs(); loadData(false); loadChats(); });
     setInterval(poll, POLL_MS);
     renderStats();
-    window.CJAppsHub = { refresh: () => loadData(false), openArchive: openFeed, render: renderStats, openNeed: openNeed };
+    window.CJAppsHub = { refresh: () => loadData(false), openArchive: openLayer, openAnalytics: openLayer, render: renderStats, openNeed: openNeed };
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();

@@ -894,7 +894,7 @@ function sideNeed() {
   if (!b) { b = el('<b class="tbadge mono"></b>'); $('svg', tab).after(b); }
   b.textContent = n > 99 ? '99+' : n; b.hidden = !n;
   $$('[data-need]').forEach(x => { x.textContent = n; x.hidden = !n; }); // колокольчик «Действия» — то же число
-  tab.setAttribute('aria-label', n ? `Отклики, ждут ответа: ${n}` : 'Отклики');
+  tab.setAttribute('aria-label', n ? `Переписка, ждут ответа: ${n}` : 'Переписка');
 }
 const themeLabel = () => document.documentElement.dataset.theme === 'dark' ? [ic('moon', 18), 'Тёмная тема'] : [ic('spark', 18), 'Светлая тема'];
 ACT['theme-flip'] = () => {
@@ -909,7 +909,8 @@ function sidePlace() {
 }
 function sideBuild() {
   const tabs = $('#tabs'); if (!tabs || $('#sideLow', tabs)) return;
-  $('[data-tab="stats"]', tabs).insertAdjacentHTML('afterend', `<button type="button" class="tab side-only" data-act="forms" aria-label="Анкеты">${ic('doc', 22)}<span>Анкеты</span></button>`);
+  // «Аналитика» — слой, который выезжает из левого меню поверх раздела (applications-hub.js)
+  $('[data-tab="stats"]', tabs).insertAdjacentHTML('afterend', `<button type="button" class="tab side-only" data-act="analytics" aria-label="Аналитика">${ic('stats', 22)}<span>Аналитика</span></button><button type="button" class="tab side-only" data-act="forms" aria-label="Анкеты">${ic('doc', 22)}<span>Анкеты</span></button>`);
   const [i, t] = themeLabel();
   tabs.insertAdjacentHTML('beforeend', `<div id="sideLow" class="side-only"><div id="sideCards"></div>
     <button type="button" id="sideTheme" class="side-theme" data-act="theme-flip">${i}<span>${t}</span></button></div>`);
