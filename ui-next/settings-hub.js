@@ -1475,7 +1475,7 @@
       '<div class="sh-stack">' +
       '<div class="sh-field">' + fieldLabel('Резервная копия', '<span class="sh-field-hint">без секретов</span>') + '</div>' +
       '<div class="sh-json-actions"><button type="button" class="sh-btn outline w" data-sh-action="copy-json">' + shUI('copy', 14) + ' Скопировать JSON без ключей</button></div>' +
-      hintLine('braces', 'JSON — полный реальный снимок настроек с сервера: удобно для резервной копии и отладки. Профили сохраняют и применяют настройки в один клик.') +
+      hintLine('braces', 'Резервная копия всех настроек без ключей и паролей — пригодится, чтобы перенести настройки на другой компьютер. Профили сохраняют и применяют наборы настроек в один клик.') +
       '</div></div>';
   }
   function otherPlatformsBody() {
@@ -2270,13 +2270,13 @@
             ? '<button type="button" data-sh-action="profile-update" data-id="' + h(p.id) + '" title="Обновить из текущих настроек" aria-label="Обновить профиль ' + h(p.name) + '">' + shUI('refresh', 13) + '</button>' +
               '<button type="button" data-sh-action="profile-rename" data-id="' + h(p.id) + '" title="Переименовать профиль" aria-label="Переименовать профиль ' + h(p.name) + '">' + shUI('edit', 13) + '</button>' +
               '<button type="button" data-sh-action="profile-delete" data-id="' + h(p.id) + '" data-name="' + h(p.name) + '" title="Удалить профиль" aria-label="Удалить профиль ' + h(p.name) + '">' + shUI('trash', 13) + '</button>'
-            : '<button type="button" data-sh-action="profile-fork-from" data-id="' + h(p.id) + '" title="Fork профиля" aria-label="Fork профиля ' + h(p.name) + '">' + shUI('copy', 13) + '</button>') +
+            : '<button type="button" data-sh-action="profile-fork-from" data-id="' + h(p.id) + '" title="Сделать копию профиля" aria-label="Сделать копию профиля ' + h(p.name) + '">' + shUI('copy', 13) + '</button>') +
         '</span></div>';
     }).join('');
     menu.innerHTML = '<div class="sh-preset-cap">Профили под роли и рынки</div>' +
       (rows || '<div class="sh-fb-empty">Профилей пока нет.</div>') +
       '<div class="sh-preset-divider"></div>' +
-      '<button type="button" class="sh-preset-add sh-preset-fork" data-sh-action="profile-fork">' + shUI('layers', 14) + ' Fork текущего профиля</button>' +
+      '<button type="button" class="sh-preset-add sh-preset-fork" data-sh-action="profile-fork">' + shUI('layers', 14) + ' Сделать копию профиля</button>' +
       '<button type="button" class="sh-preset-add" data-sh-action="profile-create">' + shUI('plus', 14) + ' Сохранить как новый профиль</button>';
   }
   function updateProfilesUI() {
@@ -2392,7 +2392,7 @@
       const store = loadDemoProfileStore();
       const profiles = HUB.profiles.profiles || [];
       const srcProfile = profiles.find(p => p.id === src);
-      const baseName = (srcProfile ? srcProfile.name : 'Текущие настройки') + ' (fork)';
+      const baseName = (srcProfile ? srcProfile.name : 'Текущие настройки') + ' (копия)';
       let name = baseName;
       let n = 2;
       while (demoProfileNameExists(name, '', store)) { name = baseName + ' ' + n; n++; }
@@ -2400,7 +2400,7 @@
       const data = sourceId ? demoProfileData(sourceId, store) : clone(HUB.snap);
       store.custom[id] = {
         name: name,
-        description: 'Fork профиля «' + (srcProfile ? srcProfile.name : 'Текущие настройки') + '»',
+        description: 'Копия профиля «' + (srcProfile ? srcProfile.name : 'Текущие настройки') + '»',
         updated_at: new Date().toISOString(),
         data: data || clone(HUB.snap)
       };
@@ -2408,7 +2408,7 @@
       saveDemoProfileStore(store);
       HUB.profiles = demoProfilesPublic();
       updateProfilesUI();
-      toastHub('<b>Fork создан</b> — профиль «' + h(name) + '» со всеми текущими правилами и фильтрами');
+      toastHub('<b>Копия профиля создана</b> — «' + h(name) + '» со всеми текущими правилами и фильтрами');
       notifyAutomationProfile('forked', id, { sourceId: src });
       return;
     }
@@ -2418,11 +2418,11 @@
       else HUB.profiles = await api('/api/settings/profiles').catch(() => HUB.profiles);
       updateProfilesUI();
       const forked = res && (res.forked || (res.profiles && res.forked_id));
-      toastHub('<b>Fork создан</b> — копия профиля готова к правкам');
+      toastHub('<b>Копия профиля создана</b> — готова к правкам');
       notifyAutomationProfile('forked', (res && res.forked_id) || '', { sourceId: src });
       if (res && res.forked) { /* ok */ }
     } catch (e) {
-      toastHub('<b>Не удалось сделать Fork</b> — ' + h(e.message || ''));
+      toastHub('<b>Не удалось создать копию</b> — ' + h(e.message || ''));
     }
   }
   async function createProfileFromForm(form) {
@@ -2466,7 +2466,7 @@
     if (!name) { form.elements.name.classList.add('is-error'); return; }
     if (!HUB.live) {
       const store = loadDemoProfileStore();
-      if (!store.custom[id]) { toastHub('<b>Встроенный профиль нельзя переименовать</b> — сделайте Fork'); return; }
+      if (!store.custom[id]) { toastHub('<b>Встроенный профиль нельзя переименовать</b> — сначала сделайте копию профиля'); return; }
       if (demoProfileNameExists(name, id, store)) {
         toastHub('<b>Профиль с таким названием уже есть</b>');
         form.elements.name.classList.add('is-error');
@@ -2496,7 +2496,7 @@
     await flushSaves();
     if (!HUB.live) {
       const store = loadDemoProfileStore();
-      if (!store.custom[id]) { toastHub('<b>Встроенный профиль нельзя перезаписать</b> — сделайте Fork'); return; }
+      if (!store.custom[id]) { toastHub('<b>Встроенный профиль нельзя перезаписать</b> — сначала сделайте копию профиля'); return; }
       store.custom[id].data = clone(HUB.snap);
       store.custom[id].updated_at = new Date().toISOString();
       saveDemoProfileStore(store);

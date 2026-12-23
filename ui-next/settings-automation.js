@@ -2920,7 +2920,7 @@
     }).join('');
     if (!rows) rows = '<div class="aut-empty">' + icon('history', 16) + '<span>Снимков пока нет. Создайте первый снимок текущих настроек.</span></div>';
     var body = '<div class="aut-version-list" id="autVersionList">' + rows + '</div>' +
-      '<div class="aut-dry-note">' + icon('history', 14) + '<span>Хранятся последние 10 снимков: настройки, правила «Если → То», приоритет площадок и состояние здоровья. Откат восстанавливает всё сразу.</span></div>';
+      '<div class="aut-dry-note">' + icon('history', 14) + '<span>Хранятся последние 10 снимков: настройки, правила «Если → То», приоритет площадок и состояние площадок. Откат восстанавливает всё сразу.</span></div>';
     if (keepOpen) {
       var list = qs('#autVersionList');
       if (list) { list.innerHTML = rows; return; }
