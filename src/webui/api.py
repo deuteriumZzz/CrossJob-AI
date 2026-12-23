@@ -4348,6 +4348,12 @@ def _telegram_session_path(ctx: AppContext) -> Path:
     return ctx.output_folder / ".telegram_session"
 
 
+def _telegram_logged_in(ctx: AppContext) -> bool:
+    """Вход в Telegram есть: Telethon дописывает к имени сессии «.session»."""
+    session = _telegram_session_path(ctx)
+    return session.with_name(session.name + ".session").exists()
+
+
 def _telegram_secrets(ctx: AppContext) -> tuple[str, str] | None:
     tg_secrets = ConfigValidator.load_yaml(ctx.secrets_file).get("telegram") or {}
     api_id, api_hash = tg_secrets.get("api_id"), tg_secrets.get("api_hash")
@@ -6901,11 +6907,30 @@ def get_chats(cursor: str = "", ctx: AppContext = Depends(get_ctx)) -> dict:
             items += [_tg_dialog(r) for r in get_telegram_conversations(ctx)]
         except Exception as e:  # noqa: BLE001 — Telegram не подключён или не отвечает
             errors["telegram"] = str(getattr(e, "detail", e))
+        return {"items": items, "next": nxt, "errors": errors, "platforms": _chat_platforms(ctx)}
     return {"items": items, "next": nxt, "errors": errors}
 
 
+# Площадки, чью переписку читаем. Остальные — в списке, но с пометкой
+# «чтение переписки ещё не подключено» (M3.3) или «площадка не подключена».
+_CHAT_ADAPTERS = ("headhunter", "telegram")
+
+
+def _chat_platforms(ctx: AppContext) -> list[dict]:
+    """Все площадки для Переписки: подключена ли и читаем ли её чаты."""
+    rows = [
+        {"id": "headhunter", "label": "hh.ru", "connected": (_data_folder / "hh" / "resumes.json").exists()},
+        {"id": "telegram", "label": "Telegram", "connected": _telegram_logged_in(ctx)},
+    ]
+    rows += [
+        {"id": row["id"], "label": row["label"], "connected": bool(row.get("connected"))}
+        for row in platform_auth.status(ctx.output_folder).get("platforms", [])
+    ]
+    return [{**row, "chats": row["id"] in _CHAT_ADAPTERS} for row in rows]
+
+
 def _chat_platform(platform: str) -> str:
-    if platform not in ("headhunter", "telegram"):
+    if platform not in _CHAT_ADAPTERS:
         raise HTTPException(404, "У этой площадки пока нет переписки")
     return platform
 
@@ -7291,7 +7316,7 @@ def _settings_hub_snapshot(ctx: AppContext) -> dict:
             "channel_counts": channel_counts,
             "status": {
                 "configured": _telegram_secrets(ctx) is not None,
-                "connected": _telegram_session_path(ctx).exists(),
+                "connected": _telegram_logged_in(ctx),
             },
         },
         "telegram_watch": watch_public,

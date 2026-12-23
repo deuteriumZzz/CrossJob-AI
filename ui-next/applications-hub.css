@@ -438,3 +438,26 @@
 .ah-chat-banner .ah-btn { flex: none; height: 30px; }
 .ah-chat-body.is-closed .bw { filter: saturate(.4); opacity: .8; }
 @media (prefers-reduced-motion: reduce) { .ah-st-sent::before, .ah-chat-banner { animation: none; } }
+
+/* ── аватар со значком площадки, время и непрочитанные справа ── */
+.ah-ava { position: relative; flex: none; width: var(--s); height: var(--s); display: inline-grid; place-items: center; }
+.ah-ava > :first-child { width: 100%; height: 100%; }
+.ah-ava-plat { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; padding: 2px; border-radius: 8px; background: #0E1015; box-shadow: 0 0 0 1.5px #0E1015; line-height: 0; }
+.ah-ava-plat svg, .ah-ava-plat img { border-radius: 5px; }
+.ah-chat-side { align-self: stretch; justify-content: flex-start; min-width: 44px; padding-top: 1px; }
+.ah-chat-side time { color: #7D8494; font-size: 10.5px; white-space: nowrap; }
+.ah-chat-badge { min-width: 20px; height: 20px; padding: 0 6px; font-size: 11px; font-weight: 700; line-height: 20px; box-shadow: 0 0 0 3px rgba(255, 59, 48, .16); animation: ahPop .45s cubic-bezier(.22, 1.36, .36, 1); }
+.ah-chat-row2:has(.ah-chat-badge) .ah-chat-side time { color: #FF7A72; }
+.ah-chat-row2:has(.ah-chat-badge) .ah-chat-t b { color: #fff; }
+@media (prefers-reduced-motion: reduce) { .ah-chat-badge { animation: none; } }
+
+/* ── площадки в Переписке: подключена / скоро / не подключена ── */
+.ah-pchips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.ah-pchip { flex: none; gap: 6px; }
+.ah-pchip em { font-style: normal; font-size: 10px; letter-spacing: .04em; color: #FBBF24; }
+.ah-pchip.soon { border-style: dashed; }
+.ah-pchip.off { opacity: .55; }
+.ah-pchip.off img, .ah-pchip.off svg:first-child { filter: grayscale(1); }
+.ah-pchip.off:hover, .ah-pchip.off.on { opacity: 1; }
+.ah-plat-gate .ah-empty-art { border-radius: 18px; }
+.ah-plat-gate .ah-btn { margin-top: 6px; }

@@ -88,6 +88,7 @@
       close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
       spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
       list: '<path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.5" fill="currentColor" stroke="none"/>',
+      lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
       chart: '<path d="M4 20h16"/><path d="M7 16v-5M12 16V6M17 16v-8"/>',
       inbox: '<path d="M4 13.5h4.5l1.5 2h4l1.5-2H20"/><path d="M5.5 5h13L20 13.5v4A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5v-4Z"/>'
     };
@@ -359,7 +360,9 @@
   /* ─────────────── переписка: одна на все площадки (M3.2) ─────────────── */
   // Диалоги с /api/chats в одном формате; у каждой площадки свой адаптер на
   // сервере. Здесь только список, фильтры и один чат-лист.
-  const CH = { items: [], next: '', loading: false, loaded: false, errors: {}, platform: 'all', kind: 'all', q: '' };
+  const CH = { items: [], next: '', loading: false, loaded: false, errors: {}, platforms: [], platform: 'all', kind: 'all', q: '' };
+  // вкладка Настроек для «Подключить» (settings-hub.js TAB_TO_PLATFORM_KEY)
+  const SETTINGS_TAB = { headhunter: 'hh', telegram: 'telegram', habr_career: 'habr', linkedin: 'linkedin', avito: 'avito', geekjob: 'geekjob', getmatch: 'getmatch' };
   // категории Переписки: чей ход и чем кончилось. Фильтр по предикату — приглашение может быть и «Нужно действие»
   const CHAT_KINDS = [
     ['all', 'Все', () => true],
@@ -421,6 +424,7 @@
         const page = await r.json();
         items = items.concat(page.items || []);
         errors = Object.assign(errors, page.errors || {});
+        if (page.platforms) CH.platforms = page.platforms;
         cursor = page.next || '';
         Object.assign(CH, { items: items, next: cursor, errors: errors, loaded: true });
         syncLive();
@@ -438,16 +442,28 @@
     const d = new Date(t);
     return isNaN(d) ? '' : d.toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   }
+  // аватар компании со значком площадки в углу — как в мессенджерах
+  function avatar(c, size) {
+    const logo = typeof coLogo === 'function' ? coLogo(c.platform === 'telegram' ? c.title : c.company || c.title, '', size, c.logo) : '';
+    return '<span class="ah-ava" style="--s:' + size + 'px">' + logo + '<span class="ah-ava-plat" title="' + esc(sourceLabel(c.platform)) + '">' + brand(c.platform, Math.round(size * .42)) + '</span></span>';
+  }
+  function shortTime(t) {
+    const d = t ? new Date(t) : null;
+    if (!d || isNaN(d)) return '';
+    const now = new Date();
+    if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+    return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace('.', '');
+  }
   function chatRowHtml(c, i) {
     const task = chatTaskOf(c);
-    const logo = typeof coLogo === 'function' ? coLogo(c.company && c.platform !== 'telegram' ? c.company : c.title, '', 38, c.logo) : '';
-    const sub = [c.platform === 'telegram' ? '' : c.company, chatTime(c.time)].filter(Boolean).join(' · ');
+    const logo = avatar(c, 42);
+    const sub = c.platform === 'telegram' ? sourceLabel(c.platform) : c.company;
     const st = chatStatus(c);
     return '<div class="ah-chat-item s-' + st.cls + '" style="--d:' + Math.min(i, 10) * 24 + 'ms"><button type="button" class="ah-chat-row2" data-ah-chat="' + esc(c.platform + ':' + c.id) + '">' + logo +
       '<span class="ah-chat-t"><b>' + esc(c.title) + '</b><small>' + esc(sub) + '</small>' +
       '<span class="ah-st ah-st-' + st.cls + '">' + esc(st.label) + '</span>' +
       (task ? '<small class="ah-chat-task">' + esc(task.note) + '</small>' : c.last ? '<small class="ah-chat-last">' + (c.mine ? 'Вы: ' : '') + esc(c.last.slice(0, 110)) + '</small>' : '') + '</span>' +
-      '<span class="ah-chat-side"><span class="ah-card-plat">' + brand(c.platform, 14) + '</span>' + (c.unread ? '<span class="ah-chat-badge mono">' + c.unread + '</span>' : '') + '</span></button>' +
+      '<span class="ah-chat-side"><time class="mono">' + esc(shortTime(c.time)) + '</time>' + (c.unread ? '<span class="ah-chat-badge mono" aria-label="Непрочитанных: ' + c.unread + '">' + (c.unread > 99 ? '99+' : c.unread) + '</span>' : '') + '</span></button>' +
       (task ? '<a class="ah-btn outline ah-chat-go" href="' + esc(task.url) + '" target="_blank" rel="noopener noreferrer">' + esc(task.label) + ' ' + icon('up', 12) + '</a>' : '') + '</div>';
   }
   function chatsListHtml() {
@@ -459,9 +475,25 @@
     const qv = CH.q.trim().toLowerCase();
     const scoped = qv ? byPlat.filter(c => (c.title + ' ' + c.company + ' ' + c.last).toLowerCase().includes(qv)) : byPlat;
     const list = scoped.filter(kindPred(CH.kind));
-    const platforms = Array.from(new Set(CH.items.map(c => c.platform)));
-    const pchips = platforms.length > 1 ? '<div class="ah-status-chips" role="group" aria-label="Площадка">' + [['all', 'Все']].concat(platforms.map(p => [p, sourceLabel(p)])).map(p =>
-      '<button type="button" class="ah-chip' + (CH.platform === p[0] ? ' on' : '') + '" data-ah-chat-plat="' + p[0] + '" aria-pressed="' + (CH.platform === p[0]) + '">' + (p[0] === 'all' ? '' : brand(p[0], 13)) + esc(p[1]) + ' <span class="mono">' + (p[0] === 'all' ? CH.items.length : CH.items.filter(c => c.platform === p[0]).length) + '</span></button>').join('') + '</div>' : '';
+    // все площадки: читаем переписку — счётчик; подключена, но чат не читаем — «скоро»; не подключена — замок
+    const plats = CH.platforms.length ? CH.platforms : Array.from(new Set(CH.items.map(c => c.platform))).map(id => ({ id: id, connected: true, chats: true }));
+    const chip = p => {
+      const on = CH.platform === p.id, live = p.connected && p.chats;
+      const tail = live ? '<span class="mono">' + CH.items.filter(c => c.platform === p.id).length + '</span>'
+        : p.connected ? '<em>скоро</em>' : icon('lock', 12);
+      const title = live ? '' : p.connected ? 'Переписку этой площадки агент пока не читает' : 'Площадка не подключена';
+      return '<button type="button" class="ah-chip ah-pchip' + (live ? '' : p.connected ? ' soon' : ' off') + (on ? ' on' : '') + '" data-ah-chat-plat="' + p.id + '" aria-pressed="' + on + '"' + (title ? ' title="' + title + '"' : '') + '>' + brand(p.id, 14) + esc(sourceLabel(p.id)) + ' ' + tail + '</button>';
+    };
+    const pchips = '<div class="ah-status-chips ah-pchips" role="group" aria-label="Площадка">' +
+      '<button type="button" class="ah-chip' + (CH.platform === 'all' ? ' on' : '') + '" data-ah-chat-plat="all" aria-pressed="' + (CH.platform === 'all') + '">Все <span class="mono">' + CH.items.length + '</span></button>' +
+      plats.map(chip).join('') + '</div>';
+    const pick = plats.find(p => p.id === CH.platform);
+    if (pick && !(pick.connected && pick.chats)) {
+      const go = pick.connected ? '' : '<button type="button" class="ah-btn red" data-ah-connect="' + esc(pick.id) + '">' + icon('lock', 14) + '<span>Подключить ' + esc(sourceLabel(pick.id)) + '</span></button>';
+      return '<div class="ah-feed-tools">' + pchips + '</div><div class="ah-empty ah-plat-gate"><span class="ah-empty-art">' + brand(pick.id, 34) + '</span>' +
+        '<b>' + (pick.connected ? 'Переписка ' + esc(sourceLabel(pick.id)) + ' — скоро' : esc(sourceLabel(pick.id)) + ' не подключена') + '</b>' +
+        '<p>' + (pick.connected ? 'Площадка подключена и отклики уходят, но сообщения работодателей отсюда агент пока не читает. Ответы по откликам видны в Аналитике.' : 'Подключите площадку в Настройках — после входа её отклики и переписка появятся здесь.') + '</p>' + go + '</div>';
+    }
     const kchips = '<div class="ah-status-chips" role="group" aria-label="Что с диалогом">' + CHAT_KINDS.map(k =>
       '<button type="button" class="ah-chip k-' + k[0] + (CH.kind === k[0] ? ' on' : '') + '" data-ah-chat-kind="' + k[0] + '" aria-pressed="' + (CH.kind === k[0]) + '">' + k[1] + ' <span class="mono">' + scoped.filter(k[2]).length + '</span></button>').join('') + '</div>';
     const errs = Object.keys(CH.errors).filter(k => k !== 'all').map(k => '<div class="ah-d-note"><span>' + esc(sourceLabel(k)) + '</span><b>' + esc(CH.errors[k]) + '</b></div>').join('');
@@ -492,7 +524,7 @@
       const day = n.c.time ? fmtDate(n.c.time, false) : 'Без даты';
       const sep = day !== last ? '<div class="ah-day-sep"><span>' + esc(day) + '</span><i></i></div>' : '';
       last = day;
-      const logo = typeof coLogo === 'function' ? coLogo(n.c.platform === 'telegram' ? n.c.title : n.c.company || n.c.title, '', 36, n.c.logo) : '';
+      const logo = avatar(n.c, 38);
       return sep + '<div class="ah-need-card" style="--d:' + Math.min(i, 10) * 26 + 'ms">' +
         '<button type="button" class="ah-need-main" data-ah-chat="' + esc(n.c.platform + ':' + n.c.id) + '">' + logo +
         '<span class="ah-chat-t"><b>' + (n.fresh ? '<i class="ah-new-dot" aria-label="новое"></i>' : '') + esc(n.c.platform === 'telegram' ? n.c.title : n.c.company || n.c.title) + '</b>' +
@@ -546,7 +578,7 @@
     const stamp = '<span class="ah-st ah-st-' + st.cls + '">' + esc(st.label) + '</span>';
     const banner = st.note ? '<div class="ah-chat-banner ah-st-' + st.cls + '">' + icon(st.cls === 'invitation' || st.cls === 'offer' ? 'inv' : st.cls === 'rejected' ? 'reject' : 'spark', 16) + '<span>' + esc(st.note) + '</span>' +
       (st.url ? '<a class="ah-btn outline" href="' + esc(st.url) + '" target="_blank" rel="noopener noreferrer">Открыть ' + icon('up', 12) + '</a>' : '') + '</div>' : '';
-    const logo = typeof coLogo === 'function' ? coLogo(c.platform === 'telegram' ? c.title : c.company || c.title, '', 42, c.logo) : '';
+    const logo = avatar(c, 42);
     const sub = (c.link ? '<a class="sub ah-chat-link" href="' + esc(c.link) + '" target="_blank" rel="noopener noreferrer">' + esc(c.platform === 'telegram' ? 'Открыть в Telegram' : c.company) + ' ' + icon('up', 11) + '</a>' : '<span class="sub">' + esc(c.company) + '</span>') +
       (c.salary ? '<span class="sub mono"> · ' + esc(c.salary) + '</span>' : '');
     const html = '<div class="sh-head app-h ah-d-head"><span class="ah-d-logo">' + logo + '</span><div class="grow"><h3 class="ell">' + esc(c.title) + '</h3>' + sub + '</div>' + stamp +
@@ -943,6 +975,7 @@
     if (pick('[data-ah-action="pane-close"]', closePane)) return;
     if (pick('[data-ah-need-tab]', n => { const box = document.getElementById('ahNeed'); if (!box) return; box.dataset.new = n.dataset.ahNeedTab === 'new' ? '1' : ''; box.innerHTML = needHtml(!!box.dataset.new); })) return;
     if (pick('[data-ah-chat-plat]', n => { CH.platform = n.dataset.ahChatPlat; renderChats(); })) return;
+    if (pick('[data-ah-connect]', n => { const tab = SETTINGS_TAB[n.dataset.ahConnect]; if (typeof window.show === 'function') window.show('set'); setTimeout(() => { try { window.CJSettingsHub.openTab(tab); } catch (err) { /* ignore */ } }, 80); })) return;
     if (pick('[data-ah-chat-kind]', n => { CH.kind = n.dataset.ahChatKind; renderChats(); })) return;
     const actEl = target.closest('[data-ah-action]');
     if (!actEl) return;

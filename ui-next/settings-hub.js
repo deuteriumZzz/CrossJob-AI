@@ -3929,6 +3929,7 @@
       refresh: () => refreshAll(false),
       resync: () => loadHubData(true).then(() => { if (HUB.root) { renderContent(false); updateTabsDOM(); } }),
       getSnapshot: () => HUB.snap,
+      openTab: (key) => { if (key) switchTab(key); },
       openProfile: () => { if (typeof window.show === 'function') window.show('set'); switchTab('hh'); setTimeout(() => openDrawer('hh-profile'), 80); },
       getState: () => HUB,
       api: (path, method, body) => api(path, method, body),

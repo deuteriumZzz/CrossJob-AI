@@ -56,3 +56,16 @@ def test_chat_actions_route_to_platform(client, monkeypatch):  # noqa: F811
     assert client.post("/api/chats/headhunter/7/send", json={"text": "  "}).status_code == 400
     assert client.get("/api/chats/avito/1").status_code == 404  # у площадки нет адаптера
     assert client.post("/api/chats/telegram/hr/leave").status_code == 400
+
+
+def test_chat_platforms_mark_connected_and_readable(client, monkeypatch):
+    from src.webui import api
+
+    monkeypatch.setattr(api.platform_auth, "status", lambda out: {"platforms": [
+        {"id": "habr_career", "label": "Habr Career", "connected": True},
+        {"id": "avito", "label": "Avito", "connected": False},
+    ]})
+    rows = {r["id"]: r for r in api._chat_platforms(api.get_ctx())}
+    assert rows["headhunter"]["chats"] and rows["telegram"]["chats"]
+    assert rows["habr_career"] == {"id": "habr_career", "label": "Habr Career", "connected": True, "chats": False}
+    assert rows["avito"]["connected"] is False
