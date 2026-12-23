@@ -14,6 +14,8 @@ import requests
 from hh_applicant_tool.operations import apply_vacancies, reply_chats
 import tomli_w
 
+from src.libs.resume_and_cover_builder.anti_ai_rules import ANTI_AI_STRUCTURE_RU
+
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 MODEL = "gemini-3.1-flash-lite"
 
@@ -203,6 +205,12 @@ LETTER_STYLE_HINTS = {
 # (уверенное совпадение, без разговора о пробелах), поэтому обновление
 # не меняет уже настроенные отклики само по себе.
 DEFAULT_LETTER_STYLE = "neutral"
+
+_HUMAN_RULES = (
+    ANTI_AI_STRUCTURE_RU.replace(" Приветствие и подпись в письме уместны.", "")
+    .strip()
+    .replace("%", "%%")
+)
 
 _TONES = {
     "business": "Тон деловой.",
@@ -630,6 +638,9 @@ def set_letters(config_dir: Path, params: dict[str, Any]) -> None:
         parts.append(tone)
         if notes:
             parts.append(f"Пожелания кандидата: {notes}")
+        # те же правила «как человек», что у остальных площадок; подпись
+        # на hh не нужна — имя показывает сам отклик
+        parts.append(_HUMAN_RULES)
         section = config["openai"].setdefault("cover_letter", {})
         section["enabled"] = use_ai
         section["system_prompt"] = "\n\n".join(parts) + profile_text(config_dir)

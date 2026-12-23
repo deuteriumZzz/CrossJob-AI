@@ -21,20 +21,32 @@ from src.libs.resume_and_cover_builder.module_loader import load_module
 # Глобальная переменная, а не параметр во всех search_and_apply_* —
 # выставляется один раз за прогон в main.run_selected_sources, тем же
 # приёмом, что и global_config.API_KEY/STRINGS_MODULE_NAME чуть ниже.
-_cover_letter_style = "memorable"
+_cover_letter_style = "neutral"
 _cover_letter_prompt = ""
+_options: dict = {}
+_TONES = {
+    "business": "Tone: business-like.",
+    "natural": "Tone: business-like but natural.",
+    "lively": "Tone: lively and simple, no officialese.",
+}
 
 
-def set_cover_letter_prompt(prompt: str) -> None:
-    global _cover_letter_prompt
-    _cover_letter_prompt = str(prompt or "").strip()[:8000]
+def set_cover_letter_options(limits: dict) -> None:
+    """Одни настройки писем из «Общих» (limits.cover_letter_*), те же,
+    что у hh: стиль, свой голос, тон, пожелания, контакты, свой текст."""
+    global _cover_letter_style, _cover_letter_prompt, _options
+    style = limits.get("cover_letter_style")
+    _cover_letter_style = style if style in ("memorable", "neutral", "classic") else "neutral"
+    _cover_letter_prompt = str(limits.get("cover_letter_prompt") or "").strip()[:8000]
+    _options = {
+        key: str(limits.get(f"cover_letter_{key}") or "").strip()
+        for key in ("tone", "notes", "contacts", "mode", "own")
+    }
 
 
-def set_cover_letter_style(style: str) -> None:
-    global _cover_letter_style
-    _cover_letter_style = (
-        style if style in ("memorable", "neutral", "classic") else "memorable"
-    )
+def _with_contacts(letter: str) -> str:
+    contacts = _options.get("contacts")
+    return f"{letter}\n\n{contacts}" if contacts else letter
 
 
 # В PyInstaller-сборке (desktop_app.spec) __file__ не указывает на
@@ -101,6 +113,8 @@ def generate_cover_letter_for_job(
     рендерится в PDF-документ (дашборд, resume_facade.py — кнопка
     "Сгенерировать"); ни один из текущих search_and_apply_* его
     больше не использует."""
+    if template != "html" and _options.get("mode") == "own" and _options.get("own"):
+        return _with_contacts(_options["own"])  # свой текст: ИИ его не трогает
     template_dir = {
         "ru_plain": "plain_cover_letter_prompt",
         "en_plain": "plain_cover_letter_prompt_en",
@@ -144,9 +158,15 @@ def generate_cover_letter_for_job(
         strings.cover_letter_template = cover_letter_template_for(
             _cover_letter_style, language, strings.cover_letter_template
         )
-    if template != "html" and _cover_letter_prompt:
+    extra = [
+        _cover_letter_prompt,
+        _TONES.get(_options.get("tone", ""), ""),
+        f"Candidate wishes: {_options['notes']}" if _options.get("notes") else "",
+    ]
+    extra = "\n".join(x for x in extra if x)
+    if template != "html" and extra:
         # ChatPromptTemplate treats braces as variables. Keep user text literal.
-        instructions = _cover_letter_prompt.replace("{", "{{").replace("}", "}}")
+        instructions = extra.replace("{", "{{").replace("}", "}}")
         strings.cover_letter_template += "\n\nAdditional candidate instructions:\n" + instructions
     answerer = _llm_clj.LLMCoverLetterJobDescription(llm_api_key, strings)
     answerer.set_resume(resume_text)
@@ -171,5 +191,5 @@ def generate_cover_letter_for_job(
         if template != "html":
             letter = strip_signature(humanize(letter, llm_api_key))
         if (letter or "").strip():
-            return letter
+            return _with_contacts(letter) if template != "html" else letter
     raise RuntimeError("LLM вернул пустое сопроводительное письмо")

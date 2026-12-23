@@ -100,3 +100,12 @@ def test_letter_context_has_texts_and_is_template_safe():
     )
     assert "FastAPI" in text and "100%%" in text and "(маяк)" in text
     assert "{" not in text
+
+
+def test_hh_letters_get_the_same_human_rules_without_signature(tmp_path):
+    """Правила «как человек» те же, что у остальных площадок; подпись на hh не нужна."""
+    ai_config._write(tmp_path, {"openai": {"default": {"api_key": "x"}}})
+    ai_config.set_letters(tmp_path, {})
+    prompt = ai_config._read(tmp_path)["openai"]["cover_letter"]["system_prompt"]
+    assert "Пиши как живой человек" in prompt
+    assert "подпись в письме уместны" not in prompt

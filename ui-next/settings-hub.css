@@ -2389,3 +2389,9 @@ body.sh-active #tabs .tab:focus-visible { outline: 2px solid rgba(255, 59, 48, .
   .aut-gate-brand { width: 48px; height: 48px; border-radius: 13px; }
   .aut-gate-brand img { width: 31px; height: 31px; }
 }
+
+/* пример письма в карточке «Письма» */
+#set .sh-letter-sample { margin-top: 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--sh-line); background: var(--sh-bg-soft); animation: shLetterIn .32s ease both; }
+#set .sh-letter-sample p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+@keyframes shLetterIn { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { #set .sh-letter-sample { animation: none; } }

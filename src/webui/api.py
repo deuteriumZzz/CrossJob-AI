@@ -360,6 +360,18 @@ def _start_mail_ticker() -> None:
     threading.Thread(target=loop, name="mail-ticker", daemon=True).start()
 
 
+# limits.cover_letter_* → schedule.params.letter_* движка hh
+_LETTER_FIELDS = {
+    "cover_letter_style": "letter_style",
+    "cover_letter_prompt": "letter_prompt",
+    "cover_letter_tone": "letter_tone",
+    "cover_letter_notes": "letter_notes",
+    "cover_letter_contacts": "letter_contacts",
+    "cover_letter_mode": "letter_mode",
+    "cover_letter_own": "letter_own",
+}
+
+
 def _hh_letter_defaults() -> dict:
     """Стиль письма, уже выбранный для остальных площадок
     (limits.cover_letter_style). Плановые отклики hh подставляют его, пока
@@ -3637,8 +3649,34 @@ class LimitsSettingsUpdate(BaseModel):
     application_retention_days: Optional[int] = None
     cover_letter_style: Optional[str] = None
     cover_letter_prompt: Optional[str] = Field(None, max_length=8000)
+    cover_letter_tone: Optional[Literal["business", "natural", "lively"]] = None
+    cover_letter_notes: Optional[str] = Field(None, max_length=1000)
+    cover_letter_contacts: Optional[str] = Field(None, max_length=300)
+    cover_letter_mode: Optional[Literal["ai", "own"]] = None
+    cover_letter_own: Optional[str] = Field(None, max_length=3000)
     continuous_cycle_enabled: Optional[bool] = None
     continuous_cycle_gap_minutes: Optional[int] = None
+
+
+_LETTER_DEFAULTS = {
+    "cover_letter_style": hh_ai.DEFAULT_LETTER_STYLE,
+    "cover_letter_prompt": "",
+    "cover_letter_tone": "natural",
+    "cover_letter_notes": "",
+    "cover_letter_contacts": "",
+    "cover_letter_mode": "ai",
+    "cover_letter_own": "",
+}
+
+
+def _letter_snapshot(limits: dict) -> dict:
+    """Поле письма из «Общих»; пока его там нет — то, что раньше
+    сохранили только для hh, иначе значение по умолчанию."""
+    hh = hh_schedule.load(_data_folder / "hh").get("params") or {}
+    return {
+        field: limits[field] if field in limits else hh.get(hh_key) or _LETTER_DEFAULTS[field]
+        for field, hh_key in _LETTER_FIELDS.items()
+    }
 
 
 def _limits_snapshot(ctx: AppContext) -> dict:
@@ -3678,10 +3716,7 @@ def _limits_snapshot(ctx: AppContext) -> dict:
         ),
         # Стиль сопроводительного письма — только для откликов на
         # площадках (HH и т.п.), не затрагивает email/Telegram.
-        "cover_letter_style": limits.get("cover_letter_style", "memorable"),
-        "cover_letter_prompt": limits.get("cover_letter_prompt")
-        if "cover_letter_prompt" in limits
-        else (hh_schedule.load(_data_folder / "hh").get("params") or {}).get("letter_prompt", ""),
+        **_letter_snapshot(limits),
         "cover_letter_style_labels": STYLE_LABELS,
         # Постоянный цикл вместо расписания — см. src/scheduler.py,
         # CONTINUOUS_CYCLE_SOURCES: пока включён, у площадок игнорируется
@@ -3740,16 +3775,10 @@ def post_limits_settings(
             body.llm_daily_token_limit,
         )
 
-    if body.cover_letter_style is not None:
-        if body.cover_letter_style not in ("memorable", "neutral", "classic"):
-            raise HTTPException(400, "Неизвестный стиль письма")
-        set_source_field(
-            ctx.config_file,
-            "limits",
-            "cover_letter_style",
-            body.cover_letter_style,
-            quote=True,
-        )
+    if body.cover_letter_style is not None and body.cover_letter_style not in (
+        "memorable", "neutral", "classic"
+    ):
+        raise HTTPException(400, "Неизвестный стиль письма")
 
     if body.continuous_cycle_enabled is not None:
         set_source_field(
@@ -3806,28 +3835,22 @@ def post_limits_settings(
             if value is not None:
                 set_source_field(ctx.config_file, "limits", field, value)
 
-    if body.cover_letter_prompt is not None:
-        prompt = body.cover_letter_prompt.strip()
-        set_source_field(
-            ctx.config_file, "limits", "cover_letter_prompt", prompt, quote=True,
-        )
-        # Scheduled HH runs read their own persisted params.
+    # Одни настройки писем на всё приложение: hh-тикер читает свои
+    # schedule.params.letter_*, поэтому пишем и туда.
+    letter = {}
+    for field, hh_key in _LETTER_FIELDS.items():
+        value = getattr(body, field)
+        if value is None:
+            continue
+        value = value.strip() if isinstance(value, str) else value
+        set_source_field(ctx.config_file, "limits", field, value, quote=True)
+        letter[hh_key] = value
+    if letter:
         folder = _data_folder / "hh"
         schedule = hh_schedule.load(folder)
         params = schedule.get("params") or {}
-        if params.get("letter_prompt", "") != prompt:
-            hh_schedule.save(folder, {**schedule, "params": {**params, "letter_prompt": prompt}})
-    if body.cover_letter_style is not None:
-        # Один стиль письма на всё приложение: hh-тикер читает
-        # schedule.params.letter_style, поэтому синхронизируем и его.
-        folder = _data_folder / "hh"
-        schedule = hh_schedule.load(folder)
-        params = schedule.get("params") or {}
-        if params.get("letter_style") != body.cover_letter_style:
-            hh_schedule.save(
-                folder,
-                {**schedule, "params": {**params, "letter_style": body.cover_letter_style}},
-            )
+        if any(params.get(k) != v for k, v in letter.items()):
+            hh_schedule.save(folder, {**schedule, "params": {**params, **letter}})
 
     ctx.reload_config()
     return _limits_snapshot(ctx)
@@ -5604,6 +5627,34 @@ def post_contacts_do_not_contact(
         raise HTTPException(404, "Такого контакта нет в Базе")
     book.update(keys, do_not_contact=body.on)
     return {"keys": keys, "do_not_contact": body.on}
+
+
+@app.post("/api/settings/letter-preview")
+def post_letter_preview(ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Письмо на последнюю вакансию hh из журнала — никуда не уходит.
+    Пишет движок hh с текущими общими настройками писем."""
+    connected, resumes = _hh_resumes_public(ctx)
+    if not connected or not resumes:
+        raise HTTPException(400, "Пример пишем на вакансии hh.ru — подключите hh.ru")
+    last = next(
+        (
+            e for e in reversed(ctx.applied_log.find_by_company(""))
+            if e.get("source") == "headhunter"
+            and re.search(r"/vacancy/(\d+)", e.get("link") or "")
+        ),
+        None,
+    )
+    if not last:
+        raise HTTPException(400, "В журнале ещё нет вакансий hh.ru — пример появится после первого поиска")
+    params = {**_hh_letter_defaults(), **(hh_schedule.load(_data_folder / "hh").get("params") or {})}
+    request = HHChatRequest(
+        action="preview",
+        resume_id=str(params.get("resume_id") or resumes[0].get("id") or ""),
+        text=re.search(r"/vacancy/(\d+)", last["link"]).group(1),
+        params=params,
+    )
+    text = _query_hh("chat", request.model_dump_json())
+    return {"text": text, "title": last.get("title") or "", "company": last.get("company") or ""}
 
 
 @app.get("/api/settings/score-sample")

@@ -367,8 +367,13 @@
       job_max_applications: Math.max(1, Number(l.job_max_applications) || 50),
       job_min_score: Number(l.job_min_score) || 0,
       job_suitability_score: Number(l.job_suitability_score) || 0,
-      cover_letter_style: l.cover_letter_style || 'memorable',
+      cover_letter_style: l.cover_letter_style || 'neutral',
       cover_letter_prompt: l.cover_letter_prompt || '',
+      cover_letter_tone: l.cover_letter_tone || 'natural',
+      cover_letter_notes: l.cover_letter_notes || '',
+      cover_letter_contacts: l.cover_letter_contacts || '',
+      cover_letter_mode: l.cover_letter_mode === 'own' ? 'own' : 'ai',
+      cover_letter_own: l.cover_letter_own || '',
       continuous_cycle_enabled: !!l.continuous_cycle_enabled,
       continuous_cycle_gap_minutes: Math.max(1, Number(l.continuous_cycle_gap_minutes) || 3),
       application_retention_days: Math.max(0, Number(l.application_retention_days) || 0),
@@ -1216,17 +1221,39 @@
       scheduleSave('hh-strict', () => saveHHNow({ params: patch }), final ? 0 : 600);
     }
   }
+  // I/L12/L13: одни настройки писем для всех площадок, включая hh.ru
   function lettersBody() {
     const l = HUB.snap.limits;
     const labels = l.cover_letter_style_labels || {};
     const labelOf = (id) => (labels[id] || id).split('(')[0].trim();
-    const styles = ['memorable', 'neutral', 'classic'].map(id => [id, labelOf(id)]);
-    const cur = l.cover_letter_style || 'memorable';
+    const styles = ['neutral', 'memorable', 'classic'].map(id => [id, labelOf(id)]);
+    const cur = l.cover_letter_style || 'neutral';
     const hint = (labels[cur] || '').match(/\(([^)]+)\)/);
-    return '<div class="sh-field">' + fieldLabel('Стиль письма', '<span class="sh-field-hint">' + h(hint ? hint[1] : '') + '</span>') +
-      pills('limits.cover_letter_style', styles, cur, false) + '</div>' +
-      textareaField('limits.cover_letter_prompt', l.cover_letter_prompt || '', 5, 'Например: пиши сдержанно, упомяни Kubernetes, без восклицаний…', 'Свои правила для письма', { right: '<span class="sh-field-hint">дополняют стиль</span>' }) +
-      hintLine('letter', 'Один стиль и промт для всех площадок, включая плановые отклики hh.ru.');
+    const own = l.cover_letter_mode === 'own';
+    const body = own
+      ? textareaField('limits.cover_letter_own', l.cover_letter_own || '', 7, 'Здравствуйте! Меня заинтересовала вакансия…', 'Текст письма', { right: '<span class="sh-field-hint">одно письмо для всех, ИИ его не трогает</span>' })
+      : '<div class="sh-field">' + fieldLabel('Стиль', '<span class="sh-field-hint">' + h(hint ? hint[1] : '') + '</span>') + pills('limits.cover_letter_style', styles, cur, false) + '</div>' +
+        '<div class="sh-field">' + fieldLabel('Тон') + pills('limits.cover_letter_tone', [['business', 'Деловой'], ['natural', 'Естественный'], ['lively', 'Живой']], l.cover_letter_tone || 'natural', false) + '</div>' +
+        textareaField('limits.cover_letter_prompt', l.cover_letter_prompt || '', 4, 'Например: пишу коротко, без восклицаний, на «вы»…', 'Мой голос', { right: '<span class="sh-field-hint">как вы пишете</span>' }) +
+        inputField('limits.cover_letter_notes', l.cover_letter_notes || '', { labelTop: 'Пожелания', placeholder: 'Например: упоминай удалёнку, не пиши про зарплату' });
+    return '<div class="sh-field">' + fieldLabel('Кто пишет письмо') + pills('limits.cover_letter_mode', [['ai', 'ИИ под вакансию'], ['own', 'Свой текст']], own ? 'own' : 'ai', false) + '</div>' +
+      body +
+      textareaField('limits.cover_letter_contacts', l.cover_letter_contacts || '', 2, 'Телеграм: @nickname\nGitHub: github.com/…', 'Контакты в конце письма', { right: '<span class="sh-field-hint">до 300 символов</span>' }) +
+      hintLine('letter', 'Контакты дописываются дословно. Настройки общие для всех площадок, включая hh.ru.') +
+      '<button type="button" class="sh-btn" data-sh-action="letter-preview">' + shIcon('sparkles', 15) + 'Показать пример на настоящей вакансии</button>' +
+      '<div id="shLetterPreview" aria-live="polite"></div>';
+  }
+  async function letterPreview(btn) {
+    const box = q('#shLetterPreview', HUB.root);
+    if (!box) return;
+    btn.disabled = true;
+    box.innerHTML = '<div class="sh-hint-line">' + shIcon('sparkles', 14) + '<span>Пишу письмо… никуда не отправляется</span></div>';
+    try {
+      const r = await api('/api/settings/letter-preview', 'POST', {});
+      box.innerHTML = '<div class="sh-letter-sample"><div class="sh-field-hint">' + h(r.title) + (r.company ? ' · ' + h(r.company) : '') + '</div><p>' + h(r.text) + '</p></div>';
+    } catch (e) {
+      box.innerHTML = '<div class="sh-hint-line">' + shIcon('info', 14) + '<span>' + h(e.message || 'Не получилось') + '</span></div>';
+    } finally { btn.disabled = false; }
   }
   function notesBody() {
     return '<div class="sh-split">' +
@@ -1272,7 +1299,7 @@
         shCard({ anchor: 'card-selection', icon: 'stop', color: '#F43F5E', title: 'Отбор вакансий', sub: 'Формат, уровни, занятость, свежесть и дубликаты', cls: 'sh-col-6', index: 0, body: selectionBody(), search: 'отбор вакансий формат работы уровни занятость свежесть только с зарплатой один отклик в компанию дубликаты' }) +
         shCard({ anchor: 'card-queries', icon: 'tag', color: '#F59E0B', title: 'Запросы и исключения', sub: 'Должности, стоп-слова и компании-исключения', cls: 'sh-col-6', index: 1, body: queriesBody(), search: 'запросы должности стоп-слова компании исключения blacklist positions title_blacklist' }) +
         shCard({ anchor: 'card-limits', icon: 'speedometer', color: '#22C55E', title: 'Строгость отбора', sub: 'Какие вакансии ИИ пропускает к отклику', cls: 'sh-col-6', index: 2, body: strictnessBody(), search: 'лимиты оценка ии match score порог балл суточный лимит linkedin хранение история' }) +
-        shCard({ anchor: 'card-letters', icon: 'letter', color: '#A855F7', title: 'Сопроводительные письма', sub: 'Стиль и свои правила для всех площадок', cls: 'sh-col-6', index: 3, body: lettersBody(), search: 'сопроводительные письма стиль промт правила cover letter prompt' }) +
+        shCard({ anchor: 'card-letters', icon: 'letter', color: '#A855F7', title: 'Письма', sub: 'Кто пишет, стиль, тон и контакты — для всех площадок', cls: 'sh-col-6', index: 3, body: lettersBody(), search: 'сопроводительные письма стиль тон голос пожелания контакты свой текст cover letter prompt' }) +
         '</div>';
     } else {
       body = '<div class="sh-bento">' +
@@ -1979,7 +2006,7 @@
     { tab: 'general', section: 'filters', anchor: 'card-selection', color: '#F43F5E', icon: 'stop', title: 'Отбор вакансий', sub: 'Формат, уровни, занятость, свежесть, дубликаты', keys: 'отбор формат уровни занятость свежесть дубликаты зарплата' },
     { tab: 'general', section: 'filters', anchor: 'card-queries', color: '#F59E0B', icon: 'tag', title: 'Запросы и исключения', sub: 'Должности, стоп-слова, компании-исключения', keys: 'запросы должности стоп-слова компании исключения blacklist' },
     { tab: 'general', section: 'filters', anchor: 'card-limits', color: '#22C55E', icon: 'speedometer', title: 'Лимиты и оценка ИИ', sub: 'Порог отсева, балл совпадения, суточные лимиты', keys: 'лимиты оценка ии match score порог балл суточный лимит linkedin' },
-    { tab: 'general', section: 'filters', anchor: 'card-letters', color: '#A855F7', icon: 'letter', title: 'Сопроводительные письма', sub: 'Стиль и свои правила для всех площадок', keys: 'письма стиль промт правила cover letter' },
+    { tab: 'general', section: 'filters', anchor: 'card-letters', color: '#A855F7', icon: 'letter', title: 'Письма', sub: 'Кто пишет, стиль, тон и контакты', keys: 'письма стиль тон голос пожелания контакты свой текст cover letter' },
     { tab: 'general', section: 'app', anchor: 'card-notes', color: '#F97316', icon: 'bolt', title: 'Приложение', sub: 'Тема и первая настройка', keys: 'тема оформление первая настройка мастер' },
     { tab: 'hh', anchor: 'hh-head', color: '#10B981', icon: 'speedometer', title: 'hh.ru: площадка работает и лимит', sub: 'Включить, сегодня N из M, выйти', keys: 'hh.ru лимит в день площадка работает выйти' },
     { tab: 'hh', anchor: 'hh-account', color: '#8FA3BF', icon: 'resume', title: 'Резюме с hh.ru', sub: 'С каким резюме откликаться, поднимать резюме', keys: 'hh.ru резюме поднимать' },
@@ -2448,7 +2475,7 @@
     if (path === 'app-theme') return;
     const old = getPath(HUB.snap, path);
     let value = coerceValue(path, rawValue, old);
-    if (path === 'limits.cover_letter_style') value = String(rawValue);
+    if (path.startsWith('limits.cover_letter_')) value = String(rawValue);
     if (path === 'platform.habr_career.qualification' || path === 'platform.habr_career.employment_type' || path === 'platform.linkedin.sort_by' || path === 'platform.avito.qualification' || path === 'platform.avito.employment_type' || path === 'platform.avito.schedule' || path === 'llm.mode' || path === 'llm.provider' || path === 'llm.model') {
       value = String(rawValue);
     }
@@ -2468,6 +2495,10 @@
       if (hint && m) hint.textContent = m[1];
     }
     queuePathSave(path, 0);
+    if (path === 'limits.cover_letter_mode') {
+      const cardBody = q('[data-sh-anchor="card-letters"] .sh-card-body', HUB.root);
+      if (cardBody) cardBody.innerHTML = lettersBody();
+    }
     if (path.startsWith('platform.habr_career') && HUB.ui.tab === 'habr') {
       const sub = q('[data-sh-drawer="habr-specs"] .sh-spec-tags', HUB.root);
       void sub;
@@ -2571,6 +2602,7 @@
       return;
     }
     if (action === 'validate-key') { validateKey(button); return; }
+    if (action === 'letter-preview') { letterPreview(button); return; }
     if (action === 'strict-preset') { setStrictness(Number(button.dataset.v), true); return; }
     if (action === 'toggle-total-limit') {
       const l = HUB.snap.limits;

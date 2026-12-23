@@ -823,3 +823,14 @@ def test_hh_today_reads_schedule_limit_and_todays_sent(client):
     response = client.get("/api/hh/today")
     assert response.status_code == 200
     assert response.json() == {"limit": 30, "sent": 2, "left": 28}
+
+
+def test_letter_settings_are_shared_with_hh(client):
+    """Контакты, сохранённые раньше только для hh, видны в «Общих», а
+    сохранение в «Общих» доходит до hh."""
+    client.post("/api/hh/schedule", json={"params": {"letter_contacts": "Телеграм: @old"}})
+    assert client.get("/api/settings/limits").json()["cover_letter_contacts"] == "Телеграм: @old"
+    response = client.post("/api/settings/limits", json={"cover_letter_tone": "lively", "cover_letter_mode": "own", "cover_letter_own": "Мой текст"})
+    assert response.status_code == 200
+    params = client.get("/api/hh/schedule").json()["params"]
+    assert (params["letter_tone"], params["letter_mode"], params["letter_own"]) == ("lively", "own", "Мой текст")

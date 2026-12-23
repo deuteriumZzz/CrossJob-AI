@@ -73,8 +73,7 @@ from src.job_sources.block_detection import (
 from src.job_sources.contact_book import ContactBook, contacts_from_text
 from src.job_sources.cover_letter import (
     generate_cover_letter_for_job,
-    set_cover_letter_style,
-    set_cover_letter_prompt,
+    set_cover_letter_options,
 )
 from src.job_sources.filters import work_formats
 from src.job_sources.geekjob.auth import GeekjobSession
@@ -3722,10 +3721,7 @@ def run_selected_sources(
                 # search_telegram), это его аналог auto_apply.
                 override["auto_message"] = False
             parameters[name] = override
-    set_cover_letter_prompt((parameters.get("limits") or {}).get("cover_letter_prompt", ""))
-    set_cover_letter_style(
-        (parameters.get("limits") or {}).get("cover_letter_style", "memorable")
-    )
+    set_cover_letter_options(parameters.get("limits") or {})
     output_folder = parameters.get("outputFileDirectory")
     for index, (name, search_fn) in enumerate(selected):
         if stop_event is not None and stop_event.is_set():

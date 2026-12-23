@@ -155,18 +155,11 @@ class Scheduler:
         """Запуск источника; источник со stop_event получает его, и он сам
         срабатывает через TURN_TIME_LIMIT_SECONDS."""
         fn = self.source_map[name]
-        # Стиль сопроводительного письма — глобальная настройка модуля
-        # откликов (см. cover_letter.py). run_selected_sources выставляет
-        # её только для ручного прогона, поэтому плановые запуски раньше
-        # всегда шли «запоминающимся» независимо от limits в конфиге.
-        from src.job_sources.cover_letter import set_cover_letter_prompt, set_cover_letter_style
+        # Настройки писем — глобальные для модуля откликов (cover_letter.py),
+        # выставляем перед каждым ходом из limits.
+        from src.job_sources.cover_letter import set_cover_letter_options
 
-        set_cover_letter_prompt((self.parameters.get("limits") or {}).get("cover_letter_prompt", ""))
-
-        set_cover_letter_style(
-            (self.parameters.get("limits") or {}).get("cover_letter_style")
-            or "memorable"
-        )
+        set_cover_letter_options(self.parameters.get("limits") or {})
         # Предохранитель на 40 минут — у каждого источника, который умеет
         # останавливаться (stop_event): и у площадок круга, и у сборщиков
         # Базы, которым раньше он не включался.

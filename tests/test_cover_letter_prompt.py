@@ -53,10 +53,26 @@ def test_letter_style_override_renders_and_falls_back_to_memorable():
 def test_cover_letter_style_setter_validates_and_defaults():
     from src.job_sources import cover_letter as cl
 
-    cl.set_cover_letter_style("neutral")
+    cl.set_cover_letter_options({"cover_letter_style": "classic"})
+    assert cl._cover_letter_style == "classic"
+    cl.set_cover_letter_options({"cover_letter_style": "not-a-real-style"})
     assert cl._cover_letter_style == "neutral"
-    cl.set_cover_letter_style("not-a-real-style")
-    assert cl._cover_letter_style == "memorable"
+
+
+def test_own_text_skips_ai_and_contacts_are_appended(tmp_path):
+    """Свой текст уходит как есть, контакты дописываются дословно."""
+    from types import SimpleNamespace
+    from src.job_sources import cover_letter as cl
+
+    cl.set_cover_letter_options({
+        "cover_letter_mode": "own", "cover_letter_own": "Мой текст",
+        "cover_letter_contacts": "Телеграм: @me",
+    })
+    job = SimpleNamespace(role="Python", company="Компания", description="")
+    try:
+        assert cl.generate_cover_letter_for_job(tmp_path / "x.pdf", job, "k") == "Мой текст\n\nТелеграм: @me"
+    finally:
+        cl.set_cover_letter_options({})
 
 
 def test_shared_prompt_is_literal_and_reset(monkeypatch, tmp_path):
@@ -77,13 +93,13 @@ def test_shared_prompt_is_literal_and_reset(monkeypatch, tmp_path):
     monkeypatch.setattr(cl, "extract_text", lambda _: "Резюме")
     monkeypatch.setattr(cl, "humanize", lambda text, key: text)
     monkeypatch.setattr(cl._llm_clj, "LLMCoverLetterJobDescription", FakeAnswerer)
-    monkeypatch.setattr(cl, "_cover_letter_prompt", "")
-    cl.set_cover_letter_prompt("Упомяни {Python}")
+    cl.set_cover_letter_options({"cover_letter_prompt": "Упомяни {Python}", "cover_letter_tone": "lively", "cover_letter_notes": "без воды"})
     job = SimpleNamespace(role="Python", company="Компания", description="Описание")
     cl.generate_cover_letter_for_job(tmp_path / "resume.pdf", job, "test")
     rendered = captured[0].format(job_description="Вакансия", resume="Резюме")
     assert "Упомяни {Python}" in rendered
-    cl.set_cover_letter_prompt("")
+    assert "lively" in rendered and "без воды" in rendered
+    cl.set_cover_letter_options({})
     assert cl._cover_letter_prompt == ""
 
 
