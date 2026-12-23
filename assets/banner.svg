@@ -53,9 +53,7 @@
       <circle cx="87" cy="107" r="2.5" fill="#3a3f48"/>
       <text x="102" y="112">LinkedIn</text>
       <circle cx="186" cy="107" r="2.5" fill="#3a3f48"/>
-      <circle cx="294" cy="107" r="2.5" fill="#3a3f48"/>
-      <text x="201" y="112">Himalayas</text>
-      <text x="310" y="112">Avito Работа</text>
+      <text x="201" y="112">Avito Работа</text>
     </g>
   </g>
 </svg>

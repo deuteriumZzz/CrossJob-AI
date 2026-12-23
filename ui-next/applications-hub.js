@@ -14,8 +14,7 @@
   const SOURCE_LABEL = {
     headhunter: 'hh.ru', hh: 'hh.ru', habr_career: 'Хабр Карьера', habr: 'Хабр Карьера',
     linkedin: 'LinkedIn', avito: 'Авито', geekjob: 'GeekJob', getmatch: 'GetMatch',
-    telegram: 'Telegram', direct: 'Напрямую', email_campaign: 'Рассылка',
-    himalayas: 'Himalayas', wellfound: 'Wellfound', djinni: 'Djinni'
+    telegram: 'Telegram', direct: 'Напрямую', email_campaign: 'Рассылка', djinni: 'Djinni'
   };
   const OUTCOME = {
     sent: { cls: 'sent', label: 'ОТКЛИК', ru: 'Отправлен' },
