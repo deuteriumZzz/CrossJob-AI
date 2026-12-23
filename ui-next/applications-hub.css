@@ -411,3 +411,30 @@
 @container (max-width: 620px) { .ah-layer-head .ah-period { order: 5; flex-basis: 100%; } }
 @media (max-width: 640px) { .ov.k-side .sheet { border-radius: 0; } }
 @media (prefers-reduced-motion: reduce) { .ov.k-side .sheet, .ov.k-side.out .sheet, .ah-pane-in { animation: none; } }
+
+/* ── статус диалога: метка в строке, полоса слева, плашка в чате ── */
+.ah-st { display: inline-flex; align-items: center; align-self: flex-start; gap: 5px; height: 20px; margin-top: 4px; padding: 0 8px; border-radius: 999px; font: 600 10.5px/20px Inter, system-ui, sans-serif; letter-spacing: .02em; white-space: nowrap; color: var(--st, #9BA1AF); background: color-mix(in srgb, var(--st, #9BA1AF) 12%, transparent); border: 1px solid color-mix(in srgb, var(--st, #9BA1AF) 32%, transparent); }
+.ah-st::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.ah-st-invitation { --st: #34D399; }
+.ah-st-offer { --st: #FACC15; }
+.ah-st-rejected { --st: #8E94A2; }
+.ah-st-test { --st: #FBBF24; }
+.ah-st-sent { --st: #FF5A4F; }
+.ah-st-replied { --st: #60A5FA; }
+.ah-st-wait { --st: #7D8494; }
+.ah-st-sent::before { animation: ahPulse 1.6s ease-in-out infinite; }
+@keyframes ahPulse { 50% { opacity: .3; } }
+.ah-chat-item { position: relative; }
+.ah-chat-item .ah-chat-row2 { box-shadow: inset 3px 0 0 var(--st, transparent); }
+.ah-chat-item.s-invitation { --st: #34D399; } .ah-chat-item.s-offer { --st: #FACC15; } .ah-chat-item.s-test { --st: #FBBF24; } .ah-chat-item.s-sent { --st: #FF5A4F; }
+.ah-chat-item.s-rejected .ah-chat-row2 { opacity: .62; }
+.ah-chat-item.s-rejected .ah-chat-row2:hover { opacity: 1; }
+.ah-chip.k-need.on { border-color: rgba(255, 90, 79, .5); }
+.ah-chip.k-invited.on { color: #34D399; border-color: rgba(52, 211, 153, .45); background: rgba(52, 211, 153, .08); }
+.ah-chip.k-discard.on { color: #B4B9C6; }
+.ah-d-head .ah-st { margin-top: 0; align-self: center; }
+.ah-chat-banner { display: flex; align-items: center; gap: 10px; margin: 0 16px 6px; padding: 10px 12px; border-radius: 14px; color: var(--st); background: color-mix(in srgb, var(--st) 9%, transparent); border: 1px solid color-mix(in srgb, var(--st) 28%, transparent); font-size: 12.5px; line-height: 1.4; animation: apUp .34s cubic-bezier(.22, 1, .36, 1) both; }
+.ah-chat-banner span { flex: 1; color: #E9EBF0; }
+.ah-chat-banner .ah-btn { flex: none; height: 30px; }
+.ah-chat-body.is-closed .bw { filter: saturate(.4); opacity: .8; }
+@media (prefers-reduced-motion: reduce) { .ah-st-sent::before, .ah-chat-banner { animation: none; } }
