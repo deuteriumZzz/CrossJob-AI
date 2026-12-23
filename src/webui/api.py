@@ -6293,22 +6293,162 @@ def put_resume_routing(
     return _resume_routing_view(ctx)
 
 
+# Места для резюме. Telegram RU/EN — это маршруты resume_routing: файл
+# лежит в data_folder/telegram под своим именем (его видит HR).
+_RESUME_SLOTS = ("primary", "linkedin", "telegram_ru", "telegram_en")
+_resume_undo: dict[str, dict] = {}  # последняя замена или удаление — для «Отменить»
+
+
+def _slot_path(ctx: AppContext, kind: str) -> Optional[Path]:
+    data_folder: Path = ctx.config["dataFolder"]
+    if kind == "primary":
+        return data_folder / RESUME_PDF
+    if kind == "linkedin":
+        return data_folder / RESUME_PDF_LINKEDIN
+    routed = (ctx.config.get("resume_routing") or {}).get(kind)
+    return resolve_resume_name(ctx.config, routed)
+
+
+def _slot_info(ctx: AppContext, kind: str) -> dict:
+    path = _slot_path(ctx, kind)
+    chosen = path is not None and path.is_file()
+    if not chosen and kind.startswith("telegram_"):
+        # своего файла нет — Telegram берёт запасной по языку
+        path = resolve_resume(ctx.config, "telegram", kind.endswith("_ru"))
+    if path is None or not path.is_file():
+        return {"kind": kind, "exists": False}
+    stat = path.stat()
+    return {
+        "kind": kind,
+        "exists": True,
+        "default": not chosen,
+        "name": path.name,
+        "size": stat.st_size,
+        "updated_at": datetime.fromtimestamp(stat.st_mtime).astimezone().isoformat(),
+    }
+
+
+def _set_route(ctx: AppContext, kind: str, value: str) -> None:
+    set_source_field(ctx.config_file, "resume_routing", kind, value, quote=True)
+    ctx.reload_config()
+
+
+def _check_slot(kind: str) -> None:
+    if kind not in _RESUME_SLOTS:
+        raise HTTPException(400, "Неизвестное место для резюме")
+
+
+def _stash(path: Path) -> Optional[Path]:
+    """Прежний файл уезжает в .prev — его вернёт «Отменить»."""
+    if not path.is_file():
+        return None
+    backup = path.with_name(path.name + ".prev")
+    path.replace(backup)
+    return backup
+
+
 @app.post("/api/resume/upload")
 async def post_resume_upload(
     kind: str,
     file: UploadFile = File(...),
     ctx: AppContext = Depends(get_ctx),
 ) -> dict:
-    """Кнопка загрузки резюме в дашборде — заменяет ручное копирование
-    PDF в data_folder через Finder/Проводник."""
-    filename = _RESUME_UPLOAD_FILENAME.get(kind)
-    if filename is None:
-        raise HTTPException(400, "kind must be 'primary' or 'linkedin'")
+    """Загрузка PDF в одно из мест: основное, LinkedIn, Telegram RU/EN.
+    Прежний файл можно вернуть через /api/resume/undo."""
+    _check_slot(kind)
     content = await file.read()
     if not content.startswith(b"%PDF-"):
-        raise HTTPException(400, "Файл не похож на PDF.")
-    (ctx.config["dataFolder"] / filename).write_bytes(content)
-    return {"filename": filename, "size": len(content)}
+        raise HTTPException(400, "Это не PDF — загрузите файл в формате PDF.")
+    if len(content) > 20 * 1024 * 1024:
+        raise HTTPException(400, "Файл больше 20 МБ — его не примут ни площадки, ни Telegram.")
+    data_folder: Path = ctx.config["dataFolder"]
+    route = (ctx.config.get("resume_routing") or {}).get(kind, "")
+    if kind.startswith("telegram_"):
+        stem = re.sub(r"[^\w\-() ]+", "_", Path(file.filename or "resume").stem).strip("_ ") or "resume"
+        target = data_folder / TELEGRAM_FOLDER / f"{stem[:60]}.pdf"
+        target.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        target = data_folder / (RESUME_PDF if kind == "primary" else RESUME_PDF_LINKEDIN)
+    _resume_undo[kind] = {"written": str(target), "backup": str(_stash(target) or ""), "route": route}
+    target.write_bytes(content)
+    if kind.startswith("telegram_"):
+        _set_route(ctx, kind, resume_relative_name(ctx.config, target))
+    return {"slot": _slot_info(ctx, kind), "can_undo": True}
+
+
+@app.delete("/api/resume/{kind}")
+def delete_resume_slot(kind: str, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Убрать резюме из места. Основное не удаляется — его можно только заменить:
+    без него письма писать не по чему."""
+    _check_slot(kind)
+    if kind == "primary":
+        raise HTTPException(400, "Основное резюме можно заменить, но не удалить.")
+    path = _slot_path(ctx, kind)
+    route = (ctx.config.get("resume_routing") or {}).get(kind, "")
+    backup = None
+    if path is not None and path.is_file():
+        others = {
+            v for k, v in (ctx.config.get("resume_routing") or {}).items() if k != kind
+        }
+        # файл Telegram может быть и маршрутом писем — тогда оставляем его на месте
+        if kind == "linkedin" or resume_relative_name(ctx.config, path) not in others:
+            backup = _stash(path)
+    _resume_undo[kind] = {"written": "", "backup": str(backup or ""), "route": route}
+    if kind.startswith("telegram_"):
+        _set_route(ctx, kind, "")
+    return {"slot": _slot_info(ctx, kind), "can_undo": True}
+
+
+@app.post("/api/resume/undo")
+def post_resume_undo(kind: str, ctx: AppContext = Depends(get_ctx)) -> dict:
+    _check_slot(kind)
+    state = _resume_undo.pop(kind, None)
+    if state is None:
+        raise HTTPException(409, "Отменять нечего")
+    written, backup = Path(state["written"]) if state["written"] else None, state["backup"]
+    if written is not None and written.is_file() and not backup:
+        written.unlink()
+    if backup:
+        original = Path(backup[: -len(".prev")])
+        Path(backup).replace(original)
+    if kind.startswith("telegram_"):
+        _set_route(ctx, kind, state["route"] or "")
+    return {"slot": _slot_info(ctx, kind)}
+
+
+@app.get("/api/resume/slots")
+def get_resume_slots(ctx: AppContext = Depends(get_ctx)) -> dict:
+    routes = set((ctx.config.get("resume_routing") or {}).values())
+    extra = [
+        r for r in _telegram_resume_list(ctx)
+        if f"{TELEGRAM_FOLDER}/{r['name']}" not in routes
+    ]
+    return {"slots": {k: _slot_info(ctx, k) for k in _RESUME_SLOTS}, "extra": extra}
+
+
+@app.get("/api/resume/preview")
+def get_resume_preview(kind: str, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Что ИИ прочитает из PDF: тот же текст, по которому пишутся письма."""
+    _check_slot(kind)
+    path = _slot_path(ctx, kind)
+    if path is None or not path.is_file():
+        raise HTTPException(404, "Резюме не загружено")
+    from pdfminer.high_level import extract_text
+
+    from main import candidate_name
+    from src.job_sources.market_stats import extract_skills
+
+    try:
+        text = extract_text(str(path))
+    except Exception as e:  # битый PDF — говорим прямо
+        raise HTTPException(400, "PDF не читается — сохраните его заново и загрузите ещё раз.") from e
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    return {
+        "name": candidate_name(ctx.config, path),
+        "skills": extract_skills(text),
+        "chars": len(text),
+        "text": text[:20000],
+    }
 
 
 _hh = HHSession()

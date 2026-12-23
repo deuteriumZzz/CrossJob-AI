@@ -226,7 +226,7 @@
   function providerLogo(p, size) {
     return '<img src="' + p.logo + '" alt="" width="' + (size || 20) + '" height="' + (size || 20) + '" loading="lazy" decoding="async">';
   }
-  function toastHub(html) {
+  function toastHub(html, ms) {
     const setEl = document.getElementById('set');
     if (setEl && setEl.hidden && !document.body.classList.contains('sh-active')) return;
     let t = q('#shToast');
@@ -240,7 +240,7 @@
     t.innerHTML = html;
     t.classList.add('show');
     clearTimeout(HUB.ui.toastTimer);
-    HUB.ui.toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
+    HUB.ui.toastTimer = setTimeout(() => t.classList.remove('show'), ms || 2800);
   }
   function restartClass(el, cls) {
     if (!el) return;
@@ -1313,6 +1313,7 @@
         shCard({ anchor: 'card-queries', icon: 'tag', color: '#F59E0B', title: 'Запросы и исключения', sub: 'Должности, стоп-слова и компании-исключения', cls: 'sh-col-6', index: 1, body: queriesBody(), search: 'запросы должности стоп-слова компании исключения blacklist positions title_blacklist' }) +
         shCard({ anchor: 'card-limits', icon: 'speedometer', color: '#22C55E', title: 'Строгость отбора', sub: 'Какие вакансии ИИ пропускает к отклику', cls: 'sh-col-6', index: 2, body: strictnessBody(), search: 'лимиты оценка ии match score порог балл суточный лимит linkedin хранение история' }) +
         shCard({ anchor: 'card-letters', icon: 'letter', color: '#A855F7', title: 'Письма', sub: 'Кто пишет, стиль, тон и контакты — для всех площадок', cls: 'sh-col-6', index: 3, body: lettersBody(), search: 'сопроводительные письма стиль тон голос пожелания контакты свой текст cover letter prompt' }) +
+        shCard({ anchor: 'card-resume', icon: 'resume', color: '#8FA3BF', title: 'Моё резюме', sub: 'PDF, по которому ИИ пишет письма на площадках без своего резюме', cls: 'sh-col-12', index: 4, body: resumeSlot('primary'), search: 'резюме pdf основное загрузить заменить cv' }) +
         '</div>';
     } else {
       body = '<div class="sh-bento">' +
@@ -1645,6 +1646,240 @@
     }
   }
 
+
+  /* ─────────── Резюме: места для PDF с перетаскиванием ─────────── */
+  const RESUME_META = {
+    primary: { title: 'Основное резюме', sub: 'По нему ИИ пишет письма и оценивает вакансии на Хабре, Авито, GeekJob и GetMatch' },
+    linkedin: { title: 'Резюме для LinkedIn', sub: 'Английский PDF: Easy Apply прикладывает его к отклику' },
+    telegram_ru: { title: 'Русское', sub: 'Уходит HR, если вакансия на русском' },
+    telegram_en: { title: 'Английское', sub: 'Уходит HR, если вакансия на английском' },
+    extra: { title: 'Ещё файл', sub: 'Для кнопки «👋 + 📎» в Telegram' }
+  };
+  const DOC_SVG = '<svg class="sh-doc" viewBox="0 0 40 48" aria-hidden="true"><path class="sh-doc-body" d="M7 2h19l11 11v31a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><path class="sh-doc-fold" d="M26 2v11h11"/><path class="sh-doc-lines" d="M11 22h18M11 28h18M11 34h11"/></svg>';
+  function fmtSize(b) { return b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' МБ' : Math.max(1, Math.round(b / 1024)) + ' КБ'; }
+  function fmtWhen(iso) {
+    const d = new Date(iso), now = new Date();
+    const days = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
+    if (days === 0) return 'обновлено сегодня';
+    if (days === 1) return 'обновлено вчера';
+    return 'обновлено ' + d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+  }
+  function resumeState() { return HUB.resume || null; }
+  function resumeLoad(force) {
+    if (HUB.resumePromise && !force) return HUB.resumePromise;
+    HUB.resumePromise = api('/api/resume/slots').then(res => {
+      HUB.resume = { slots: res.slots || {}, extra: res.extra || [], preview: (HUB.resume || {}).preview || {} };
+      qa('[data-sh-drop]', HUB.root).forEach(z => resumeRefresh(z.dataset.shDrop));
+      qa('[data-sh-resume-info]', HUB.root).forEach(el => { el.outerHTML = resumeInfo(el.dataset.shResumeInfo); });
+      const ex = q('[data-sh-resume-extra]', HUB.root);
+      if (ex) ex.outerHTML = resumeExtraList();
+    }).catch(() => { HUB.resumePromise = null; });
+    return HUB.resumePromise;
+  }
+  function resumeSlot(kind) {
+    const m = RESUME_META[kind];
+    const st = resumeState() && resumeState().slots[kind];
+    const has = !!(st && st.exists);
+    let meta;
+    if (kind === 'extra') meta = 'Перетащите PDF сюда или выберите файл';
+    else if (!resumeState()) meta = 'Загружаю…';
+    else if (has) meta = st.name + ' · ' + fmtSize(st.size) + ' · ' + fmtWhen(st.updated_at) + (st.default ? ' · взят запасной' : '');
+    else meta = 'Перетащите PDF сюда или выберите файл';
+    const own = has && !st.default;
+    return '<div class="sh-drop' + (has ? ' has' : '') + (kind === 'extra' ? ' sm' : '') + '" data-sh-drop="' + kind + '">' +
+      '<input type="file" accept="application/pdf,.pdf" hidden data-sh-drop-input>' +
+      '<span class="sh-drop-doc">' + DOC_SVG + '<i class="sh-drop-scan"></i>' +
+      '<svg class="sh-drop-ring" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" pathLength="1"/><path d="M7.5 12.5l3 3 6-6.5" pathLength="1"/></svg></span>' +
+      '<span class="sh-drop-txt"><b>' + h(m.title) + '</b><small data-sh-drop-meta aria-live="polite" title="' + h(meta) + '">' + h(meta) + '</small><small class="sh-drop-sub">' + h(m.sub) + '</small></span>' +
+      '<span class="sh-drop-acts">' +
+      (has && kind !== 'extra' ? '<button type="button" class="sh-btn ghost sm" data-sh-action="resume-view" data-kind="' + kind + '">Текст</button>' : '') +
+      '<button type="button" class="sh-btn outline sm" data-sh-action="resume-pick">' + (has && kind !== 'extra' ? 'Заменить' : 'Выбрать PDF') + '</button>' +
+      (own && kind !== 'primary' && kind !== 'extra' ? '<button type="button" class="sh-icon-btn" data-sh-action="resume-delete" data-kind="' + kind + '" aria-label="Убрать: ' + h(m.title) + '">' + shUI('trash', 14) + '</button>' : '') +
+      '</span></div>';
+  }
+  function resumeRefresh(kind, cls) {
+    const zone = q('[data-sh-drop="' + kind + '"]', HUB.root);
+    if (!zone) return;
+    zone.outerHTML = resumeSlot(kind);
+    if (!cls) return;
+    const fresh = q('[data-sh-drop="' + kind + '"]', HUB.root);
+    restartClass(fresh, cls);
+    setTimeout(() => fresh.classList.remove(cls), 1400);
+  }
+  // по чему ИИ пишет письма на площадке без своего места для резюме
+  const RESUME_ON = { habr: 'Хабр Карьере', avito: 'Авито', geekjob: 'GeekJob', getmatch: 'GetMatch' };
+  function resumeInfo(platform) {
+    const st = resumeState() && resumeState().slots.primary;
+    const label = RESUME_ON[platform] || platform;
+    const line = !resumeState() ? 'Загружаю…'
+      : st && st.exists ? 'Основное резюме · ' + st.name + ' · ' + fmtWhen(st.updated_at)
+      : 'Основное резюме не загружено — без него письма не пишутся.';
+    return '<div class="sh-stack" data-sh-resume-info="' + h(platform) + '">' +
+      '<div class="sh-resume-src">' + shIcon('resume', 18) + '<span><b>' + h(line) + '</b><small>Письма и оценка вакансий на ' + h(label) + ' — по нему. Своё резюме с площадки пока не читаем.</small></span></div>' +
+      '<div class="sh-row-btns">' + (st && st.exists ? '<button type="button" class="sh-btn ghost sm" data-sh-action="resume-view" data-kind="primary">Посмотреть текст</button>' : '') +
+      '<button type="button" class="sh-btn outline sm" data-sh-action="goto-resume">' + (st && st.exists ? 'Заменить в Общих' : 'Загрузить в Общих') + '</button></div></div>';
+  }
+  function resumeExtraList() {
+    const extra = (resumeState() && resumeState().extra) || [];
+    return '<div class="sh-stack" data-sh-resume-extra>' +
+      (extra.length ? '<div class="sh-file-list">' + extra.map(f =>
+        '<div class="sh-file">' + shIcon('resume', 15) + '<span>' + h(f.name) + '<small>' + fmtSize(f.size) + '</small></span>' +
+        '<button type="button" class="sh-icon-btn" data-sh-action="resume-extra-delete" data-name="' + h(f.name) + '" aria-label="Удалить ' + h(f.name) + '">' + shUI('trash', 14) + '</button></div>').join('') + '</div>' : '') +
+      resumeSlot('extra') + '</div>';
+  }
+  function linkedinRead() {
+    const pv = resumeState() && resumeState().preview.linkedin;
+    if (!pv) return '<div class="sh-ai-read" data-sh-ai-read></div>';
+    return '<div class="sh-ai-read on" data-sh-ai-read><div class="sh-field-label"><span>Что прочитал ИИ</span><span class="sh-field-hint">' + pv.chars + ' символов</span></div>' +
+      (pv.name ? '<div class="sh-ai-name">' + h(pv.name) + '</div>' : '') +
+      (pv.skills.length ? '<div class="sh-spec-tags">' + pv.skills.map((s, i) => '<span class="sh-tag info" style="--i:' + i + '">' + h(s) + '</span>').join('') + '</div>'
+        : '<div class="sh-empty-line">' + shIcon('tag', 18) + '<span>Навыков не нашёл — проверьте, что PDF с текстом, а не картинкой.</span></div>') + '</div>';
+  }
+  async function resumeReadLinkedin() {
+    const zone = q('[data-sh-drop="linkedin"]', HUB.root);
+    if (zone) zone.classList.add('scanning');
+    try {
+      resumeState().preview.linkedin = await api('/api/resume/preview?kind=linkedin');
+      const box = q('[data-sh-ai-read]', HUB.root);
+      if (box) box.outerHTML = linkedinRead();
+    } catch (e) { /* без превью карточка всё равно рабочая */ }
+    if (zone) zone.classList.remove('scanning');
+  }
+  async function resumeCheck(file) {
+    if (!file) return 'Файл не выбран';
+    if (file.size > 20 * 1024 * 1024) return 'Файл больше 20 МБ — его не примут';
+    const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+    if (String.fromCharCode.apply(null, head) !== '%PDF-') return 'Это не PDF — нужен файл в формате PDF';
+    return '';
+  }
+  function resumeFail(zone, msg) {
+    zone.classList.remove('busy');
+    restartClass(zone, 'bad');
+    setTimeout(() => zone.classList.remove('bad'), 700);
+    const m = q('[data-sh-drop-meta]', zone);
+    if (m) { m.textContent = msg; m.classList.add('err'); }
+  }
+  function resumeSend(url, file, zone) {
+    return new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      x.open('POST', url);
+      x.upload.onprogress = ev => { if (ev.lengthComputable) zone.style.setProperty('--prog', (ev.loaded / ev.total).toFixed(3)); };
+      x.onload = () => {
+        let d = null;
+        try { d = JSON.parse(x.responseText); } catch (e) { /* not json */ }
+        if (x.status < 300) resolve(d); else reject(new Error((d && d.detail) || 'Не загрузилось'));
+      };
+      x.onerror = () => reject(new Error('Нет связи с приложением'));
+      const fd = new FormData();
+      fd.append('file', file);
+      x.send(fd);
+    });
+  }
+  async function resumeUpload(zone, file) {
+    const kind = zone.dataset.shDrop;
+    const err = await resumeCheck(file);
+    if (err) { resumeFail(zone, err); return; }
+    zone.classList.add('busy');
+    restartClass(zone, 'dropped');
+    zone.style.setProperty('--prog', '0');
+    try {
+      if (kind === 'extra') {
+        await resumeSend('/api/telegram/resumes', file, zone);
+        await resumeLoad(true);
+        toastHub('<b>Файл добавлен</b> — ' + h(file.name));
+        return;
+      }
+      const res = await resumeSend('/api/resume/upload?kind=' + kind, file, zone);
+      resumeState().slots[kind] = res.slot;
+      resumeRefresh(kind, 'done');
+      undoToast('<b>' + h(RESUME_META[kind].title) + '</b> — загружено', kind);
+      if (kind === 'linkedin') resumeReadLinkedin();
+      if (kind === 'primary') qa('[data-sh-resume-info]', HUB.root).forEach(el => { el.outerHTML = resumeInfo(el.dataset.shResumeInfo); });
+    } catch (e) { resumeFail(zone, e.message); }
+  }
+  function undoToast(html, kind) {
+    toastHub(html + ' <button type="button" class="sh-toast-btn" data-sh-undo-resume="' + kind + '">Отменить</button>', 5000);
+  }
+  async function resumeUndo(kind) {
+    try {
+      const res = await api('/api/resume/undo?kind=' + kind, 'POST');
+      resumeState().slots[kind] = res.slot;
+      resumeRefresh(kind, 'done');
+      if (kind === 'linkedin') resumeReadLinkedin();
+      toastHub('<b>Вернули прежний файл</b>');
+    } catch (e) { toastHub('<b>Не получилось отменить</b> — ' + h(e.message || '')); }
+  }
+  async function resumeDelete(kind) {
+    try {
+      const res = await api('/api/resume/' + kind, 'DELETE');
+      resumeState().slots[kind] = res.slot;
+      resumeRefresh(kind);
+      if (kind === 'linkedin') { resumeState().preview.linkedin = null; const b = q('[data-sh-ai-read]', HUB.root); if (b) b.outerHTML = linkedinRead(); }
+      undoToast('<b>' + h(RESUME_META[kind].title) + '</b> — убрано', kind);
+    } catch (e) { toastHub('<b>Не убрали</b> — ' + h(e.message || '')); }
+  }
+  async function resumeExtraDelete(btn) {
+    if (!btn.classList.contains('confirm')) { // файл удаляется насовсем — второй нажим подтверждает
+      btn.classList.add('confirm');
+      btn.setAttribute('aria-label', 'Нажмите ещё раз, чтобы удалить');
+      setTimeout(() => btn.classList.remove('confirm'), 3000);
+      return;
+    }
+    try {
+      await api('/api/telegram/resumes/' + encodeURIComponent(btn.dataset.name), 'DELETE');
+      await resumeLoad(true);
+    } catch (e) { toastHub('<b>Не удалили</b> — ' + h(e.message || '')); }
+  }
+  async function resumeView(kind) {
+    openOverlay('<div class="sh-drawer sh-drawer-wide" role="dialog" aria-modal="true" aria-label="Текст резюме">' +
+      '<div class="sh-drawer-head">' + icTile('resume', '#8FA3BF') + '<div class="sh-card-titles"><h2>' + h(RESUME_META[kind].title) + '</h2><p>Тот же текст, по которому ИИ пишет письма</p></div>' +
+      '<button type="button" class="sh-icon-btn" data-sh-action="close-overlay" aria-label="Закрыть">' + shUI('close', 16) + '</button></div>' +
+      '<div class="sh-drawer-body" id="shDrawerBody"><div class="sh-loading"><span class="sh-skeleton"></span><span>Читаю PDF…</span></div></div></div>', false);
+    HUB.ui.drawer = 'resume';
+    const body = q('#shDrawerBody', HUB.root);
+    try {
+      const pv = await api('/api/resume/preview?kind=' + kind);
+      if (!body.isConnected) return;
+      body.innerHTML = (pv.name ? '<div class="sh-ai-name">' + h(pv.name) + '</div>' : '') +
+        (pv.skills.length ? '<div class="sh-spec-tags">' + pv.skills.map((s, i) => '<span class="sh-tag info" style="--i:' + i + '">' + h(s) + '</span>').join('') + '</div>' : '') +
+        (pv.chars ? '<pre class="sh-resume-text">' + h(pv.text) + '</pre>' : '<div class="sh-empty-line">' + shIcon('resume', 18) + '<span>В PDF нет текста — похоже, это картинка. ИИ его не прочитает, сохраните резюме как текстовый PDF.</span></div>');
+    } catch (e) {
+      if (body.isConnected) body.innerHTML = '<div class="sh-empty-line">' + h(e.message || 'Не прочиталось') + '</div>';
+    }
+  }
+  // перетаскивание файла: места «примагничивают» — ближайшее к курсору подсвечено
+  function dragHasFiles(e) { return !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')); }
+  function dropZones() { return HUB.root ? qa('[data-sh-drop]', HUB.root).filter(z => z.offsetParent) : []; }
+  function dragEnd() {
+    document.body.classList.remove('sh-dragging');
+    dropZones().forEach(z => z.classList.remove('near'));
+  }
+  function onDragOver(e) {
+    if (!dragHasFiles(e)) return;
+    const zones = dropZones();
+    if (!zones.length) return;
+    e.preventDefault();
+    document.body.classList.add('sh-dragging');
+    clearTimeout(HUB.ui.dragTimer);
+    HUB.ui.dragTimer = setTimeout(dragEnd, 250); // dragover идёт непрерывно; затих — файл унесли
+    let best = null, bd = Infinity;
+    zones.forEach(z => {
+      const r = z.getBoundingClientRect();
+      const d = Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right), Math.max(r.top - e.clientY, 0, e.clientY - r.bottom));
+      if (d < bd) { bd = d; best = z; }
+    });
+    const near = bd < 140 ? best : null;
+    zones.forEach(z => z.classList.toggle('near', z === near));
+    e.dataTransfer.dropEffect = near ? 'copy' : 'none';
+  }
+  function onDrop(e) {
+    if (!dragHasFiles(e) || !dropZones().length) return;
+    e.preventDefault(); // иначе браузер откроет PDF вместо приложения
+    const zone = dropZones().find(z => z.classList.contains('near'));
+    dragEnd();
+    if (zone) resumeUpload(zone, e.dataTransfer.files[0]);
+  }
+
   function hhExtraFiltersBody() {
     const p = hhParams();
     const workdays = [
@@ -1763,6 +1998,10 @@
     return platformShell('telegram', {
       search: [{ anchor: 'tg-watch', icon: 'filter', color: '#8B5CF6', title: 'Какие посты брать', sub: 'Ключевые слова, стоп-слова и отсев ИИ', body: tgWatchBody(), search: 'telegram парсер ключевые слова стоп-слова ии отсев' }],
       filters: [{ anchor: 'tg-channels', icon: 'channels', color: '#0EA5E9', title: 'Каналы и чаты', sub: 'Откуда брать вакансии', badge: (tg.channels || []).length + ' каналов', body: tgChannelsBody(), search: 'telegram каналы чаты добавить канал' }],
+      resume: [{ anchor: 'tg-resume', icon: 'resume', color: '#8FA3BF', title: 'Резюме для откликов в Telegram', sub: 'Файл уходит HR вместе с сообщением — по языку вакансии',
+        body: '<div class="sh-split">' + resumeSlot('telegram_ru') + resumeSlot('telegram_en') + '</div>' +
+          '<div class="sh-field-label"><span>Ещё файлы</span><span class="sh-field-hint">для кнопки «👋 + 📎»</span></div>' + resumeExtraList(),
+        search: 'telegram резюме pdf русское английское файлы' }],
       messages: [{ anchor: 'tg-auto', icon: 'letter', color: '#F97316', title: 'Первое сообщение HR', sub: 'Лимит, часы активности и шаблон', body: tgAutoBody(), search: 'telegram автосообщения hr лимит часы шаблон приветствие' }]
     });
   }
@@ -1855,6 +2094,7 @@
     if (!isPlatformConnected('habr')) return platformGateHtml('habr');
     const p = HUB.snap.platform.habr_career || {};
     return platformShell('habr', {
+      resume: [{ anchor: 'habr-resume', icon: 'resume', color: '#F59E0B', title: 'По чему ИИ пишет письма', sub: 'Резюме для писем и оценки вакансий', body: resumeInfo('habr'), search: 'резюме pdf письма оценка' }],
       search: [{ anchor: 'habr-search', icon: 'code', color: '#38BDF8', title: 'Должности и специализации', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('habr_career', p) + platformCatalogBody('habr_career'), search: 'хабр ключевые слова специализации каталог' }],
       filters: [{ anchor: 'habr-filters', icon: 'filter', color: '#F59E0B', title: 'Фильтры Хабра', sub: 'Опыт, занятость, зарплата и свежесть',
         body: '<div class="sh-split">' +
@@ -1880,6 +2120,7 @@
     if (!isPlatformConnected('linkedin')) return platformGateHtml('linkedin');
     const p = HUB.snap.platform.linkedin || {};
     return platformShell('linkedin', {
+      resume: [{ anchor: 'li-resume', icon: 'resume', color: '#0A66C2', title: 'Резюме для LinkedIn', sub: 'PDF для Easy Apply и писем на LinkedIn', body: resumeSlot('linkedin') + linkedinRead(), search: 'linkedin резюме pdf easy apply английское' }],
       search: [{ anchor: 'li-search', icon: 'search', color: '#0A66C2', title: 'Должности', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('linkedin', p), search: 'linkedin должности ключевые слова' }],
       filters: [{ anchor: 'li-filters', icon: 'filter', color: '#38BDF8', title: 'Фильтры LinkedIn', sub: 'Где, формат, опыт, занятость и свежесть',
         body: suggestField('platform.linkedin.locations', 'li_geo', 'Страны и города', 'Например, Berlin', { tone: 'amber' }) +
@@ -1898,6 +2139,7 @@
     if (!isPlatformConnected('avito')) return platformGateHtml('avito');
     const p = HUB.snap.platform.avito || {};
     return platformShell('avito', {
+      resume: [{ anchor: 'av-resume', icon: 'resume', color: '#00AAFF', title: 'По чему ИИ пишет письма', sub: 'Резюме для писем и оценки вакансий', body: resumeInfo('avito'), search: 'резюме pdf письма оценка' }],
       search: [{ anchor: 'av-search', icon: 'search', color: '#00AAFF', title: 'Должности', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('avito', p), search: 'авито ключевые слова должности' }],
       filters: [{ anchor: 'av-filters', icon: 'filter', color: '#10B981', title: 'Фильтры Авито', sub: 'Опыт, занятость, график, формат, зарплата',
         body: '<div class="sh-mini-grid sh-mini-grid-3">' +
@@ -1920,6 +2162,7 @@
     if (!isPlatformConnected('geekjob')) return platformGateHtml('geekjob');
     const p = HUB.snap.platform.geekjob || {};
     return platformShell('geekjob', {
+      resume: [{ anchor: 'geekjob-resume', icon: 'resume', color: '#65B762', title: 'По чему ИИ пишет письма', sub: 'Резюме для писем и оценки вакансий', body: resumeInfo('geekjob'), search: 'резюме pdf письма оценка' }],
       search: [{ anchor: 'geekjob-search', icon: 'code', color: '#65B762', title: 'Должности и специализации', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('geekjob', p) + platformCatalogBody('geekjob'), search: 'geekjob ключевые слова специализации теги' }],
       filters: [{ anchor: 'geekjob-filters', icon: 'filter', color: '#65B762', title: 'Фильтры GeekJob', sub: 'Формат, занятость, зарплата и свежесть',
         body: platformFiltersBody('geekjob', p) +
@@ -1940,6 +2183,7 @@
     if (!isPlatformConnected('getmatch')) return platformGateHtml('getmatch');
     const p = HUB.snap.platform.getmatch || {};
     return platformShell('getmatch', {
+      resume: [{ anchor: 'getmatch-resume', icon: 'resume', color: '#8B5CF6', title: 'По чему ИИ пишет письма', sub: 'Резюме для писем и оценки вакансий', body: resumeInfo('getmatch'), search: 'резюме pdf письма оценка' }],
       search: [{ anchor: 'getmatch-search', icon: 'search', color: '#8B5CF6', title: 'Должности и специализации', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('getmatch', p) + platformCatalogBody('getmatch'), search: 'getmatch ключевые слова специализации' }],
       filters: [{ anchor: 'getmatch-filters', icon: 'filter', color: '#8B5CF6', title: 'Фильтры GetMatch', sub: 'Где, опыт, зарплата и свежесть',
         body: '<div class="sh-field">' + fieldLabel('Где и формат') + pills('platform.getmatch.search_locations', GETMATCH_LOCATIONS, p.search_locations || [], true) + '</div>' +
@@ -2242,6 +2486,7 @@
     { tab: 'general', section: 'filters', anchor: 'card-queries', color: '#F59E0B', icon: 'tag', title: 'Запросы и исключения', sub: 'Должности, стоп-слова, компании-исключения', keys: 'запросы должности стоп-слова компании исключения blacklist' },
     { tab: 'general', section: 'filters', anchor: 'card-limits', color: '#22C55E', icon: 'speedometer', title: 'Лимиты и оценка ИИ', sub: 'Порог отсева, балл совпадения, суточные лимиты', keys: 'лимиты оценка ии match score порог балл суточный лимит linkedin' },
     { tab: 'general', section: 'filters', anchor: 'card-letters', color: '#A855F7', icon: 'letter', title: 'Письма', sub: 'Кто пишет, стиль, тон и контакты', keys: 'письма стиль тон голос пожелания контакты свой текст cover letter' },
+    { tab: 'general', section: 'filters', anchor: 'card-resume', color: '#8FA3BF', icon: 'resume', title: 'Моё резюме', sub: 'Основной PDF для писем', keys: 'резюме pdf загрузить заменить cv' },
     { tab: 'general', section: 'app', anchor: 'card-notes', color: '#F97316', icon: 'bolt', title: 'Приложение', sub: 'Тема и первая настройка', keys: 'тема оформление первая настройка мастер' },
     { tab: 'hh', anchor: 'hh-head', color: '#10B981', icon: 'speedometer', title: 'hh.ru: площадка работает и лимит', sub: 'Включить, сегодня N из M, выйти', keys: 'hh.ru лимит в день площадка работает выйти' },
     { tab: 'hh', anchor: 'hh-account', color: '#8FA3BF', icon: 'resume', title: 'Резюме с hh.ru', sub: 'С каким резюме откликаться, поднимать резюме', keys: 'hh.ru резюме поднимать' },
@@ -2249,10 +2494,10 @@
     { tab: 'hh', anchor: 'hh-salary', drawer: 'hh-salary', color: '#22C55E', icon: 'wallet', title: 'Зарплата на hh', sub: 'Минимум, валюта, вилка', keys: 'hh зарплата вилка валюта' },
     { tab: 'hh', anchor: 'hh-geo', drawer: 'hh-geo', color: '#06B6D4', icon: 'geo', title: 'География и формат hh', sub: 'Город, переезд, удалёнка', keys: 'hh география город удалёнка переезд формат' },
     { tab: 'hh', anchor: 'hh-conditions', drawer: 'hh-conditions', color: '#0EA5E9', icon: 'briefcase', title: 'Условия и график hh', sub: 'Занятость, опыт, свежесть', keys: 'hh условия график занятость опыт свежесть' },
-    { tab: 'hh', anchor: 'hh-profile', drawer: 'hh-profile', color: '#6366F1', icon: 'resume', title: 'Профиль и отбор hh', sub: 'Режим, стоп-слова, компании', keys: 'hh профиль отбор стоп-слова компании режим' },
     { tab: 'hh', anchor: 'hh-schedule', color: '#F97316', icon: 'calendar', title: 'Когда откликаться на hh', sub: 'Дни и часы заходов', keys: 'hh расписание дни часы заходы' },
     { tab: 'hh', anchor: 'hh-chat', color: '#F97316', icon: 'letter', title: 'Чат с работодателем hh', sub: 'Автоответ ботам и уведомления', keys: 'hh чат автоответ боты уведомления прощание напоминание' },
-    { tab: 'hh', anchor: 'hh-extra', color: '#0EA5E9', icon: 'filter', title: 'Дополнительные фильтры hh', sub: 'Рабочие дни, метки, ID, даты и координаты', keys: 'hh фильтры рабочие дни метки id ролей компаний даты координаты карта премиум' },
+    { tab: 'hh', anchor: 'hh-near', color: '#10B981', icon: 'geo', title: 'Искать рядом', sub: 'Точка на карте, метро или адрес и радиус', keys: 'hh рядом карта радиус метро адрес расстояние' },
+    { tab: 'hh', anchor: 'hh-extra', color: '#0EA5E9', icon: 'filter', title: 'Редкие фильтры hh', sub: 'Рабочие дни, метки, роли, компании, отрасли, метро', keys: 'hh рабочие дни метки роли компании отрасли метро премиум' },
     
     { tab: 'telegram', anchor: 'telegram-head', color: '#0EA5E9', icon: 'shield', title: 'Telegram: площадка работает', sub: 'Сбор постов и выход из аккаунта', keys: 'telegram аккаунт сессия выйти парсер' },
     { tab: 'telegram', anchor: 'tg-watch', color: '#8B5CF6', icon: 'filter', title: 'Парсер и фильтры постов', sub: 'Ключевые слова, стоп-слова, ИИ-отсев', keys: 'telegram парсер фильтры постов слова ии' },
@@ -2357,6 +2602,12 @@
     mountPlatformAuth();
     if (HUB.ui.tab === 'hh') loadHhCounts();
     sugHydrate();
+    if (q('[data-sh-drop], [data-sh-resume-info]', panel)) {
+      resumeLoad().then(() => {
+        const li = resumeState() && resumeState().slots.linkedin;
+        if (q('[data-sh-ai-read]', panel) && li && li.exists && !resumeState().preview.linkedin) resumeReadLinkedin();
+      });
+    }
     updateTabsDOM();
   }
   function rerenderKeepScroll(animate) {
@@ -2843,6 +3094,11 @@
     if (action === 'letter-preview') { letterPreview(button); return; }
     if (action === 'rule-add') { addRule(button.dataset.rule); return; }
     if (action === 'near-clear') { nearSet(null, null, 0, ''); return; }
+    if (action === 'resume-pick') { q('[data-sh-drop-input]', button.closest('[data-sh-drop]')).click(); return; }
+    if (action === 'resume-view') { resumeView(button.dataset.kind); return; }
+    if (action === 'resume-delete') { resumeDelete(button.dataset.kind); return; }
+    if (action === 'resume-extra-delete') { resumeExtraDelete(button); return; }
+    if (action === 'goto-resume') { openSearchResult(SEARCH_INDEX.findIndex(x => x.anchor === 'card-resume')); return; }
     if (action === 'strict-preset') { setStrictness(Number(button.dataset.v), true); return; }
     if (action === 'toggle-total-limit') {
       const l = HUB.snap.limits;
@@ -3086,6 +3342,8 @@
   function handleClick(e) {
     if (!HUB.root) return;
     const target = e.target;
+    const undoBtn = target.closest && target.closest('[data-sh-undo-resume]');
+    if (undoBtn) { q('#shToast').classList.remove('show'); resumeUndo(undoBtn.dataset.shUndoResume); return; }
     const inHub = target.closest && (target.closest('#shOverlay') || target.closest('#shPalette') || target.closest('.sh-wrap'));
     if (!inHub) {
       return;
@@ -3096,6 +3354,8 @@
     const result = target.closest('[data-sh-result]');
     if (result) { openSearchResult(Number(result.dataset.shResult)); return; }
     if (sugClick(target)) return;
+    const dropEl = target.closest('[data-sh-drop]');
+    if (dropEl && target.tagName !== 'INPUT' && !target.closest('[data-sh-action]')) { q('[data-sh-drop-input]', dropEl).click(); return; }
     const mapEl = target.closest('[data-sh-map]');
     if (mapEl && !mapEl.classList.contains('failed')) { nearMapClick(mapEl, e); return; }
 
@@ -3298,6 +3558,7 @@
     if (!HUB.root) return;
     const t = e.target;
     if (t.matches && t.matches('[data-sh-near-radius]')) { nearRadiusInput(t, true); return; }
+    if (t.matches && t.matches('[data-sh-drop-input]')) { const f = t.files[0]; t.value = ''; resumeUpload(t.closest('[data-sh-drop]'), f); return; }
     if (t.closest && t.closest('#shOverlay')) {
       if (t.matches('[data-sh-draft-select]')) {
         const key = t.dataset.shDraftSelect;
@@ -3599,6 +3860,8 @@
     document.addEventListener('change', handleChange);
     document.addEventListener('submit', handleSubmit);
     document.addEventListener('keydown', handleKeydown);
+    document.addEventListener('dragover', onDragOver);
+    document.addEventListener('drop', onDrop);
     // тайл карты не загрузился — показываем запасной путь (метро или адрес)
     document.addEventListener('error', e => { const m = e.target.closest && e.target.closest('[data-sh-map]'); if (m) m.classList.add('failed'); }, true);
     window.addEventListener('resize', () => requestAnimationFrame(updateLens));
