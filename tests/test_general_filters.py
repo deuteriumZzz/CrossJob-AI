@@ -169,11 +169,11 @@ def test_profession_experience_not_total():
         "experience": [
             {"position": "Backend-разработчик (Python)", "start": "2024-12-01", "end": "2026-10-01"},
             {"position": "2-й помощник капитана", "start": "2022-06-01", "end": "2023-05-01"},
-            {"position": "Аналитик", "industries": [{"id": "7.540"}], "start": "2020-01-01", "end": "2020-07-01"},
         ],
     }
-    months = ai_config.profession_months(resume)
-    assert months == 22 + 6
+    assert ai_config.profession_months(resume) == 22  # без ИИ: по заголовку резюме
+    # профессия любая: ищем капитаном — считается морской стаж
+    assert ai_config.profession_months(resume, positions=["Помощник капитана"]) == 11
     assert ai_config.months_text(22) == "1 год 10 мес."
     assert ai_config.parse_months("1 год 10 мес.") == 22 and ai_config.parse_months("6") == 72
 
@@ -199,3 +199,31 @@ def test_hh_experience_queue_follows_profession():
     assert F.hh_experience_queue({}, 22) == []  # уровни не выбраны — все вакансии
     p = _with_general({"general": hh_general(junior_middle, 22)})
     assert p["experiences"][0] == "between1And3"
+
+
+def test_profession_by_ai_follows_searched_positions(tmp_path, monkeypatch):
+    from src.hh_engine import ai_config
+
+    resume = {
+        "title": "Python-разработчик", "total_experience": {"months": 66},
+        "experience": [
+            {"position": "Backend-разработчик (Python)", "start": "2024-12-01", "end": "2026-10-01"},
+            {"position": "2-й помощник капитана", "start": "2022-06-01", "end": "2023-05-01"},
+        ],
+    }
+    calls = []
+
+    def fake_ask(_dir, _system, user):
+        calls.append(user)
+        return '{"relevant": [1]}' if "Капитан" in user else '{"relevant": [0]}'
+
+    monkeypatch.setattr(ai_config, "ask", fake_ask)
+    assert ai_config.profession(tmp_path, resume, ["Python Developer"]) == 22
+    assert ai_config.profession(tmp_path, resume, ["Python Developer"]) == 22
+    assert len(calls) == 1  # кэш до смены должностей
+    assert ai_config.load_profile(tmp_path)["years"] == "1 год 10 мес."
+    assert ai_config.profession(tmp_path, resume, ["Капитан"]) == 11
+    assert ai_config.load_profile(tmp_path)["years"] == "11 мес."  # автозначение следует
+    ai_config.save_profile(tmp_path, {"years": "5 лет"})  # руками — не трогаем
+    ai_config.profession(tmp_path, resume, ["Python Developer"])
+    assert ai_config.load_profile(tmp_path)["years"] == "5 лет"

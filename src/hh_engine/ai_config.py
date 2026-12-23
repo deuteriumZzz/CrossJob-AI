@@ -579,29 +579,103 @@ PROFILE = {
 _WORD = re.compile(r"[a-zа-яё]{4,}")
 
 
-def profession_months(resume: dict[str, Any], today: date | None = None) -> int:
-    """Стаж в профессии по местам работы резюме hh, а не total_experience
-    (тот складывает всё — у моряка, ставшего разработчиком, это не стаж
-    разработчика). В профессии — место из отрасли «Информационные
-    технологии» (id 7.*) или с должностью, похожей на заголовок резюме."""
+def _job_months(job: dict[str, Any], today: date) -> int:
+    try:
+        start = date.fromisoformat(str(job["start"])[:10])
+        end = date.fromisoformat(str(job["end"])[:10]) if job.get("end") else today
+    except (KeyError, ValueError):
+        return 0
+    return max(0, (end.year - start.year) * 12 + end.month - start.month)
+
+
+def profession_months(
+    resume: dict[str, Any], today: date | None = None, positions: list[str] | None = None
+) -> int:
+    """Запасное правило без ИИ — стаж в профессии по местам работы, а не
+    total_experience (тот складывает всё подряд). В профессии — место, чья
+    должность похожа на искомые должности (без них — на заголовок резюме).
+    Профессия любая: ищешь капитаном — считается морской стаж."""
     jobs = resume.get("experience") or []
     if not jobs:
         return int((resume.get("total_experience") or {}).get("months") or 0)
-    title = set(_WORD.findall((resume.get("title") or "").lower()))
+    target = [p for p in positions or [] if str(p).strip()] or [resume.get("title") or ""]
+    words = set(_WORD.findall(" ".join(target).lower()))
     today = today or date.today()
     total = 0
     for job in jobs:
-        it = any(str(i.get("id", "")).startswith("7.") for i in job.get("industries") or [])
-        if not (it or title & set(_WORD.findall((job.get("position") or "").lower()))):
-            continue
-        try:
-            start = date.fromisoformat(str(job["start"])[:10])
-            end = date.fromisoformat(str(job["end"])[:10]) if job.get("end") else today
-        except (KeyError, ValueError):
-            continue
-        # ponytail: пересечения мест не вычитаем — у одного человека редки
-        total += max(0, (end.year - start.year) * 12 + end.month - start.month)
+        if words & set(_WORD.findall((job.get("position") or "").lower())):
+            # ponytail: пересечения мест не вычитаем — у одного человека редки
+            total += _job_months(job, today)
     return total
+
+
+_PROFESSION_PROMPT = (
+    "Ты оцениваешь опыт кандидата для конкретной профессии. Верни строго "
+    'JSON-объект {"relevant": [номера мест работы]} — только места, где '
+    "работа по сути относится к искомой профессии: те же задачи и навыки. "
+    "Другая профессия не считается, даже если там пригодились похожие "
+    "навыки. Даты не пересчитывай — нужны только номера."
+)
+
+
+def profession(
+    config_dir: Path, resume: dict[str, Any], positions: list[str], today: date | None = None
+) -> int:
+    """Стаж в искомой профессии: ИИ читает места работы резюме и отбирает
+    те, что относятся к должностям из «Общих» (месяцы считает код, не
+    модель). Ответ кэшируется в profession.json, пока не изменились
+    должности или места работы; без ИИ — правило profession_months."""
+    jobs = resume.get("experience") or []
+    target = [p for p in positions if str(p).strip()] or [resume.get("title") or ""]
+    key = json.dumps(
+        [target, [[j.get("position"), j.get("start"), j.get("end")] for j in jobs]],
+        ensure_ascii=False,
+    )
+    path = config_dir / "profession.json"
+    cache = json.loads(path.read_text("utf-8")) if path.exists() else {}
+    if cache.get("key") == key:
+        return int(cache["months"])
+    today = today or date.today()
+    picked = None
+    if jobs:
+        lines = "\n".join(
+            f"{i}. {j.get('position')} — {j.get('company')} "
+            f"({j.get('start')} – {j.get('end') or 'сейчас'}): {(j.get('description') or '')[:400]}"
+            for i, j in enumerate(jobs)
+        )
+        try:
+            text = ask(config_dir, _PROFESSION_PROMPT, f"Искомая профессия: {', '.join(target)}\n\nМеста работы:\n{lines}")
+            data = json.loads(text[text.index("{") : text.rindex("}") + 1])
+            picked = sorted({int(i) for i in data.get("relevant") or [] if 0 <= int(i) < len(jobs)})
+        except Exception:  # noqa: BLE001 — без нейросети работает правило
+            picked = None
+    months = (
+        sum(_job_months(jobs[i], today) for i in picked)
+        if picked is not None
+        else profession_months(resume, today, target)
+    )
+    _sync_profile_years(config_dir, resume, cache.get("text"), months_text(months) if months else "")
+    path.write_text(
+        json.dumps(
+            {"key": key, "months": months, "text": months_text(months) if months else "",
+             "by": "ai" if picked is not None else "rule", "positions": target,
+             "jobs": [jobs[i].get("position") for i in picked] if picked is not None else None},
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    return months
+
+
+def _sync_profile_years(config_dir: Path, resume: dict[str, Any], old_auto: str | None, new: str) -> None:
+    """Стаж в анкете бота следует за расчётом, пока его не правили руками:
+    пусто, прошлое автозначение или старый общий стаж round(total/12)."""
+    saved = load_profile(config_dir)
+    current = saved.get("years", "")
+    total = (resume.get("total_experience") or {}).get("months")
+    auto = {"", old_auto or ""} | ({str(round(total / 12))} if total else set())
+    if new and current in auto and current != new:
+        save_profile(config_dir, {**saved, "years": new})
 
 
 def months_text(months: int) -> str:

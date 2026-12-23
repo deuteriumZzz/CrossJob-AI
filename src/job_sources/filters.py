@@ -191,6 +191,7 @@ def hh_general(preferences: dict, months: Optional[int] = None) -> dict:
     сохранённых параметров hh — своих копий этих пунктов у hh больше нет."""
     return {
         "positions": [str(p).strip() for p in preferences.get("positions") or [] if str(p).strip()],
+        "levels": levels(preferences),
         "fmt": work_formats(preferences),
         "experiences": hh_experience_queue(preferences, months),
         "employment_values": hh_employment(preferences),

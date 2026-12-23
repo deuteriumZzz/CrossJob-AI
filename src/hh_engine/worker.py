@@ -33,6 +33,7 @@ from hh_applicant_tool.utils.logging import logger
 from src.job import Job
 from src.job_sources.apply_pacing import wait_before_apply
 from src.job_sources.applied_log import AppliedLog
+from src.job_sources.filters import hh_experience_queue
 from src.hh_engine import ai_config, chats, commands, journal as notes
 
 # Каталог конфига hh текущего процесса: запросы ИИ из hh-applicant-tool
@@ -161,6 +162,23 @@ def _area_ids(tree: list[dict[str, Any]]) -> dict[str, str]:
         ids.setdefault(area["name"].lower(), area["id"])
         queue.extend(area.get("areas") or [])
     return ids
+
+
+def _with_queue(config_dir: str, params: dict[str, Any], ask: Callable[..., str], tool_cls: type) -> dict[str, Any]:
+    """Перед поиском ИИ читает места работы резюме hh и решает, сколько
+    стажа именно в искомой профессии (ai_config.profession, кэш до смены
+    должностей); первой идёт категория опыта hh под этот стаж. Стаж,
+    вписанный в анкету руками, главнее расчёта."""
+    general = params.get("general")
+    if not isinstance(general, dict) or not general.get("levels") or not params.get("resume_id"):
+        return params
+    try:
+        resume = _open(config_dir, ask, tool_cls).api_client.get(f"/resumes/{params['resume_id']}")
+        ai_config.profession(Path(config_dir), resume, general.get("positions") or [])
+    except Exception:  # noqa: BLE001 — без резюме очередь по анкете, как была
+        logger.warning("стаж в профессии не пересчитан", exc_info=True)
+    months = ai_config.parse_months(ai_config.load_profile(Path(config_dir)).get("years", ""))
+    return {**params, "experiences": hh_experience_queue({"levels": general.get("levels") or []}, months)}
 
 
 def _with_general(params: dict[str, Any]) -> dict[str, Any]:
@@ -588,7 +606,7 @@ def search(
     ai_config.set_notify(lambda text: emit(event={"notice": text}))
     send = params.get("send") is True
     left = int(params.get("limit") or 10) if send else 0
-    params = _with_general(params)
+    params = _with_queue(config_dir, _with_general(params), ask, tool_cls)
     passes = _passes(params, ask, emit, config_dir, tool_cls)
     ai_config.set_letters(Path(config_dir), params)
     has_ai = ai_config.set_rules(
