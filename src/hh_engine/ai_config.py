@@ -16,6 +16,14 @@ import tomli_w
 
 from src.libs.resume_and_cover_builder.anti_ai_rules import ANTI_AI_STRUCTURE_RU
 
+# Анкеты и формы из чатов собирает наш агент на доску «Анкеты», поэтому
+# вместо заводского «нет времени» обещаем заполнить. Подменяем в модуле:
+# его run() берёт промпт по умолчанию из этого имени.
+reply_chats.DEFAULT_SYSTEM_PROMPT = reply_chats.DEFAULT_SYSTEM_PROMPT.replace(
+    "ответь, что у тебя нет времени на это.",
+    "ответь, что заполнишь в ближайшее время.",
+)
+
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 MODEL = "gemini-3.1-flash-lite"
 

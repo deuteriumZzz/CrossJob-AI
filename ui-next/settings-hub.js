@@ -1389,12 +1389,27 @@
   }
   function hhMessagesBody() {
     const sched = HUB.snap.hh.schedule;
-    return toggleRow('hh.schedule.reply', 'Отвечать чат-ботам работодателей', 'нужна подключённая нейросеть; людям отвечаете вы', sched.reply) +
+    const bots = !!sched.reply;
+    const opts = [['off', 'Не переписываться', 'ИИ только откликается, переписку ведёте вы — безопаснее всего'], ['bots', 'Только с чат-ботами', 'ИИ отвечает роботам работодателей, людям — вы · рекомендуем']];
+    return '<div class="sh-field">' + fieldLabel('Переписка', replierLine(sched)) +
+      '<div class="sh-choice2" data-sh-group="hh.schedule.reply">' + opts.map(o => {
+        const on = (o[0] === 'bots') === bots;
+        return '<button type="button" class="sh-choice' + (on ? ' on' : '') + '" data-sh-choose="hh.schedule.reply" data-sh-value="' + o[0] + '" aria-pressed="' + on + '"><b>' + h(o[1]) + '</b><small>' + h(o[2]) + '</small></button>';
+      }).join('') + '</div></div>' +
+      (bots ? toggleRow('hh.schedule.remind', 'Напоминать о себе, если 2 дня тишина', 'ИИ напишет работодателю, если тот не ответил', sched.remind) : '') +
       toggleRow('hh.schedule.notify', 'Сообщать о новых ответах', 'раз в полчаса проверять чаты', sched.notify) +
       '<details class="sh-adv"><summary>Тексты автоответов</summary><div class="sh-stack">' +
       textareaField('hh.schedule.chat_farewell', sched.chat_farewell || '', 2, 'Если работодатель отказал…', 'Прощальное сообщение') +
-      textareaField('hh.schedule.chat_bump', sched.chat_bump || '', 2, 'Если диалог затих…', 'Напоминание о себе') +
+      textareaField('hh.schedule.chat_bump', sched.chat_bump || '', 2, 'Например: коротко, без извинений', 'Пожелания к напоминанию о себе') +
       '</div></details>';
+  }
+  // K4: работает ли автоответчик — одной строкой
+  function replierLine(sched) {
+    if (!sched.reply) return '';
+    const r = sched.replier || {};
+    const since = r.started ? new Date(r.started).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '';
+    const text = { wait: 'автоответчик работает' + (since ? ' с ' + since : ''), captcha: 'автоответчик ждёт капчу', code: 'автоответчик ждёт код входа', input: 'автоответчик ждёт ответа', error: 'автоответчик остановился с ошибкой' }[r.stage] || 'автоответчик запустится в течение минуты';
+    return '<span class="sh-field-hint">' + h(text) + '</span>';
   }
   function hhExtraFiltersBody() {
     const p = hhParams();
@@ -1449,7 +1464,7 @@
         '</div>'
       ],
       resume: [{ anchor: 'hh-account', icon: 'resume', color: '#8FA3BF', title: 'Резюме с hh.ru', sub: 'С каким резюме откликаться', body: hhAccountBody(), search: 'hh.ru резюме поднимать' }],
-      messages: [{ anchor: 'hh-chat', icon: 'letter', color: '#F97316', title: 'Чат с работодателем', sub: 'Автоответ ботам и уведомления', body: hhMessagesBody(), search: 'hh чат автоответ боты уведомления прощание напоминание' }],
+      messages: [{ anchor: 'hh-chat', icon: 'letter', color: '#F97316', title: 'Чат с работодателем', sub: 'Переписка, напоминания и уведомления', body: hhMessagesBody(), search: 'hh чат переписка автоответ боты уведомления прощание напоминание' }],
       schedule: [{ anchor: 'hh-schedule', icon: 'calendar', color: '#F97316', title: 'Когда откликаться', sub: 'Дни и часы заходов', body: hhScheduleBody(), search: 'расписание hh дни часы заходы' }],
       more: [{ anchor: 'hh-extra', icon: 'filter', color: '#0EA5E9', title: 'Редкие фильтры hh.ru', sub: 'Рабочие дни, метки, координаты', body: hhExtraFiltersBody(), search: 'hh фильтры рабочие дни сменность метки id ролей компаний даты координаты карта no_magic премиум' }]
     });
@@ -2440,9 +2455,6 @@
       return;
     }
     if (path === 'telegram.active_hours_start') { /* not toggle */ }
-    if (path === 'hh.schedule.reply' && next && !HUB.snap.llm.api_key_previews) {
-      /* сервер сам проверит, покажем ошибку при сохранении */
-    }
     queuePathSave(path, 0);
     if (path.startsWith('sources.') || path === 'hh.schedule.apply') {
       const row = btn.closest('.sh-dist-row');
@@ -2476,6 +2488,7 @@
     const old = getPath(HUB.snap, path);
     let value = coerceValue(path, rawValue, old);
     if (path.startsWith('limits.cover_letter_')) value = String(rawValue);
+    if (path === 'hh.schedule.reply') value = rawValue === 'bots';
     if (path === 'platform.habr_career.qualification' || path === 'platform.habr_career.employment_type' || path === 'platform.linkedin.sort_by' || path === 'platform.avito.qualification' || path === 'platform.avito.employment_type' || path === 'platform.avito.schedule' || path === 'llm.mode' || path === 'llm.provider' || path === 'llm.model') {
       value = String(rawValue);
     }
@@ -2495,6 +2508,10 @@
       if (hint && m) hint.textContent = m[1];
     }
     queuePathSave(path, 0);
+    if (path === 'hh.schedule.reply') {
+      const cardBody = q('#hh-chat .sh-card-body', HUB.root);
+      if (cardBody) cardBody.innerHTML = hhMessagesBody();
+    }
     if (path === 'limits.cover_letter_mode') {
       const cardBody = q('[data-sh-anchor="card-letters"] .sh-card-body', HUB.root);
       if (cardBody) cardBody.innerHTML = lettersBody();

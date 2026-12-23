@@ -182,7 +182,7 @@ def replies(config_dir: Path, replier: Any, now: datetime) -> None:
         return
     data["reply_started"] = now.isoformat()
     save(config_dir, data)
-    replier.run(config_dir, _REPLY)
+    replier.run(config_dir, {**_REPLY, "remind": bool(data.get("remind"))})
 
 
 def start(

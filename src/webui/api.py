@@ -411,6 +411,9 @@ def _hh_continuous() -> tuple[bool, int]:
     )
 
 
+_hh_reply = HHSession(log="reply.log")  # автоответчик чатов hh
+
+
 @asynccontextmanager
 async def _lifespan(_app):
     _start_mail_ticker()
@@ -418,7 +421,7 @@ async def _lifespan(_app):
         _data_folder / "hh",
         _hh,
         _hh_news,
-        HHSession(log="reply.log"),
+        _hh_reply,
         extra=_hh_letter_defaults,
         continuous=_hh_continuous,
     )
@@ -689,9 +692,6 @@ def get_status(ctx: AppContext = Depends(get_ctx)) -> dict:
                 # false, фронтенд их там и не показывает (см. app.js).
                 "auto_reply": bool(source_config.get("auto_reply")),
                 "auto_bump_resume": bool(source_config.get("auto_bump_resume")),
-                "chat_cover_letter_followup": bool(
-                    source_config.get("chat_cover_letter_followup")
-                ),
                 "reminder_follow_up_days": source_config.get(
                     "reminder_follow_up_days", 7
                 ),
@@ -3512,7 +3512,6 @@ class SourceSettingsUpdate(BaseModel):
     # остальных площадок игнорируется тем же паттерном, что auto_reply
     # у HH.
     remote_only: Optional[bool] = None
-    chat_cover_letter_followup: Optional[bool] = None
     reminder_follow_up_days: Optional[int] = None
     auto_reminder: Optional[bool] = None
     schedule_enabled: Optional[bool] = None
@@ -3575,7 +3574,6 @@ def post_settings(
         "remote_only",
         "qualification",
         "employment_type",
-        "chat_cover_letter_followup",
         "reminder_follow_up_days",
         "auto_reminder",
         "schedule_enabled",
@@ -6876,7 +6874,15 @@ def _hh_schedule_public(ctx: AppContext) -> dict:
         "params": data.get("params") or {},
         "chat_farewell": data.get("chat_farewell") or "",
         "chat_bump": data.get("chat_bump") or "",
+        "remind": bool(data.get("remind")),
+        "replier": _replier_state(data),
     }
+
+
+def _replier_state(data: dict) -> dict:
+    """K4: работает ли автоответчик чатов — без чтения логов."""
+    stage = _hh_reply.status(_data_folder / "hh")["stage"]
+    return {"stage": stage, "started": data.get("reply_started") or ""}
 
 
 def _hh_resumes_public(ctx: AppContext) -> tuple[bool, list[dict]]:
@@ -7049,6 +7055,7 @@ class HubHHUpdate(BaseModel):
     params: Optional[dict[str, Any]] = None
     chat_farewell: Optional[str] = Field(None, max_length=300)
     chat_bump: Optional[str] = Field(None, max_length=1000)
+    remind: Optional[bool] = None
 
     @field_validator("days", "hours")
     @classmethod
@@ -7068,7 +7075,7 @@ def post_settings_hh(body: HubHHUpdate, ctx: AppContext = Depends(get_ctx)) -> d
     current = hh_schedule.load(folder)
     public = _hh_schedule_public(ctx)
     merged = {**current}
-    for field in ("notify", "apply", "bump", "reply", "per_day", "days", "hours", "chat_farewell", "chat_bump"):
+    for field in ("notify", "apply", "bump", "reply", "remind", "per_day", "days", "hours", "chat_farewell", "chat_bump"):
         value = getattr(body, field)
         if value is not None:
             merged[field] = value

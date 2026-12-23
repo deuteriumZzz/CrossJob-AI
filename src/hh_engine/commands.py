@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable, cast
 
+from hh_applicant_tool.operations import reply_chats
 from hh_applicant_tool.tool import HHApplicantTool
 
 from src.hh_engine import ai_config
@@ -94,6 +95,22 @@ class _Lines(io.TextIOBase):
         return len(text)
 
 
+def _no_reminders() -> None:
+    """Модуль напоминает о себе раньше проверки «только боты», и
+    напоминание получают живые рекрутеры. Без «Напоминать о себе» чаты,
+    где последнее сообщение моё, не трогаем. Процесс воркера — отдельный
+    на каждый запуск, поэтому подмена класса никуда не протекает."""
+    original = reply_chats.Operation.is_processable
+    if getattr(original, "_no_reminders", False):
+        return
+
+    def is_processable(self, chat) -> bool:
+        return not chat.last_is_mine and original(self, chat)
+
+    is_processable._no_reminders = True
+    reply_chats.Operation.is_processable = is_processable
+
+
 def run(
     config_dir: str,
     request: dict[str, Any],
@@ -123,6 +140,11 @@ def run(
         emit(done=True)
         return
 
+    if name == "reply-chats":
+        # промпт чата пересобираем: в старом конфиге могло остаться «нет времени»
+        ai_config.save_profile(Path(config_dir), ai_config.load_profile(Path(config_dir)))
+        if not request.get("remind"):
+            _no_reminders()
     console_input = builtins.input
     builtins.input = lambda prompt="": ask("input", prompt=str(prompt))
     out = _Lines(emit)
