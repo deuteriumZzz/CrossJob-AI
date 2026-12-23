@@ -161,8 +161,11 @@ ANSWER_PROMPT = (
     "для many — точные тексты options через « | »; для check — «да» или "
     "«нет». "
     "confidence — от 0 до 100, насколько ответ подтверждён фактами. Если "
-    "фактов нет, value — пустая строка и confidence 0."
+    "фактов нет, value — пустая строка и confidence 0. Добавь source: "
+    "«resume» — ответ прямо из резюме, «profile» — из анкеты кандидата, "
+    "«inferred» — вывел из фактов, сказано не прямо."
 )
+SOURCES = ("resume", "profile", "inferred")
 
 
 def settings(config: dict) -> dict:
@@ -194,7 +197,8 @@ def decide(prefs: dict, missing: int, confidences: list[int], known_site: bool) 
     return "submit" if min(confidences, default=100) >= prefs["form_conf"] else "check"
 
 
-def parse_answers(text: str) -> dict[int, tuple[str, int]]:
+def parse_answers(text: str) -> dict[int, tuple[str, int, str]]:
+    """i → (ответ, уверенность, откуда: resume | profile | inferred | "")."""
     try:
         data = json.loads(text[text.index("[") : text.rindex("]") + 1])
     except ValueError:
@@ -204,7 +208,8 @@ def parse_answers(text: str) -> dict[int, tuple[str, int]]:
         try:
             value = str(item.get("value") or "").strip()
             conf = max(0, min(100, int(item.get("confidence") or 0)))
-            out[int(item["i"])] = (value, conf)
+            src = str(item.get("source") or "")
+            out[int(item["i"])] = (value, conf, src if src in SOURCES else "")
         except (AttributeError, KeyError, TypeError, ValueError):
             continue
     return out
@@ -327,22 +332,29 @@ _SUBMIT_NOTES = {
 }
 
 
-def fill_pages(driver, answer: Callable[[list[dict]], dict[int, tuple[str, int]]], log: dict[str, str],
-               progress: Callable[[str], None] = lambda note: None) -> tuple[int, list[int]]:
+def fill_pages(driver, answer: Callable[[list[dict]], dict[int, tuple]], log: dict[str, str],
+               progress: Callable[[str], None] = lambda note: None,
+               fields: Optional[list[dict]] = None) -> tuple[int, list[int]]:
     """Заполняет страницу за страницей до последней (с «Отправить»).
     Возвращает (сколько обязательных без ответа, уверенности ответов);
-    ответы пишет в log: подпись вопроса → ответ; progress — текущий шаг."""
+    ответы пишет в log: подпись вопроса → ответ; progress — текущий шаг;
+    fields — копия формы для чата: вопрос, тип, варианты, ответ, уверенность, откуда."""
     missing, confidences = 0, []
+    fields = [] if fields is None else fields
     for page in range(MAX_PAGES):
         questions = driver.execute_script(_QUESTIONS_JS) or []
+        rows = [{"label": q["label"], "kind": q.get("kind", "text"), "options": q.get("options") or [],
+                 "required": q.get("required", True), "value": "", "conf": 0, "src": "", "page": page + 1} for q in questions]
+        fields.extend(rows)
         if questions:
             progress(f"Подбираю ответы на {len(questions)} вопр." + (f" · страница {page + 1}" if page else ""))
         answers = answer(questions) if questions else {}
-        for q in questions:
-            value, conf = answers.get(q["i"], ("", 0))
+        for q, row in zip(questions, rows):
+            value, conf, *rest = answers.get(q["i"], ("", 0))
             if value and driver.execute_script(_FILL_JS, q["i"], value):
                 confidences.append(conf)
                 log[q["label"]] = value
+                row.update(value=value, conf=conf, src=rest[0] if rest else "")
             elif q.get("required", True):
                 missing += 1
         progress(f"Заполнил ответов: {len(log)}")
@@ -385,9 +397,12 @@ def process(
             return {}
 
     log: dict[str, str] = {}
-    store.set(link, note="Читаю вопросы", answers={})
-    # шаг и ответы пишем по ходу — чат показывает их вживую
-    missing, confidences = fill_pages(driver, by_ai, log, lambda note: store.set(link, note=note, answers=dict(log)))
+    fields: list[dict] = []
+    store.set(link, note="Читаю вопросы", answers={}, fields=[])
+    # шаг, вопросы и ответы пишем по ходу — чат показывает живую копию формы
+    missing, confidences = fill_pages(driver, by_ai, log,
+                                      lambda note: store.set(link, note=note, answers=dict(log), fields=[dict(f) for f in fields]), fields)
+    base["fields"] = fields
     confidence = min(confidences, default=100)
     base["answers"] = log  # для «Проверьте»: окно откроется уже с этими ответами
     verdict = decide(prefs, missing, confidences, site_of(link) in store.known_sites())
@@ -409,6 +424,18 @@ def process(
         return store.set(link, **base, state="gone", by="agent", confidence=confidence, note="Агент отправил сам")
     said(f"Не смог отправить · {who}", _SUBMIT_NOTES[result], confidence)
     return store.set(link, **base, state="need", confidence=confidence, note=_SUBMIT_NOTES[result])
+
+
+def set_answer(store: FormStore, link: str, label: str, value: str) -> dict:
+    """Правка ответа из чата: «Проверить» откроет форму уже с ним."""
+    rec = store.all().get(link)
+    if rec is None:
+        raise KeyError(link)
+    answers = {**(rec.get("answers") or {}), label: value}
+    if not value:
+        answers.pop(label, None)
+    fields = [{**f, "value": value, "conf": 100, "src": "you"} if f.get("label") == label else f for f in rec.get("fields") or []]
+    return store.set(link, answers=answers, fields=fields)
 
 
 def fill_saved(driver, link: str, answers: dict[str, str]) -> None:

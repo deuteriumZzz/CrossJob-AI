@@ -722,3 +722,24 @@ div.ah-act-head { cursor: default; }
 .ah-j-why { display: inline-flex; align-items: flex-start; gap: 5px; color: #C9CDD6; font-size: 12.5px; line-height: 1.4; }
 .ah-j-why svg { flex: none; margin-top: 2px; color: #FBBF24; }
 .ah-j-t small { color: #6E7483; font-size: 11px; }
+
+/* ── живая анкета: вопрос, ответ печатается, откуда взят ── */
+.ah-act-ans.is-form > div { display: flex; flex-direction: column; gap: 4px; }
+.ah-fq dt i { color: #FF7A6E; font-style: normal; margin-left: 3px; }
+.ah-fq dd { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.ah-fq-v { flex: 1 1 auto; min-width: 0; }
+.ah-fq-v.blank { color: #5C6272; }
+.ah-fq-v.typing { display: inline-block; white-space: nowrap; overflow: hidden; max-width: 100%; clip-path: inset(0 100% 0 0); animation: ahType calc(var(--n) * 28ms + 200ms) steps(var(--n)) var(--d, 0ms) forwards; }
+@keyframes ahType { to { clip-path: inset(0 0 0 0); white-space: normal; } }
+.ah-fq-src { flex: none; font-size: 10.5px; padding: 2px 7px; border-radius: 999px; color: #9AA0AE; background: rgba(255, 255, 255, .05); }
+.ah-fq-src.low { color: #FBBF24; background: rgba(251, 191, 36, .1); }
+.ah-fq-src.you { color: #6EE7B7; background: rgba(16, 185, 129, .12); }
+.ah-fq-src.need { color: #FF9A90; background: rgba(255, 122, 110, .12); }
+.ah-fq.is-need { border-color: rgba(255, 122, 110, .35) !important; background: rgba(255, 122, 110, .05) !important; }
+.ah-fq-edit { all: unset; flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 8px; color: #8A90A0; cursor: pointer; transition: color .2s, background .2s; }
+.ah-fq-edit:hover { color: #F3F4F7; background: rgba(255, 255, 255, .08); }
+.ah-fq-edit:focus-visible { outline: 2px solid #FF7A6E; }
+.ah-fq.is-need .ah-fq-edit { color: #FF9A90; }
+.ah-fq-form { display: flex; gap: 6px; width: 100%; }
+.ah-fq-form .field { flex: 1; min-width: 0; height: 32px; padding: 0 10px; font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .ah-fq-v.typing { animation: none; clip-path: none; white-space: normal; } }

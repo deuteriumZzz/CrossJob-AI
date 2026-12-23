@@ -101,3 +101,15 @@ def test_agent_journal_endpoint_returns_events(client):
     agent_journal.note(ctx.output_folder, "draft", "Написал ответ · hh", "черновик в поле — отправляете вы")
     d = client.get("/api/agent/journal").json()
     assert d["events"][-1]["text"] == "Написал ответ · hh" and d["now"] is None
+
+
+def test_form_answer_edit_saves_and_404s_unknown(client):
+    from src.direct import forms_agent
+    from src.webui import api
+
+    link = "https://forms.yandex.ru/u/1/"
+    store = forms_agent.FormStore(api.get_ctx().config["outputFileDirectory"])
+    store.set(link, state="need", answers={}, fields=[{"label": "Город", "value": "", "kind": "text"}])
+    d = client.post("/api/forms/answer", json={"link": link, "label": "Город", "value": " Москва "}).json()
+    assert d["answers"] == {"Город": "Москва"} and d["fields"][0]["src"] == "you"
+    assert client.post("/api/forms/answer", json={"link": "https://x/", "label": "a", "value": "b"}).status_code == 404

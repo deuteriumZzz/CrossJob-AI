@@ -3372,6 +3372,25 @@ def post_forms_mark(body: FormLink, ctx: AppContext = Depends(get_ctx)) -> dict:
     return get_forms(ctx)
 
 
+class FormAnswer(BaseModel):
+    link: str = Field(max_length=2000)
+    label: str = Field(max_length=400)
+    value: str = Field(max_length=4000)
+
+
+@app.post("/api/forms/answer")
+def post_forms_answer(body: FormAnswer, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Правка ответа анкеты прямо в чате: «Проверить» откроет форму уже с ним."""
+    from src.direct import forms_agent
+
+    store = forms_agent.FormStore(ctx.config["outputFileDirectory"])
+    try:
+        rec = forms_agent.set_answer(store, body.link, body.label, body.value.strip())
+    except KeyError:
+        raise HTTPException(404, "Анкета не найдена") from None
+    return {"link": body.link, **rec}
+
+
 @app.post("/api/direct/prefill")
 def post_direct_prefill(body: PrepRequest, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Открывает окно с формой отклика и заполняет, что можно."""

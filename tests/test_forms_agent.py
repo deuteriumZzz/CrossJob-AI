@@ -64,8 +64,8 @@ def test_decide_modes():
 
 
 def test_parse_answers_tolerates_noise():
-    text = 'Вот: [{"i": 0, "value": "Да", "confidence": 120}, {"i": "x"}, {"value": 1}]'
-    assert fa.parse_answers(text) == {0: ("Да", 100)}
+    text = 'Вот: [{"i": 0, "value": "Да", "confidence": 120, "source": "resume"}, {"i": 1, "value": "2", "source": "чушь"}, {"i": "x"}, {"value": 1}]'
+    assert fa.parse_answers(text) == {0: ("Да", 100, "resume"), 1: ("2", 0, "")}
     assert fa.parse_answers("нет json") == {}
 
 
@@ -211,3 +211,17 @@ def test_decisions_go_to_agent_journal_with_reason(tmp_path):
     assert [e["text"] for e in events] == ["Заполняю анкету · Acme", "Заполнил анкету · Acme"]
     assert events[-1]["why"] == "режим «только после меня» — отправляете вы"
     assert agent_journal.recent(tmp_path, since=events[0]["id"]) == events[1:]
+
+
+def test_live_form_copy_has_questions_sources_and_edits(tmp_path):
+    store = fa.FormStore(tmp_path)
+    q = [{"i": 0, "label": "Имя", "kind": "text", "required": True},
+         {"i": 1, "label": "Переезд", "kind": "one", "options": ["Да", "Нет"], "required": True}]
+    ask = lambda prompt, body: '[{"i": 0, "value": "Дмитрий", "confidence": 95, "source": "resume"}]'
+    rec = fa.process(FakeDriver(q), ITEM, prefs("me"), store, filled_ok, ask, "")
+    assert rec["state"] == "need"  # на «Переезд» ответа нет
+    assert [(f["label"], f["value"], f["src"], f["kind"]) for f in rec["fields"]] == [
+        ("Имя", "Дмитрий", "resume", "text"), ("Переезд", "", "", "one")]
+    rec = fa.set_answer(store, LINK, "Переезд", "Нет")
+    assert rec["answers"] == {"Имя": "Дмитрий", "Переезд": "Нет"}
+    assert rec["fields"][1] == {**rec["fields"][1], "value": "Нет", "src": "you", "conf": 100}

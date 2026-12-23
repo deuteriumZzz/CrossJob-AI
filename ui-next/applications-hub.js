@@ -86,6 +86,7 @@
       up: '<path d="M7 17 17 7M9 7h8v8"/>',
       down: '<path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/>',
       chev: '<path d="m6 9 6 6 6-6"/>',
+      edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
       close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
       spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
       list: '<path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.5" fill="currentColor" stroke="none"/>',
@@ -445,8 +446,10 @@
     const ans = Object.entries(f.answers || {});
     const fresh = (i, seen) => i >= seen ? ' class="new" style="--d:' + (i - seen) * 70 + 'ms"' : '';
     const steps = a.steps.map((t, i) => '<li' + fresh(i, a.seenS) + (st === 'fill' && i === a.steps.length - 1 ? ' data-now' : '') + '><i>' + icon('check', 11) + '</i>' + esc(t) + '</li>').join('');
-    const answers = ans.map(([q, v], i) => '<div' + fresh(i, a.seenA) + '><dt>' + esc(q) + '</dt><dd>' + esc(v) + '</dd></div>').join('');
-    a.seenS = a.steps.length; a.seenA = ans.length;
+    const fields = f.fields || [];
+    const edit = st === 'check' || st === 'need';
+    const answers = fields.length ? formCopyHtml(fields, a, edit) : ans.map(([q, v], i) => '<div' + fresh(i, a.seenA) + '><dt>' + esc(q) + '</dt><dd>' + esc(v) + '</dd></div>').join('');
+    a.seenS = a.steps.length; a.seenA = fields.length ? fields.filter(x => x.value).length : ans.length;
     const p = Math.round(f.confidence || 0);
     const ring = p ? '<span class="ah-ring" style="--p:' + p + '"><svg viewBox="0 0 36 36"><circle r="15.5" cx="18" cy="18"/><circle class="fg" r="15.5" cx="18" cy="18" pathLength="100"/></svg><b class="mono">' + p + '</b></span>' : '';
     const time = a.t0 ? '<span class="mono ah-act-time" data-ah-t0="' + a.t0 + '">' + clock(Date.now() - a.t0) + '</span>' : '';
@@ -470,8 +473,44 @@
     return '<button type="button" class="ah-act-head" data-ah-act-toggle aria-expanded="' + a.open + '"><span class="ah-act-ic">' + ic + '</span>' +
       '<span class="ah-act-t"><b' + (st === 'fill' ? ' class="ah-shimmer"' : '') + '>' + esc(T[0]) + '</b><small>' + (st === 'fill' ? esc(a.steps[a.steps.length - 1] || '') : esc(T[1])) + '</small></span>' +
       (st === 'fill' ? time : ring) + '<span class="ah-act-chev">' + icon('chev', 14) + '</span></button>' +
-      '<div class="ah-act-body"><div>' + (steps ? '<ol class="ah-act-steps">' + steps + '</ol>' : '') + (answers ? '<dl class="ah-act-ans">' + answers + '</dl>' : '') +
+      '<div class="ah-act-body"><div>' + (steps ? '<ol class="ah-act-steps">' + steps + '</ol>' : '') + (answers ? '<dl class="ah-act-ans' + (fields.length ? ' is-form' : '') + '">' + answers + '</dl>' : '') +
       acts + '<a class="ah-act-src" href="' + url + '" target="_blank" rel="noopener noreferrer">' + esc(host) + ' ' + icon('up', 11) + '</a></div></div>';
+  }
+  // живая копия анкеты: вопрос → ответ печатается, рядом откуда он взят; пустые — «ваш ответ»
+  const SRC = { resume: 'из резюме', profile: 'из анкеты о себе', inferred: 'вывел сам', you: 'вы' };
+  function formCopyHtml(fields, a, edit) {
+    let n = 0;
+    return fields.map((x, i) => {
+      const filled = !!x.value, isNew = filled && n++ >= a.seenA;
+      const low = filled && x.src !== 'you' && x.conf < 70;
+      const tag = filled ? '<span class="ah-fq-src' + (x.src === 'you' ? ' you' : low ? ' low' : '') + '">' + esc(SRC[x.src] || 'по резюме') + (x.src !== 'you' && x.conf ? ' · ' + x.conf + '%' : '') + '</span>'
+        : x.required ? '<span class="ah-fq-src need">нужен ваш ответ</span>' : '<span class="ah-fq-src">необязательный</span>';
+      const val = filled ? '<span class="ah-fq-v' + (isNew ? ' typing' : '') + '"' + (isNew ? ' style="--n:' + Math.min(60, x.value.length) + ';--d:' + (n - 1 - a.seenA) * 260 + 'ms"' : '') + '>' + esc(x.value) + '</span>' : '<span class="ah-fq-v blank">—</span>';
+      const pen = edit ? '<button type="button" class="ah-fq-edit" data-ah-fq="' + i + '" aria-label="Изменить ответ">' + icon('edit', 12) + '</button>' : '';
+      return '<div class="ah-fq' + (filled ? '' : ' is-empty') + (x.required && !filled ? ' is-need' : '') + '"><dt>' + esc(x.label) + (x.required ? '<i aria-label="обязательный">*</i>' : '') + '</dt><dd>' + val + tag + pen + '</dd></div>';
+    }).join('');
+  }
+  function editAnswer(btn) {
+    const task = CH.cur && CH.cur.task, f = task && CH.forms[task.url], x = f && (f.fields || [])[+btn.dataset.ahFq];
+    if (!x) return;
+    const dd = btn.closest('dd'), opts = x.kind === 'check' ? ['да', 'нет'] : x.options || [];
+    const ctl = (x.kind === 'one' || x.kind === 'select' || x.kind === 'check') && opts.length
+      ? '<select class="field">' + ['<option value="">—</option>'].concat(opts.map(o => '<option' + (o === x.value ? ' selected' : '') + '>' + esc(o) + '</option>')).join('') + '</select>'
+      : '<input class="field" value="' + esc(x.value || '') + '"' + (x.kind === 'many' && opts.length ? ' placeholder="' + esc(opts.join(' | ')) + '"' : '') + '>';
+    dd.innerHTML = '<form class="ah-fq-form">' + ctl + '<button class="ah-btn primary sq" aria-label="Сохранить">' + icon('check', 13) + '</button></form>';
+    const form = dd.firstChild, input = form.firstChild;
+    input.focus();
+    const save = async () => {
+      if (form.dataset.busy) return; form.dataset.busy = 1;
+      try {
+        const rec = await post('/api/forms/answer', { link: task.url, label: x.label, value: input.value });
+        CH.forms[task.url] = rec;
+      } catch (e) { toast(e.message); }
+      paintAct(true);
+    };
+    form.onsubmit = e => { e.preventDefault(); save(); };
+    input.onkeydown = e => { if (e.key === 'Escape') paintAct(true); };
+    if (input.tagName === 'SELECT') input.onchange = save;
   }
   function clock(ms) { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
   function paintAct(force) {
@@ -1183,6 +1222,7 @@
     if (pick('[data-ah-action="pane-close"]', closePane)) return;
     if (pick('[data-ah-journal]', () => openJournal())) return;
     if (pick('[data-ah-jopen]', n => { const e = AG.events.find(x => String(x.id) === n.dataset.ahJopen), c = e && journalChat(e); if (c) { if (typeof close === 'function') close(); openChat(c); } })) return;
+    if (pick('[data-ah-fq]', editAnswer)) return;
     if (pick('[data-ah-act-toggle]', n => { const box = n.closest('.ah-act'), a = CH.cur && actOf(CH.cur.task.url); if (!a) return; a.open = !a.open; box.classList.toggle('open', a.open); n.setAttribute('aria-expanded', a.open); })) return;
     if (pick('[data-ah-form-run]', n => { const c = chatByKey(n.dataset.ahFormRun), t = c && chatTaskOf(c); if (t) runForm(c, t); })) return;
     if (pick('[data-ah-form-open]', n => { post('/api/forms/open', { link: n.dataset.ahFormOpen }).then(() => toast('Открыл заполненную анкету в окне Chrome — проверьте и нажмите «Отправить»')).catch(e => toast(e.message)); })) return;
