@@ -1,0 +1,47 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Стенд: все виды полей</title>
+<!-- Своя форма стенда: каждый способ подписать поле и каждый тип поля, две страницы. -->
+<style>.page[hidden]{display:none}.pick{position:relative}.menu{border:1px solid #ccc}</style>
+<form id="f">
+ <section class="page" id="p1">
+  <div><label for="fn">First name *</label><input id="fn" name="first_name" required></div>
+  <div><label for="ln">Last name *</label><input id="ln" name="last_name" required></div>
+  <div><span id="mailL">Электронная почта</span><input type="email" aria-labelledby="mailL" name="contact" required></div>
+  <div><input type="tel" aria-label="Телефон" name="tel"></div>
+  <div><input name="li" placeholder="LinkedIn profile"></div>
+  <div><label>GitHub <input type="url" name="gh"></label></div>
+  <div><label for="sal">Ожидания по зарплате, ₽</label><input id="sal" type="number" name="salary"></div>
+  <div><label for="dt">Когда готовы приступить (дата)</label><input id="dt" type="date" name="start"></div>
+  <div><label for="cv">Резюме (PDF) *</label><button type="button" onclick="cv.click()">Прикрепить</button>
+       <input id="cv" type="file" accept=".pdf,.doc" required style="display:none"></div>
+  <button type="button" onclick="p1.hidden=true;p2.hidden=false">Далее</button>
+ </section>
+ <section class="page" id="p2" hidden>
+  <div><label for="en">Уровень английского *</label><select id="en" required><option value="">Выберите…</option><option>A2</option><option>B1</option><option>B2</option><option>C1</option></select></div>
+  <fieldset><legend>Формат работы *</legend>
+   <label><input type="radio" name="fmt" value="office" required> Офис</label>
+   <label><input type="radio" name="fmt" value="remote"> Удалённо</label>
+   <label><input type="radio" name="fmt" value="hybrid"> Гибрид</label></fieldset>
+  <fieldset><legend>Стек</legend>
+   <label><input type="checkbox" name="st" value="py"> Python</label>
+   <label><input type="checkbox" name="st" value="go"> Go</label>
+   <label><input type="checkbox" name="st" value="pg"> PostgreSQL</label></fieldset>
+  <div class="pick" id="cityBox"><label id="cityL">Город *</label>
+   <div class="select__control"><div class="select__single" id="citySel"></div>
+    <input role="combobox" aria-autocomplete="list" aria-labelledby="cityL" aria-required="true" id="city" autocomplete="off"></div>
+   <div class="menu" id="cityMenu"></div></div>
+  <div><label for="why">Почему хотите к нам? *</label><textarea id="why" required></textarea></div>
+  <div><label><input type="checkbox" id="ok" required> Согласен на обработку персональных данных *</label></div>
+  <div><label for="code">Ссылка на тестовое (если есть)</label><input id="code" name="test_link"></div>
+  <button type="submit">Отправить</button>
+ </section>
+</form>
+<script>
+const CITIES = ['Москва', 'Санкт-Петербург', 'Новосибирск', 'Казань'];
+city.addEventListener('input', () => {
+  const v = city.value.toLowerCase();
+  cityMenu.innerHTML = CITIES.filter(c => c.toLowerCase().includes(v)).map(c => `<div role="option">${c}</div>`).join('');
+});
+city.addEventListener('focus', () => city.dispatchEvent(new Event('input')));
+cityMenu.addEventListener('click', e => { const o = e.target.closest('[role=option]'); if (!o) return;
+  citySel.textContent = o.textContent; city.value = ''; cityMenu.innerHTML = ''; });
+</script></html>

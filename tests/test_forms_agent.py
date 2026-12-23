@@ -33,6 +33,10 @@ class FakeDriver:
         if script is fa._FILL_JS:
             self.filled[(self.page, args[0])] = args[1]
             return True
+        if script is fa._READ_JS:
+            return self.filled.get((self.page, args[0]), "")
+        if script in (fa._LOGIN_JS, fa._CAPTCHA_JS):
+            return False
         if script is fa._CLICK_JS:  # «Далее», пока есть страницы
             if self.page + 1 < len(self.pages):
                 self.page += 1
@@ -226,3 +230,20 @@ def test_live_form_copy_has_questions_sources_and_edits(tmp_path):
     assert rec["answers"] == {"Имя": "Дмитрий", "Переезд": "Нет"}
     assert rec["fields"][1] == {**rec["fields"][1], "value": "Нет", "src": "you", "conf": 100}
     assert rec["state"] == "check"  # на всё обязательное ответ есть
+
+
+def test_applicant_from_pdf_text_and_answers_without_ai():
+    text = "Иван Петров\nPython-разработчик\nivan@example.com · +7 (900) 123-45-67\nlinkedin.com/in/ivan · github.com/ivanp\n"
+    person = fa.applicant(text, {"city": "Казань"})
+    assert person == {"city": "Казань", "email": "ivan@example.com", "phone": "+7 (900) 123-45-67", "name": "Иван",
+                      "surname": "Петров", "linkedin": "https://linkedin.com/in/ivan", "github": "https://github.com/ivanp"}
+    qs = [{"i": 0, "kind": "text", "label": "Имя", "type": "text"},          # одно поле «Имя» — имя и фамилия
+          {"i": 1, "kind": "text", "label": "Контакт", "type": "email"},     # тип поля важнее подписи
+          {"i": 2, "kind": "one", "label": "Английский", "options": ["B1", "B2 — Upper"]},
+          {"i": 3, "kind": "one", "label": "Готовы к переезду?", "options": ["Да", "Нет"]},
+          {"i": 4, "kind": "file", "label": "Cover letter", "accept": ".pdf"},
+          {"i": 5, "kind": "text", "label": "Откуда узнали о нас?"}]
+    got = fa.known_answers(qs, person, {"english": "B2", "relocate": "нет, только удалённо"}, {"откуда узнали о нас": "hh.ru"}, "/r.pdf")
+    assert got == {0: ("Иван Петров", 100, "resume"), 1: ("ivan@example.com", 100, "resume"),
+                   2: ("B2 — Upper", 100, "profile"), 3: ("Нет", 100, "profile"),  # «нет, только удалённо» → «Нет»
+                   5: ("hh.ru", 100, "learned")}  # сопроводительное — не место для резюме

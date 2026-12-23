@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Стенд: разметка ATS и конструкторов форм</title>
+<!-- Не сохранённые страницы, а копии того, как эти сайты размечают поля (без их стилей и текстов). -->
+<form>
+ <!-- Greenhouse: label for + звёздочка в span, вопросы компании ниже -->
+ <div class="field"><label for="first_name">First Name<span class="asterisk">*</span></label><input id="first_name" name="first_name" aria-required="true"></div>
+ <div class="field"><label for="last_name">Last Name<span class="asterisk">*</span></label><input id="last_name" name="last_name" aria-required="true"></div>
+ <div class="field"><label for="question_1">Are you legally authorized to work in the country?<span class="asterisk">*</span></label>
+   <select id="question_1" aria-required="true"><option value="">--</option><option value="1">Yes</option><option value="0">No</option></select></div>
+ <!-- Lever: name=urls[LinkedIn], подпись в div.application-label -->
+ <ul><li class="application-question"><div class="application-label">LinkedIn URL</div><div class="application-field"><input name="urls[LinkedIn]" type="text"></div></li>
+     <li class="application-question"><div class="application-label">Current company</div><div class="application-field"><input name="org" type="text"></div></li></ul>
+ <!-- Workable: data-ui и aria-label вместо label -->
+ <div data-ui="phone"><input aria-label="Phone" type="tel" name="phone" autocomplete="tel"></div>
+ <div data-ui="summary"><textarea aria-label="Summary" name="summary"></textarea></div>
+ <!-- Huntflow: русские подписи в соседнем div, обязательность звёздочкой в тексте -->
+ <div class="hf-field"><div class="hf-label">Зарплатные ожидания *</div><input name="money"></div>
+ <!-- Google Forms: role=listitem, подпись по aria-labelledby, варианты — div role=radio -->
+ <div role="listitem"><div id="gq1">Готовы к переезду?</div><span aria-required="true"></span>
+   <div role="radiogroup" aria-labelledby="gq1">
+     <div role="radio" aria-checked="false" data-value="Да" tabindex="0" onclick="pickR(this)">Да</div>
+     <div role="radio" aria-checked="false" data-value="Нет" tabindex="0" onclick="pickR(this)">Нет</div></div></div>
+ <div role="listitem"><div id="gq2">Опыт работы с Django, лет</div><input type="text" aria-labelledby="gq2"></div>
+ <!-- Яндекс Формы: подпись — текст блока вокруг поля -->
+ <div class="yf-question"><div class="yf-title">Telegram для связи</div><div class="yf-control"><input type="text"></div></div>
+ <button type="submit">Submit application</button>
+</form>
+<script>function pickR(el){el.parentElement.querySelectorAll('[role=radio]').forEach(r=>r.setAttribute('aria-checked','false'));el.setAttribute('aria-checked','true');}</script>
+</html>

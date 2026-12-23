@@ -2902,12 +2902,37 @@ def _direct_applicant(parameters: dict) -> tuple[dict, Path, str]:
         parameters.get("plainTextResumeFile")
         or parameters["dataFolder"] / PLAIN_TEXT_RESUME_YAML
     )
-    text = resume_yaml.read_text(encoding="utf-8")
+    from src.direct import forms_agent
+
+    text = resume_yaml.read_text(encoding="utf-8") if resume_yaml.exists() else ""
     person = (yaml.safe_load(text) or {}).get("personal_information") or {}
     resume_pdf = parameters["dataFolder"] / RESUME_PDF_LINKEDIN
     if not resume_pdf.exists():
         resume_pdf = parameters["dataFolder"] / RESUME_PDF
+    if resume_pdf.exists():  # резюме YAML часто пустое — текст и контакты из PDF
+        try:
+            from pdfminer.high_level import extract_text
+
+            pdf_text = extract_text(str(resume_pdf))
+            text = text if text.strip() else pdf_text
+            person = forms_agent.applicant(pdf_text, person)
+            other = parameters["dataFolder"] / RESUME_PDF  # контактов нет в одном PDF — бывают в другом
+            if other != resume_pdf and other.exists():
+                person = forms_agent.applicant(extract_text(str(other)), person)
+        except Exception as e:  # noqa: BLE001 — битый PDF: останется то, что есть
+            logger.warning(f"Резюме PDF для анкет: {e}")
     return person, resume_pdf, text
+
+
+def _form_own_answers(parameters: dict, person: dict, resume_pdf: Path):
+    """Ответы без ИИ: контакты из резюме, анкета о себе, выученные ответы."""
+    from src.direct import forms_agent
+    from src.hh_engine import ai_config
+
+    hh_dir = parameters["dataFolder"] / "hh"
+    profile, learned = ai_config.load_profile(hh_dir), ai_config.load_learned(hh_dir)
+    pdf = str(resume_pdf) if resume_pdf.exists() else ""
+    return lambda questions: forms_agent.known_answers(questions, person, profile, learned, pdf)
 
 
 def open_direct_form(parameters: dict, link: str, cover_letter: str = "") -> list[str]:
@@ -2916,13 +2941,14 @@ def open_direct_form(parameters: dict, link: str, cover_letter: str = "") -> lis
     from src.direct import forms_agent
 
     output_folder: Path = parameters["outputFileDirectory"]
-    if forms_agent.is_chat_form(link):  # форма из чата hh: с ответами агента
+    person, resume_pdf, _ = _direct_applicant(parameters)
+    if forms_agent.is_chat_form(link) or not any(h in link for h in ("greenhouse.io", "lever.co")):
+        # форма из чата или с любого сайта: с ответами агента и своими
         answers = (forms_agent.FormStore(output_folder).all().get(link) or {}).get("answers") or {}
         driver = init_browser(output_folder / ".chrome_profile_direct")
         _PREFILL_BROWSERS.append(driver)
-        forms_agent.fill_saved(driver, link, answers)
+        forms_agent.fill_saved(driver, link, answers, own=_form_own_answers(parameters, person, resume_pdf))
         return list(answers)
-    person, resume_pdf, _ = _direct_applicant(parameters)
     driver = init_browser(output_folder / ".chrome_profile_direct")
     _PREFILL_BROWSERS.append(driver)
     return prefill_application(driver, link, person, resume_pdf, cover_letter)
@@ -2960,14 +2986,17 @@ def run_direct_forms(parameters: dict, stop_event=None, only: str = "") -> dict[
         prefs,
         store,
         new_driver=lambda: init_browser(output_folder / ".chrome_profile_direct"),
+        # Greenhouse и Lever — знакомые поля по месту; любой другой сайт —
+        # общий движок: прочитает подписи и типы полей сам
         prefill=lambda driver, link: (
-            forms_agent.open_page(driver, link)
-            if forms_agent.is_chat_form(link)
-            else prefill_application(driver, link, person, resume_pdf, "")
+            prefill_application(driver, link, person, resume_pdf, "")
+            if any(h in link for h in ("greenhouse.io", "lever.co"))
+            else forms_agent.open_page(driver, link)
         ),
         ask=lambda system, user: ai_config.ask(hh_dir, system, user),
         facts=facts,
         stop=(lambda: stop_event.is_set()) if stop_event is not None else None,
+        own=_form_own_answers(parameters, person, resume_pdf),
     )
     return counts
 

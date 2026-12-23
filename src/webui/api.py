@@ -3442,8 +3442,8 @@ def post_forms_run(body: Optional[FormRun] = None, ctx: AppContext = Depends(get
         raise HTTPException(409, "Агент уже заполняет анкеты")
     only = body.link if body else ""
     if only:
-        if not forms_agent.is_chat_form(only):
-            raise HTTPException(400, "Агент заполняет только Google и Яндекс Формы")
+        if not (forms_agent.is_chat_form(only) or any(h in only for h in forms_agent.FILLABLE)):
+            raise HTTPException(400, "Агент заполняет Google и Яндекс Формы и анкеты сайтов вакансий")
         store = forms_agent.FormStore(ctx.config["outputFileDirectory"])
         where = "Telegram" if body.platform == "telegram" else "hh"
         store.add_chat(only, body.company, body.title, body.chat_id, note=f"Пришла в чат {where}")
