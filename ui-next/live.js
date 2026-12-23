@@ -953,7 +953,7 @@ function sideBuild() {
     <button type="button" id="sideTheme" class="side-theme" data-act="theme-flip">${i}<span>${t}</span></button></div>`);
   sidePlace();
   WIDE.addEventListener('change', sidePlace);
-  ACT.need = () => show('stats'); // «Действия» — настоящие чаты hh, а не демо-задачи
+  ACT.need = () => { show('stats'); window.CJAppsHub?.openNeed?.(); }; // «Действия» — «Нужно действие» из всей переписки
   updDots = sideNeed; // демо-счётчик задач прототипа больше не перебивает настоящий
 }
 

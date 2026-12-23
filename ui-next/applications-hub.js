@@ -275,7 +275,7 @@
     // C6: одна строка шапки, живой индикатор вместо «Обновить»
     return '<div class="wrap ah">' +
       '<header class="ah-top"><h1>Отклики</h1><span class="ah-live" title="Лента обновляется сама"><i></i><span id="ahUpdated">' + esc(updatedText()) + '</span></span>' +
-      '<span class="grow"></span>' +
+      '<span class="grow"></span>' + needButtonHtml() +
       '<div class="ah-period" role="group" aria-label="Период" style="--i:' + Math.max(0, PERIODS.findIndex(p => p[0] === AH.period)) + '"><i class="ah-period-thumb"></i>' + periods + '</div>' +
       '<a class="ah-btn ghost sq" href="/api/export/applied-log" download title="Скачать журнал откликов" aria-label="Скачать журнал откликов">' + icon('down', 15) + '</a>' +
       '</header>' +
@@ -432,12 +432,56 @@
       errs + remind + '<div class="ah-chat-list" id="ahChatList">' + rows + '</div>' +
       (CH.loading ? '<div class="ah-more"><span class="ah-live"><i></i>загружаю ещё…</span></div>' : '');
   }
+  // L1: «Нужно действие» — что ждёт человека в переписке, одной строкой на дело
+  function needItems() {
+    return CH.items.filter(c => chatKind(c) === 'need').map(c => {
+      const task = chatTaskOf(c);
+      const type = task ? task.label : c.state === 'invited' ? 'Собеседование' : 'Ответить';
+      const text = task ? task.note : c.state === 'invited' ? 'договориться о собеседовании' : 'ответить работодателю';
+      return { c: c, task: task, type: type, text: text, fresh: !!c.unread };
+    }).sort((a, b) => String(b.c.time).localeCompare(String(a.c.time)));
+  }
+  function needHtml(onlyNew) {
+    const all = needItems(), list = onlyNew ? all.filter(n => n.fresh) : all;
+    const tabs = '<div class="ah-period ah-need-tabs" role="group" style="--n:2;--i:' + (onlyNew ? 1 : 0) + '"><i class="ah-period-thumb"></i>' +
+      '<button type="button" class="' + (onlyNew ? '' : 'on') + '" data-ah-need-tab="all">Все ' + all.length + '</button>' +
+      '<button type="button" class="' + (onlyNew ? 'on' : '') + '" data-ah-need-tab="new">Новые ' + all.filter(n => n.fresh).length + '</button></div>';
+    if (!list.length) return tabs + '<div class="ah-empty"><span class="ah-empty-art">' + icon('inbox', 30) + '</span><b>Всё сделано</b><p>' + (CH.loaded ? 'Работодатели ничего не ждут от вас прямо сейчас.' : 'Собираю переписку с площадок…') + '</p></div>';
+    let last = '';
+    return tabs + list.map((n, i) => {
+      const day = n.c.time ? fmtDate(n.c.time, false) : 'Без даты';
+      const sep = day !== last ? '<div class="ah-day-sep"><span>' + esc(day) + '</span><i></i></div>' : '';
+      last = day;
+      const logo = typeof coLogo === 'function' ? coLogo(n.c.platform === 'telegram' ? n.c.title : n.c.company || n.c.title, '', 36, n.c.logo) : '';
+      return sep + '<div class="ah-need-card" style="--d:' + Math.min(i, 10) * 26 + 'ms">' +
+        '<button type="button" class="ah-need-main" data-ah-chat="' + esc(n.c.platform + ':' + n.c.id) + '">' + logo +
+        '<span class="ah-chat-t"><b>' + (n.fresh ? '<i class="ah-new-dot" aria-label="новое"></i>' : '') + esc(n.c.platform === 'telegram' ? n.c.title : n.c.company || n.c.title) + '</b>' +
+        '<small class="ah-need-text">' + esc(n.text) + '</small><small>' + esc(n.c.platform === 'telegram' ? '' : n.c.title) + (n.c.time ? ' · ' + esc(chatTime(n.c.time)) : '') + '</small></span>' +
+        '<span class="ah-need-type t-' + esc(n.type === 'Анкета' ? 'form' : n.type === 'Написать' ? 'write' : n.type === 'Собеседование' ? 'iv' : 'reply') + '">' + esc(n.type) + '</span></button>' +
+        (n.task ? '<a class="ah-btn outline ah-chat-go" href="' + esc(n.task.url) + '" target="_blank" rel="noopener noreferrer">Открыть ' + icon('up', 12) + '</a>' : '') + '</div>';
+    }).join('');
+  }
+  function openNeed() {
+    const html = '<div class="sh-head"><div class="grow"><h3>Нужно действие</h3><div class="sub">Что работодатели ждут от вас — из переписки на всех площадках</div></div>' +
+      '<button type="button" class="sq" data-close aria-label="Закрыть">' + icon('close', 18) + '</button></div>' +
+      '<div class="sh-body ah-need" id="ahNeed">' + needHtml(false) + '</div>';
+    try { window.open(html, { cls: 'tall ah-drawer', label: 'Нужно действие' }); } catch (e) { /* ignore */ }
+    if (!CH.loaded && !CH.loading) loadChats();
+  }
+  function needButtonHtml() {
+    const n = needItems().length;
+    return '<button type="button" class="ah-need-btn' + (n ? ' hot' : '') + '" data-ah-action="need" id="ahNeedBtn">' + icon('spark', 14) + '<span>Нужно действие</span><b class="mono">' + n + '</b></button>';
+  }
   function chatsHtml() {
     return '<div class="ah-chats" id="ahChats">' + chatsListHtml() + '</div>';
   }
   function renderChats() {
     const box = document.getElementById('ahChats');
     if (box) box.innerHTML = chatsListHtml();
+    const btn = document.getElementById('ahNeedBtn');
+    if (btn) btn.outerHTML = needButtonHtml();
+    const need = document.getElementById('ahNeed');
+    if (need) need.innerHTML = needHtml(need.dataset.new === '1');
   }
   function initChats() {
     if (!CH.loaded && !CH.loading) loadChats();
@@ -850,6 +894,7 @@
     if (pick('[data-ah-stage]', n => setStage(n.dataset.ahStage))) return;
     if (pick('[data-ah-fb]', n => setFeedback(n.dataset.ahFb))) return;
     if (pick('[data-ah-chat]', n => { const c = chatByKey(n.dataset.ahChat); if (!c) return; if (n.closest('.ov') && typeof close === 'function') close(); openChat(c); })) return;
+    if (pick('[data-ah-need-tab]', n => { const box = document.getElementById('ahNeed'); if (!box) return; box.dataset.new = n.dataset.ahNeedTab === 'new' ? '1' : ''; box.innerHTML = needHtml(!!box.dataset.new); })) return;
     if (pick('[data-ah-chat-plat]', n => { CH.platform = n.dataset.ahChatPlat; renderChats(); })) return;
     if (pick('[data-ah-chat-kind]', n => { CH.kind = n.dataset.ahChatKind; renderChats(); })) return;
     const actEl = target.closest('[data-ah-action]');
@@ -865,6 +910,7 @@
     if (action === 'prep') { prep(actEl); return; }
     if (action === 'quiz') { quiz(actEl); return; }
     if (action === 'quiz-check') { quizCheck(actEl); return; }
+    if (action === 'need') { openNeed(); return; }
     if (action === 'chats-retry') { CH.errors = {}; loadChats(); return; }
     if (action === 'remind') { try { if (typeof ACT !== 'undefined' && ACT.remind) ACT.remind(); } catch (err) { /* ignore */ } return; }
   }
@@ -928,7 +974,7 @@
     window.addEventListener('cj:live-ready', () => { bindActs(); loadData(false); loadChats(); });
     setInterval(poll, POLL_MS);
     renderStats();
-    window.CJAppsHub = { refresh: () => loadData(false), openArchive: openFeed, render: renderStats };
+    window.CJAppsHub = { refresh: () => loadData(false), openArchive: openFeed, render: renderStats, openNeed: openNeed };
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
