@@ -694,7 +694,7 @@ function obRender(dir) {
 }
 
 /* ---------- обучение: подсветка по шагам ---------- */
-const TOUR = [['#scene', 'Здесь видно, как агент обрабатывает вакансии: конвейер и штамп сортируют отклики в «Отправлено» и «Отсев». Табло считает отклики за день, кнопка на пульте оператора — пауза и запуск.'],
+const TOUR = [['#scene', 'Здесь видно, как агент обрабатывает вакансии: конвейер и штамп сортируют отклики в «Отправлено» и «Отсев». Табло считает отклики за день, нажатие на карточку — запуск и пауза.'],
   ['.sw', 'Площадки: hh.ru, Хабр Карьера, LinkedIn, Сайты компаний и Telegram-каналы. LinkedIn и Сайты пока заглушки.'],
   ['#tabs', 'Разделы приложения: главная, общение с работодателями и настройки.']];
 async function tour(i = 0) {
@@ -846,14 +846,8 @@ function citySuggest(inp) {
 applyTheme();
 document.documentElement.dataset.src = APP.src;
 renderTabs(); renderHome(); renderStats(); renderSet();
-// приборы сцены: у каждой детали своё дело
-Scene.on('hud', part => {
-  if (part === 'console') sceneTap();
-  else if (part === 'board') Scene.state === 'wait' ? openCaptcha() : ACT.archive();
-  else if (part === 'bin') openSkips();
-  else if (part === 'operator') openQueries();
-  else if (part === 'robot') ACT.ai ? ACT.ai() : show('set');
-});
+// нажатие на карточку — запуск или пауза площадки (на капче — ввод символов)
+Scene.on('tap', () => sceneTap());
 Scene.on('state', onState);
 Scene.day(D.limit, 0, 0);
 Scene.on('count', (sent, cut, ev) => {

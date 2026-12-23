@@ -73,9 +73,10 @@
     <linearGradient id="cv-portal-fade" gradientUnits="userSpaceOnUse" x1="1100" y1="0" x2="1126" y2="0">
       <stop offset="0" stop-color="#071019" stop-opacity="0"/><stop offset="1" stop-color="#071019" stop-opacity="1"/>
     </linearGradient>
+    <clipPath id="cv-chute-clip"><path d="M784 455H962V512H784A28.5 28.5 0 0 1 784 455Z"/></clipPath>
     <clipPath id="cv-belt-clip"><path d="M39 445H778.5A28.5 28.5 0 0 1 778.5 502H39Z"/></clipPath>
     <clipPath id="cv-accepted-clip"><path d="M783.8 444.5 785.4 444.5 786.8 444.5 788.2 444.4 789.6 444.4 791.0 444.3 792.4 444.2 793.7 444.1 795.1 443.9 796.5 443.8 797.9 443.6 799.3 443.4 800.7 443.2 802.0 443.0 803.4 442.7 804.8 442.4 806.1 442.2 807.5 441.9 808.9 441.5 810.2 441.2 811.6 440.9 812.9 440.5 814.3 440.1 815.6 439.7 816.9 439.3 818.2 438.8 819.6 438.4 845.9 429.0 872.3 419.6 898.6 410.2 925.0 400.8 951.3 391.4 977.7 382.0 1004.1 372.7 1030.4 363.3 1056.8 353.9 1083.1 344.5 1085.2 343.8 1087.2 343.1 1089.3 342.5 1091.3 341.8 1093.4 341.2 1095.5 340.6 1097.6 340.1 1099.7 339.6 1101.8 339.1 1103.9 338.6 1106.0 338.2 1108.1 337.8 1110.2 337.4 1112.4 337.0 1114.5 336.7 1116.6 336.4 1118.8 336.1 1120.9 335.9 1123.1 335.7 1125.2 335.5 1127.4 335.4 1129.5 335.2 1131.7 335.1 1133.8 335.1 1136.0 335.0 1138.1 335.0 1145.9 335.0 1153.6 335.0 1161.3 335.0 1169.1 335.0 1176.8 335.0 1184.5 335.0 1192.3 335.0 1200.0 335.0 1208.2 391.8 1215.7 388.4 1221.9 383.0 1226.4 376.0 1228.7 368.1 1228.7 359.9 1226.4 352.0 1221.9 345.0 1215.7 339.6 1208.2 336.2 1200.0 393.0 1192.3 393.0 1184.5 393.0 1176.8 393.0 1169.1 393.0 1161.3 393.0 1153.6 393.0 1145.9 393.0 1138.2 393.0 1136.8 393.0 1135.4 393.0 1134.0 393.1 1132.6 393.1 1131.2 393.2 1129.8 393.3 1128.4 393.4 1127.0 393.6 1125.6 393.7 1124.2 393.9 1122.9 394.1 1121.5 394.3 1120.1 394.5 1118.7 394.8 1117.4 395.1 1116.0 395.3 1114.6 395.6 1113.3 396.0 1111.9 396.3 1110.6 396.6 1109.2 397.0 1107.9 397.4 1106.6 397.8 1105.2 398.2 1103.9 398.7 1102.6 399.1 1076.2 408.5 1049.9 417.9 1023.5 427.3 997.2 436.7 970.8 446.1 944.4 455.5 918.1 464.8 891.7 474.2 865.4 483.6 839.0 493.0 837.0 493.7 834.9 494.4 832.9 495.0 830.8 495.7 828.7 496.3 826.7 496.9 824.6 497.4 822.5 497.9 820.4 498.4 818.3 498.9 816.2 499.3 814.0 499.7 811.9 500.1 809.8 500.5 807.7 500.8 805.5 501.1 803.4 501.4 801.2 501.6 799.1 501.8 796.9 502.0 794.8 502.1 792.6 502.3 790.5 502.4 788.3 502.4 786.2 502.5 784.2 502.5 776.0 501.4 768.5 498.0 762.2 492.6 757.7 485.7 755.3 477.8 755.3 469.6 757.5 461.6 762.0 454.7 768.2 449.2 775.6 445.7Z"/></clipPath>
-    <clipPath id="cv-chute-clip"><rect x="0" y="0" width="222" height="30"/></clipPath>
+    
   </defs>
   <g clip-path="url(#cv-frame)">
     <rect x="39" y="39" width="1266" height="678" fill="url(#cv-room)"/>
@@ -161,23 +162,19 @@
     </g>
 
     <g id="cv-belt-supports" fill="#172331" stroke="#101923" stroke-width="3">
-      <path d="M818 580h22v144h-22Zm316-150h20v296h-20Zm42-9h22v305h-22Z"/>
-      <path d="M821 592h16v132h-16Zm315-148h6v240h-6Zm41-8h5v288h-5Z" fill="#394655" stroke="none"/>
+      <path d="M1134 430h20v296h-20Zm42-9h22v305h-22Z"/>
+      <path d="M1136 444h6v240h-6Zm41-8h5v288h-5Z" fill="#394655" stroke="none"/>
       <path d="M721 547q13 62 70 77 38 9 83-18m-392-68v60q0 37-36 37h-52m117-115v56q0 24-27 24H375m810-145q24 77 88 76h31" fill="none" stroke-width="6"/>
       <path d="M39 598h61q20 0 20 23v104m-82-100h61q22 0 22 22v77" fill="none" stroke-width="12"/>
     </g>
     <g id="cv-reject-chute" stroke-linejoin="round">
-      <g transform="translate(792 518) rotate(20)">
-        <path d="M0 4H224V50H0Z" transform="translate(4 10)" fill="#0b1018" opacity=".45"/>
-        <rect x="-2" y="-7" width="226" height="9" rx="3" fill="#26313e" stroke="#141e2a" stroke-width="2"/>
-        <rect id="cv-chute-surface" x="0" y="0" width="222" height="30" fill="url(#cv-chute)" stroke="#3b333c" stroke-width="2"/>
-        <path d="M-2 28H224V44Q224 48 220 48H2Q-2 48-2 44Z" fill="#141e2a" stroke="#344352" stroke-width="2.5"/>
-        <path d="M0 29.5H222" stroke="url(#cv-edge)" stroke-width="3" stroke-linecap="round"/>
-        <g fill="#3a4a5c"><circle cx="40" cy="39" r="2.4"/><circle cx="94" cy="39" r="2.4"/><circle cx="148" cy="39" r="2.4"/><circle cx="202" cy="39" r="2.4"/></g>
+      <g transform="translate(-6 0) rotate(100 784 483.5)">
+        <path d="M784 455H962V512H784A28.5 28.5 0 0 1 784 455Z" transform="translate(4 -9)" fill="#0b1018" opacity=".45"/>
+        <path id="cv-chute-surface" d="M784 455H962V512H784A28.5 28.5 0 0 1 784 455Z" fill="url(#cv-belt-uni)" stroke="#6b505a" stroke-width="3.6"/>
+        <path d="M790 456.8H962" stroke="#d6a7ad" stroke-width="1.4" stroke-linecap="round" opacity=".26"/>
       </g>
-      <g id="cv-rejected-resume" transform="matrix(.685 .398 -.952 .452 900 548)">
+      <g id="cv-rejected-resume" transform="rotate(10 760 560) matrix(.6 0 0 .6 742 545)">
         <use href="#cv-sheet-red"/>
-        <path d="m32 53 14 9m0-9-14 9" stroke="#bd5148" fill="none" stroke-width="2.7" stroke-linecap="round"/>
       </g>
     </g>
     <g id="cv-accepted-belt" stroke-linejoin="round">
@@ -189,6 +186,19 @@
       <g id="cv-conveyor-rail">
         <path d="M792.4 438.1 799.1 437.3 805.8 436.0 812.3 434.2 819.9 431.6 828.9 428.3 838.0 425.1 847.0 421.9 856.1 418.7 865.1 415.4 874.2 412.2 883.3 409.0 892.3 405.8 901.4 402.6 910.4 399.3 919.5 396.1 928.5 392.9 937.6 389.7 946.6 386.4 955.7 383.2 964.7 380.0 973.8 376.8 982.8 373.5 991.9 370.3 1000.9 367.1 1010.0 363.9 1019.0 360.6 1028.1 357.4 1037.2 354.2 1046.2 351.0 1055.3 347.8 1064.3 344.5 1073.4 341.3 1083.3 337.8 1095.3 334.3 1107.4 331.7 1119.8 330.0 1132.2 329.1 1143.2 329.0 1152.8 329.0 1162.4 329.0 1172.0 329.0" fill="none" stroke="#0e1926" stroke-width="7.5" stroke-linecap="round"/>
         <path d="M792.4 438.1 799.1 437.3 805.8 436.0 812.3 434.2 819.9 431.6 828.9 428.3 838.0 425.1 847.0 421.9 856.1 418.7 865.1 415.4 874.2 412.2 883.3 409.0 892.3 405.8 901.4 402.6 910.4 399.3 919.5 396.1 928.5 392.9 937.6 389.7 946.6 386.4 955.7 383.2 964.7 380.0 973.8 376.8 982.8 373.5 991.9 370.3 1000.9 367.1 1010.0 363.9 1019.0 360.6 1028.1 357.4 1037.2 354.2 1046.2 351.0 1055.3 347.8 1064.3 344.5 1073.4 341.3 1083.3 337.8 1095.3 334.3 1107.4 331.7 1119.8 330.0 1132.2 329.1 1143.2 329.0 1152.8 329.0 1162.4 329.0 1172.0 329.0" fill="none" stroke="#556579" stroke-width="2.2" stroke-linecap="round"/>
+      </g>
+    </g>
+    <g id="cv-up-drive">
+      <path d="M784 483.5 842 457" stroke="#243241" stroke-width="46" stroke-linecap="round"/>
+      <path d="M784 483.5 842 457" stroke="#0c1118" stroke-width="40" stroke-linecap="round"/>
+      <path d="M770 466 828 440" stroke="#3a4a5c" stroke-width="1.4" stroke-linecap="round" opacity=".6"/>
+      <g id="cv-up-gear">
+        <circle cx="842" cy="457" r="24" fill="none" stroke="#1d2833" stroke-width="6" stroke-dasharray="5 4.4"/>
+        <circle cx="842" cy="457" r="20" fill="#0d1218" stroke="#2a3644" stroke-width="2.5"/>
+        <circle cx="842" cy="457" r="13" fill="none" stroke="#1b2531" stroke-width="2"/>
+        <circle cx="842" cy="457" r="6.5" fill="url(#cv-edge)" stroke="#0a0f15" stroke-width="2"/>
+        <circle cx="842" cy="444" r="1.9" fill="#3a4a5c"/><circle cx="855" cy="457" r="1.9" fill="#3a4a5c"/>
+        <circle cx="842" cy="470" r="1.9" fill="#3a4a5c"/><circle cx="829" cy="457" r="1.9" fill="#3a4a5c"/>
       </g>
     </g>
     <g id="cv-main-belt" stroke-linejoin="round">
@@ -203,7 +213,7 @@
       </g>
       <rect x="716" y="490" width="18" height="62" rx="9" fill="url(#cv-edge)" stroke="#2e3b4b" stroke-width="2"/>
       <circle cx="725" cy="499" r="3.2" fill="#263340"/><circle cx="725" cy="543" r="3.2" fill="#263340"/>
-      <g id="cv-fork-drum">
+      <g id="cv-fork-drum" transform="translate(0 10)">
         <circle cx="788" cy="478" r="32" fill="#0b1018" opacity=".5"/>
         <circle cx="784" cy="473.5" r="32" fill="url(#cv-steel)" stroke="#243241" stroke-width="3.5"/>
         <circle cx="784" cy="473.5" r="24" fill="none" stroke="#182431" stroke-width="2.4"/>
@@ -272,16 +282,15 @@
 
     
     <g id="cv-reject-bin" stroke-linejoin="round">
-      <path d="M966 656 Q960 642 976 635 L1042 611 Q1054 606 1068 606 H1188 Q1206 606 1204 622 L1192 666 Q1190 678 1176 683 L1148 692 V717 H988 Q972 717 974 703 Z" fill="#1a2430" stroke="#3b333c" stroke-width="3"/>
-      <path d="M982 652 Q980 641 994 636 L1048 617 Q1058 613 1070 613 H1178 Q1192 613 1190 625 L1178 660 Q1176 670 1164 675 L1134 686 H1002 Q988 686 986 674 Z" fill="#0e1823" stroke="#594551" stroke-width="2.5"/>
-      <path d="M1026 646 1058 626 1090 638 1084 664 1040 668Z" fill="#a75f58"/>
-      <path d="M1058 626 1090 638 1084 664 1058 646Z" fill="#6f454a"/>
-      <g id="cv-rejected-bin-resume" transform="translate(1101 595) rotate(24) scale(.83)">
-        <use href="#cv-sheet-red"/>
-      </g>
-      <path d="M978 671 H1146 L1139 717 H985 Z" fill="url(#cv-red-metal)" stroke="#2a303c" stroke-width="2.5"/>
-      <rect x="966" y="659" width="184" height="18" rx="7" fill="url(#cv-steel)" stroke="#3d3944" stroke-width="2"/>
-      <path d="M976 663.5H1138" stroke="#a46164" stroke-width="3" stroke-linecap="round"/>
+      <ellipse cx="756" cy="718" rx="84" ry="10" fill="#070b12" opacity=".5"/>
+      <path d="M680 652H824L814 666H690Z" fill="#070d15"/>
+      <g><path d="M692 656 706 646 724 652 720 663 696 664Z" fill="#a75f58"/><path d="M706 646 724 652 720 663 706 656Z" fill="#6f454a"/><path d="M782 660 794 649 810 655 806 664Z" fill="#8f5652"/></g>
+      <path d="M682 652H822" stroke="#594551" stroke-width="2.5"/>
+      <g id="cv-rejected-bin-resume" transform="translate(766 640) rotate(12) scale(.55)"><use href="#cv-sheet-red"/></g>
+      <path d="M676 658H828L816 726H688Z" fill="url(#cv-red-metal)" stroke="#2a303c" stroke-width="2.5"/>
+      <path d="M709 668 712 722M740 668V722M771 668V722M802 668 799 722" stroke="#1e2733" stroke-width="3" opacity=".7"/>
+      <rect x="672" y="649" width="160" height="13" rx="5" fill="url(#cv-steel)" stroke="#3d3944" stroke-width="2"/>
+      <path d="M680 653.5H824" stroke="#a46164" stroke-width="2.5" stroke-linecap="round"/>
     </g>
 
     <g id="cv-console" stroke-linejoin="round">
@@ -369,17 +378,17 @@
       { x: 1067, y: 358 },
       { x: 1184, y: 356 }
     ],
-    rejectedTrack: [                     // центры листа: с барабана на лоток и вниз
+    rejectedTrack: [                     // центры листа: вокруг шестерёнки и вниз по наклонной ленте
       { x: 792, y: 450 },
-      { x: 821, y: 540 },
-      { x: 900, y: 570 },
-      { x: 972, y: 597 }
+      { x: 812, y: 488 },
+      { x: 768, y: 543 },
+      { x: 756, y: 612 }
     ],
-    chuteEnd: { x: 972, y: 597 },
-    binSlots: [                          // места стопки в корзине «ОТСЕВ»
-      { x: 1108, y: 648, deg: 24, s: 0.80 },
-      { x: 1084, y: 656, deg: 8, s: 0.78 },
-      { x: 1058, y: 660, deg: -8, s: 0.76 }
+    chuteEnd: { x: 756, y: 612 },
+    binSlots: [                          // в баке: верх листа чуть виден над бортом
+      { x: 744, y: 668, deg: -10, s: 0.58 },
+      { x: 770, y: 671, deg: 7, s: 0.58 },
+      { x: 757, y: 674, deg: 0, s: 0.58 }
     ]
   };
 
@@ -391,7 +400,7 @@
       [0.75, 0.30, -1.00, 0.70],
       [0.9213, -0.1443, 0.5076, 0.4042]
     ],
-    chute: [0.685, 0.398, -0.952, 0.452], // лента belt, повёрнутая на угол лотка (20°)
+    chute: rotL(10, 0.6), // в отвесном жёлобе лист стоит торцом к нам
     bin: rotL(24, 0.83)
   };
 
@@ -405,8 +414,8 @@
     apprBelt: 0.32,      // от штампа до развилки
     apprRamp: 1.15,      // по верхней рампе в шлюз
     rejBelt: 0.32,       // от штампа до развилки
-    rejChute: 0.82,      // вниз по жёлобу
-    rejFall: 0.55        // падение в корзину
+    rejChute: 0.7,       // в воронку и вниз по жёлобу
+    rejFall: 0.4         // падение в бак
   };
 
   const REASONS_FALLBACK = 'не прошло фильтр';
@@ -428,7 +437,7 @@
   // Слои и динамические элементы
   let sheetLayer = null, fgLayer = null;
   let beltMarks = null, acceptedMarks = null, chuteMarks = null, pressRod = null;
-  let rollersMain = [], rollersAcc = [];
+  let rollersMain = [], rollersAcc = [], rollersChute = [], upGear = null;
   let binFront = null;
   let sheetPool = [], binStack = [], activeSheet = null;
   let flashGreen = null, flashRed = null;
@@ -608,19 +617,14 @@
       else accBelt.appendChild(accWrap);
     }
 
-    // Лоток отсева: ролики крутятся, пока по нему едет лист (своя система координат лотка)
-    const chuteG = q('cv-reject-chute');
     const chuteSurface = q('cv-chute-surface');
-    if (chuteG && chuteSurface) {
-      const chWrap = mk('g', { id: 'cv-chute-marks-wrap', 'clip-path': 'url(#cv-chute-clip)' }, null);
-      chuteMarks = mk('g', { id: 'cv-chute-marks' }, chWrap);
-      let cDark = '', cLight = '';
-      for (let x = -44; x <= 244; x += 22) {
-        cDark += 'M' + x + ' 0l-4 30';
-        cLight += 'M' + (x + 3) + ' 0l-4 30';
-      }
-      mk('path', { d: cDark, stroke: '#12131c', 'stroke-width': 3, opacity: 0.44, fill: 'none' }, chuteMarks);
-      mk('path', { d: cLight, stroke: '#c9a3a3', 'stroke-width': 1.1, opacity: 0.15, fill: 'none' }, chuteMarks);
+    if (chuteSurface) {
+      const chWrap = mk('g', { 'clip-path': 'url(#cv-chute-clip)' }, null);
+      chuteMarks = mk('g', {}, chWrap);
+      let cd = '', cl = '';
+      for (let x = 740; x <= 1006; x += 22) { cd += 'M' + x + ' 455v57'; cl += 'M' + (x + 3) + ' 455v57'; }
+      mk('path', { d: cd, stroke: '#12131c', 'stroke-width': 3, opacity: 0.44, fill: 'none' }, chuteMarks);
+      mk('path', { d: cl, stroke: '#c9a3a3', 'stroke-width': 1.1, opacity: 0.15, fill: 'none' }, chuteMarks);
       chuteSurface.parentNode.insertBefore(chWrap, chuteSurface.nextSibling);
     }
 
@@ -643,6 +647,8 @@
     }
     collectRollers('cv-main-rollers', rollersMain);
     collectRollers('cv-accepted-rollers', rollersAcc);
+    collectRollers('cv-chute-rollers', rollersChute);
+    upGear = q('cv-up-gear');
 
     // 6. Передний план: робот и искры штампа рисуются над листами
     const robotG = q('cv-robot');
@@ -803,10 +809,16 @@
         r.ang = ang;
         setT(r.el, 'translate(' + r.cx + ' ' + r.cy + ') scale(' + r.s + ') rotate(' + ang.toFixed(1) + ')');
       }
+      if (upGear) setT(upGear, 'rotate(' + (ang / 0.42 * 0.9).toFixed(1) + ' 842 457)');
       if (acceptedMarks) setT(acceptedMarks, 'translate(' + ((accDist % 44 + 44) % 44).toFixed(2) + ' 0)');
     }
-    if (lastChuteDist !== chuteDist) {
+    if (lastChuteDist !== chuteDist || force) {
       lastChuteDist = chuteDist;
+      const ang = ((chuteDist / 7.2) * (180 / Math.PI)) % 360;
+      for (let i = 0; i < rollersChute.length; i++) {
+        const r = rollersChute[i];
+        setT(r.el, 'translate(' + r.cx + ' ' + r.cy + ') scale(' + r.s + ') rotate(' + ang.toFixed(1) + ')');
+      }
       if (chuteMarks) setT(chuteMarks, 'translate(' + ((chuteDist % 44 + 44) % 44).toFixed(2) + ' 0)');
     }
   }
@@ -1260,17 +1272,16 @@
     }, 40);
   }
 
-  // ── Приборы сцены: табло, лампа, пульт, бирка корзины ──────────────────
+  // ── Приборы сцены: табло, лампа, бирка бака (только показывают; нажатие — вся карточка) ──────────────────
   // Всё, что раньше висело HTML-плашками поверх рисунка, теперь часть цеха.
   // Отдельный SVG с тем же viewBox, поэтому детали стоят на своих местах при
   // любом размере карточки; декоративный SVG остаётся скрытым от чтения с экрана.
-  const HUD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" class="cv-hud" viewBox="39 39 1266 678" preserveAspectRatio="xMidYMid slice" role="group" aria-label="Конвейер откликов hh.ru">
+  const HUD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" class="cv-hud" viewBox="39 39 1266 678" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
   <defs>
     <linearGradient id="cvh-case" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#252836"/><stop offset="1" stop-color="#11131a"/></linearGradient>
     <clipPath id="cvh-marq-clip"><rect x="412" y="185" width="226" height="22" rx="3"/></clipPath>
   </defs>
-  <g class="cvh-act cvh-board" data-hud="board" role="button" tabindex="0">
-    <title>Табло: отклики на hh за сегодня</title>
+  <g class="cvh-board">
     <path d="M432 92v13M618 92v13" stroke="#2b2f3b" stroke-width="5"/>
     <rect class="cvh-case" x="400" y="104" width="250" height="112" rx="9" fill="url(#cvh-case)" stroke="#30344a" stroke-width="2"/>
     <g fill="#3b4052"><circle cx="409" cy="113" r="2.4"/><circle cx="641" cy="207" r="2.4"/><circle cx="409" cy="207" r="2.4"/></g>
@@ -1283,52 +1294,40 @@
     <rect x="412" y="185" width="226" height="22" rx="3" fill="#040705" stroke="#000"/>
     <g clip-path="url(#cvh-marq-clip)"><text x="418" y="201" class="cvh-marq"></text></g>
   </g>
-  <g class="cvh-act cvh-bin" data-hud="bin" role="button" tabindex="0">
-    <title>Корзина: что отсеяли ИИ и правила</title>
-    <path d="M964 606H1204V717H964Z M858 600H950V660H858Z" fill="transparent"/>
+  <g class="cvh-bin">
     <g class="cvh-tag">
-      <path d="M874 618 904 604 934 618" fill="none" stroke="#8c7b5a" stroke-width="1.6"/>
-      <circle cx="904" cy="604" r="2.8" fill="#9aa1ad"/>
-      <rect x="862" y="616" width="84" height="40" rx="5" fill="#1f2328" stroke="#6e5a3e" stroke-width="3.5"/>
-      <text x="904" y="644" class="cvh-chalk">отсев <tspan class="cvh-cut">0</tspan></text>
+      <path d="M788 590H842" stroke="#3a4a5c" stroke-width="3" stroke-linecap="round"/>
+      <path d="M814 604 842 590 870 604" fill="none" stroke="#8c7b5a" stroke-width="1.6"/>
+      <circle cx="842" cy="590" r="2.8" fill="#9aa1ad"/>
+      <rect x="800" y="602" width="84" height="36" rx="5" fill="#1f2328" stroke="#6e5a3e" stroke-width="3.5"/>
+      <text x="842" y="627" class="cvh-chalk">отсев <tspan class="cvh-cut">0</tspan></text>
     </g>
-  </g>
-  <g class="cvh-act cvh-hit" data-hud="robot" role="button" tabindex="0" aria-label="Робот-штамп — ИИ-фильтр. Открыть настройки нейросети">
-    <title>Робот-штамп: ИИ решает, подходит ли вакансия</title>
-    <rect x="646" y="232" width="102" height="153"/><rect x="660" y="140" width="130" height="92"/>
-  </g>
-  <g class="cvh-act cvh-hit" data-hud="operator" role="button" tabindex="0" aria-label="Оператор — поисковые запросы. Открыть запросы">
-    <title>Оператор: что ищем на hh</title>
-    <rect x="140" y="364" width="110" height="122"/><rect x="140" y="486" width="68" height="234"/>
-  </g>
-  <g class="cvh-act cvh-hit" data-hud="console" role="button" tabindex="0">
-    <title>Пульт оператора: запуск и пауза</title>
-    <path d="M255 486H410V724H218L205 612Z"/>
   </g>
 </svg>`;
   const MARQ_W = 214, MARQ_FS = 14;
   const SAY = {
     run: ['поиск вакансий…', ''],
-    pause: ['пауза · пульт — пуск', 'dim'],
-    night: ['сплю · пульт — запуск', 'dim'],
+    pause: ['пауза · нажмите — пуск', 'dim'],
+    night: ['сплю · нажмите — запуск', 'dim'],
     limit: ['лимит дня · продолжу завтра', 'warn'],
-    wait: ['нужна капча · нажмите сюда', 'warn']
+    wait: ['нужна капча · нажмите', 'warn']
   };
   let H = null;
   function mountHud(h) {
     h.insertAdjacentHTML('beforeend', HUD_SVG);
     const root = h.querySelector('svg.cv-hud'), q = c => root.querySelector(c);
     H = { root, sent: q('.cvh-sent'), lim: q('.cvh-lim'), lit: q('.cvh-lit'), cut: q('.cvh-cut'), marq: q('.cvh-marq'),
-      board: q('.cvh-board'), console: q('[data-hud="console"]'), bin: q('.cvh-bin'), limit: 30, base: 0, cutBase: 0, msg: null, anim: null, back: 0 };
-    const act = e => {
-      const a = e.target.closest('[data-hud]');
-      if (!a) return false;
-      e.preventDefault(); e.stopPropagation();
-      emit('hud', a.dataset.hud);
-      return true;
+      limit: 30, base: 0, cutBase: 0, msg: null, anim: null, back: 0 };
+    // вся карточка — одна кнопка: запуск, пауза, капча
+    h.setAttribute('role', 'button');
+    h.tabIndex = 0;
+    const tap = e => {
+      if (e.target.closest('button, a')) return;
+      e.preventDefault();
+      emit('tap');
     };
-    root.addEventListener('click', act);
-    root.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') act(e); });
+    h.addEventListener('click', tap);
+    h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') tap(e); });
     paintHud();
     sayState();
   }
@@ -1348,9 +1347,9 @@
     }
     H.lim.textContent = ('/' + H.limit).padEnd(4, ' ');
     if (H.cut.textContent !== String(cut)) H.cut.textContent = cut;
-    H.board.setAttribute('aria-label', (S.st === 'wait' ? 'hh просит капчу. Ввести символы. ' : '') + 'Отклики сегодня: ' + sent + ' из ' + H.limit + '. Открыть архив откликов');
-    H.bin.setAttribute('aria-label', 'Отсеяно: ' + cut + '. Открыть, что и почему пропущено');
-    H.console.setAttribute('aria-label', S.st === 'run' ? 'Пульт: поставить отклики на паузу' : 'Пульт: запустить отклики');
+    const what = S.st === 'wait' ? 'hh просит капчу — ввести символы' : S.st === 'run' ? 'идут отклики — поставить на паузу'
+      : S.st === 'limit' ? 'лимит дня исчерпан' : 'на паузе — запустить отклики';
+    host.setAttribute('aria-label', 'hh.ru: ' + what + '. Сегодня ' + sent + ' из ' + H.limit + ', отсеяно ' + cut);
   }
   // бегущая строка табло: короткий текст стоит, длинный ездит туда-обратно
   function say(text, kind) {
