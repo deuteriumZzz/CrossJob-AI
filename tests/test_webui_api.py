@@ -831,6 +831,7 @@ def test_analytics_counts_funnel_platforms_and_screened(client):
         row(4, source="linkedin"),
         row(5, status="skipped_low_fit"),
         row(6, applied_at=(now - timedelta(days=10)).isoformat()),  # прошлая неделя
+        row(7, source="retired_board"),  # снятая площадка — в цифры не идёт
     ]
     ctx.applied_log.path.write_text(json.dumps({"applications": apps}), encoding="utf-8")
 

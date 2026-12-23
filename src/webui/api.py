@@ -7759,7 +7759,10 @@ def get_analytics(period: str = "week", ctx: AppContext = Depends(get_ctx)) -> d
 
     now = datetime.now().astimezone()
     today = now.date()
-    entries = ctx.applied_log.find_by_company("")
+    # только площадки, которые приложение поддерживает сейчас: старая история
+    # снятых площадок остаётся в журнале, но в цифры не попадает
+    live = set(_HUB_SOURCE_LABELS) | {name for name, _ in ALL_SOURCES}
+    entries = [e for e in ctx.applied_log.find_by_company("") if (e.get("source") or "") in live]
 
     def day_of(entry: dict):
         try:
