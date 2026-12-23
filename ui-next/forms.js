@@ -22,7 +22,7 @@ const CO_STATES = {
   gone: ['Ушла', 'g', 3], fail: ['Не смог', '', 4],
 };
 const CO = { tab: 'forms', ov: null, forms: [], err: '' };
-const coKase = mood => (window.CJAppsHub && CJAppsHub.kase) ? CJAppsHub.kase(mood, 'Кейс') : '';
+const coKase = mood => (window.CJAppsHub && CJAppsHub.buddy) ? CJAppsHub.buddy('form', mood, 'Планшет — агент анкет') : '';
 const coChatKey = id => (/^\d+$/.test(String(id)) ? 'headhunter:' : 'telegram:') + id;
 const coNum = n => Number(n || 0).toLocaleString('ru-RU');
 
