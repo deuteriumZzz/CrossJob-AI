@@ -605,9 +605,26 @@
     }
     updateSideWidgets();
   }
+  // L18: на карточках площадок на Главной — настоящие цифры вместо демо-констант сцен.
+  const HOME_STATS = { habr_career: ['hb', 'habr'], linkedin: ['li', 'linkedin'], avito: ['avito', 'avito'], geekjob: ['geekjob', 'geekjob'], getmatch: ['getmatch', 'getmatch'] };
+  function updateHomeStats() {
+    if (!HUB.snap || !HUB.snap.sources) return;
+    Object.keys(HOME_STATS).forEach(id => {
+      const [pre, tab] = HOME_STATS[id];
+      const sent = document.getElementById(pre + 'Sent'), state = document.getElementById(pre + 'State'), cutEl = document.getElementById(pre + 'Cut');
+      if (!sent || !state) return;
+      const s = sourceState(id);
+      const row = ((HUB.status || {}).sources || []).find(r => r.name === id) || {};
+      const cut = Number((row.last_summary || {}).low_fit) || 0;
+      sent.textContent = s.applied + ' из ' + s.limit + ' сегодня';
+      state.textContent = isPlatformConnected(tab) ? s.stateWord : 'не подключена';
+      if (cutEl) cutEl.textContent = cut; // отсеяно ИИ в последний заход
+    });
+  }
   function updateSideWidgets() {
     const limitBox = document.getElementById('shSideLimit');
     const funBox = document.getElementById('shSideFunnel');
+    updateHomeStats();
     if (!limitBox || !funBox || !HUB.snap) return;
     const today = HUB.snap.hh.today || { limit: 30, sent: 0, left: 30 };
     const used = Math.max(0, Number(today.limit) - Number(today.left));
@@ -849,16 +866,52 @@
   function platformGateHtml(tab) {
     return '<div class="sh-bento aut-gate-bento"><section class="sh-card sh-col-12 aut-platform-gate-card" style="--cat:#7FA99B"><div class="sh-card-body">' + platformGateInnerHtml(tab) + '</div></section></div>';
   }
-  function platformAccountCard(tab, index) {
+  /* ── общий каркас вкладки площадки (G1) ──
+     Шапка: значок, состояние, «Площадка работает», «сегодня N из M», «Выйти».
+     Дальше разделы всегда в одном порядке: Что ищу · Фильтры · Резюме ·
+     Сообщения и ответы · Расписание · Ещё. Пустой раздел не показывается. */
+  const TAB_SOURCE = { hh: 'headhunter', habr: 'habr_career', linkedin: 'linkedin', avito: 'avito', geekjob: 'geekjob', getmatch: 'getmatch' };
+  function platformHead(tab) {
     const cfg = PLATFORM_GATE_META[tab] || {};
-    const label = cfg.label || tab;
-    return '<section class="sh-card sh-col-12 sh-account-card" id="account-' + h(tab) + '" data-sh-anchor="account-' + h(tab) + '" style="--cat:#7FA99B;--i:' + (index || 0) + '" data-search="аккаунт сессия войти выйти ' + h(label) + '">' +
-      '<div class="sh-card-body sh-account-body">' +
-      '<span class="sh-account-dot">' + statusDot('ok') + '</span>' +
-      '<div class="sh-account-main"><b>' + h(label) + ' подключён</b><small>Сессия сохранена на этом компьютере — можно выйти и войти другим аккаунтом</small></div>' +
-      '<span class="sh-badge-soft">Сессия OK</span>' +
-      '<button type="button" class="sh-btn outline sm" data-sh-action="platform-logout" data-tab="' + h(tab) + '">' + shUI('logout', 13) + '<span>Выйти</span></button>' +
-      '</div></section>';
+    const id = TAB_SOURCE[tab];
+    let sub, toggle, today = '', kind = 'ok';
+    if (id) {
+      const s = sourceState(id);
+      kind = s.enabled ? (s.stateKind || 'ok') : 'off';
+      const extra = platformAccountLabel(tab);
+      sub = (s.enabled ? s.stateWord : 'не откликается') + (extra ? ' · ' + extra : '') + (s.enabled ? ' · следующий ход: ' + s.nextText : '');
+      toggle = { path: s.togglePath, on: s.enabled };
+      today = '<div class="sh-ph-today"><span class="sh-ph-k">Сегодня</span>' +
+        '<span class="sh-ph-num mono"><b>' + h(s.applied) + '</b> из</span>' + sourceLimitInput(id, s) +
+        '<span class="sh-ph-meter"><i style="width:' + s.usedPct + '%"></i></span></div>';
+    } else {
+      const w = HUB.snap.telegram_watch || {};
+      kind = w.enabled ? (w.running ? 'ok' : 'warn') : 'off';
+      sub = w.enabled ? (w.running ? 'слушает каналы' : 'включён, парсер ещё не запущен') : 'не собирает посты';
+      toggle = { path: 'watch.enabled', on: !!w.enabled };
+    }
+    return '<section class="sh-card sh-col-12 sh-plat-head" id="' + h(tab) + '-head" data-sh-anchor="' + h(tab) + '-head" style="--cat:#7FA99B" data-search="' + h((cfg.label || tab) + ' аккаунт площадка работает лимит сегодня выйти') + '">' +
+      '<span class="sh-ph-brand">' + brandIcon(cfg.brand || tab, 34) + '</span>' +
+      '<div class="sh-ph-main"><b>' + h(cfg.label || tab) + '</b><small>' + statusDot(kind) + h(sub) + '</small></div>' +
+      today +
+      '<label class="sh-ph-switch"><span>Площадка работает</span><button type="button" class="sh-switch" role="switch" aria-checked="' + (toggle.on ? 'true' : 'false') + '" aria-label="Площадка работает" data-sh-toggle="' + h(toggle.path) + '"><i></i></button></label>' +
+      '<button type="button" class="sh-btn ghost sm" data-sh-action="platform-logout" data-tab="' + h(tab) + '">' + shUI('logout', 13) + '<span>Выйти</span></button>' +
+      '</section>';
+  }
+  const PLAT_SECTIONS = [
+    ['search', 'Что ищу'], ['filters', 'Фильтры'], ['resume', 'Резюме'],
+    ['messages', 'Сообщения и ответы'], ['schedule', 'Расписание'], ['more', 'Ещё']
+  ];
+  function platformShell(tab, parts) {
+    let n = 0, index = 0;
+    const body = PLAT_SECTIONS.map(([key, title]) => {
+      const cards = (parts[key] || []).filter(Boolean);
+      if (!cards.length) return '';
+      n += 1;
+      return '<div class="sh-sec-label sh-col-12"><span class="mono">' + String(n).padStart(2, '0') + '</span> · ' + h(title) + '</div>' +
+        cards.map(c => typeof c === 'string' ? c : shCard({ cls: 'sh-col-12', index: ++index, ...c })).join('');
+    }).join('');
+    return '<div class="sh-bento sh-plat">' + platformHead(tab) + body + '</div>';
   }
   async function handlePlatformConnectSubmit(form) {
     const tab = form.dataset.platformTab || '';
@@ -1046,43 +1099,47 @@
       hintLine('loop', 'В круге участвуют площадки с включённым расписанием. Дневные лимиты и per_day у hh сохраняются, ночью отклики тоже идут.');
   }
 
+  /* Состояние площадки для таблицы распределения и шапки вкладки. */
+  function sourceState(id) {
+    const isHH = id === 'headhunter';
+    const st = HUB.status || {};
+    const stRow = (st.sources || []).find(s => s.name === id) || {};
+    const src = HUB.snap.sources[id] || {};
+    const continuous = !!HUB.snap.limits.continuous_cycle_enabled;
+    const enabled = isHH ? !!HUB.snap.hh.schedule.apply : !!src.schedule_enabled;
+    const limit = isHH ? Number(HUB.snap.hh.schedule.per_day) || 30 : (Number(stRow.daily_limit) || Number(src.effective_daily_limit) || 15);
+    const applied = isHH ? Number(HUB.snap.hh.today.sent) || 0 : (Number(stRow.applied_today ?? src.applied_today) || 0);
+    const override = !isHH && !!(stRow.daily_limit_override ?? src.daily_limit_override);
+    let stateWord = 'выключена', stateKind = '';
+    if (enabled) {
+      const raw = isHH ? (HUB.snap.hh.connected ? 'ok' : 'idle') : stRow.status;
+      if (raw === 'ok') { stateWord = 'работает'; stateKind = 'ok'; }
+      else if (raw === 'error') { stateWord = 'ошибка'; stateKind = 'err'; }
+      else if (raw === 'blocked' || stRow.paused) { stateWord = 'пауза'; stateKind = 'warn'; }
+      else { stateWord = isHH ? (HUB.snap.hh.connected ? 'готов' : 'не подключён') : 'ещё не запускалась'; }
+    } else if (isHH && !HUB.snap.hh.connected) { stateWord = 'не подключён'; }
+    let nextText = '—';
+    if (enabled) nextText = continuous ? 'по кругу 24/7' : isHH ? 'по календарю HH' : stRow.next_run ? fmtShort(stRow.next_run) : 'скоро';
+    return {
+      isHH, enabled, limit, applied, override, continuous, stateWord, stateKind, nextText,
+      overrideVal: override ? (src.daily_application_limit ?? limit) : '',
+      togglePath: isHH ? 'hh.schedule.apply' : 'sources.' + id + '.schedule_enabled',
+      errTitle: stRow.last_error && (stRow.last_error.summary || stRow.last_error) || '',
+      usedPct: limit ? Math.min(100, Math.round(applied / limit * 100)) : 0
+    };
+  }
+  function sourceLimitInput(id, s) {
+    return s.isHH
+      ? '<div class="sh-dist-limit"><input class="sh-input mono" type="number" min="1" max="200" data-sh-input="hh.schedule.per_day" value="' + h(s.limit) + '" aria-label="Откликов hh в день"><span>в день</span></div>'
+      : '<div class="sh-dist-limit"><input class="sh-input mono" type="number" min="1" max="500" data-sh-source-limit="' + h(id) + '" value="' + h(s.override ? s.overrideVal : s.limit) + '" aria-label="Лимит ' + h(PLATFORM_LABEL[id]) + ' в день"><span>в день</span>' +
+        (s.override ? '<button type="button" class="sh-mini-x" data-sh-action="clear-source-limit" data-id="' + h(id) + '" title="Вернуть общий лимит">' + shUI('close', 12) + '</button>' : '') + '</div>';
+  }
   function distributionRowsHtml() {
     const ids = ['headhunter', 'habr_career', 'linkedin', 'avito', 'geekjob', 'getmatch'];
-    const st = HUB.status || {};
-    const statusMap = Object.fromEntries((st.sources || []).map(s => [s.name, s]));
-    const continuous = !!HUB.snap.limits.continuous_cycle_enabled;
     return ids.map(id => {
-      const isHH = id === 'headhunter';
-      const src = HUB.snap.sources[id] || {};
-      const stRow = statusMap[id] || {};
-      const enabled = isHH ? !!HUB.snap.hh.schedule.apply : !!src.schedule_enabled;
-      const limit = isHH ? Number(HUB.snap.hh.schedule.per_day) || 30 : (Number(stRow.daily_limit) || Number(src.effective_daily_limit) || 15);
-      const applied = isHH ? Number(HUB.snap.hh.today.sent) || 0 : (Number(stRow.applied_today ?? src.applied_today) || 0);
-      const override = !isHH && (stRow.daily_limit_override ?? src.daily_limit_override);
-      const overrideVal = override ? (src.daily_application_limit ?? limit) : '';
-      const togglePath = isHH ? 'hh.schedule.apply' : 'sources.' + id + '.schedule_enabled';
-      let stateWord = 'выключена', stateKind = '';
-      if (enabled) {
-        const raw = isHH ? (HUB.snap.hh.connected ? 'ok' : 'idle') : stRow.status;
-        if (raw === 'ok') { stateWord = 'работает'; stateKind = 'ok'; }
-        else if (raw === 'error') { stateWord = 'ошибка'; stateKind = 'err'; }
-        else if (raw === 'blocked' || stRow.paused) { stateWord = 'пауза'; stateKind = 'warn'; }
-        else if (isHH && raw === 'ok') { stateWord = 'работает'; stateKind = 'ok'; }
-        else { stateWord = isHH ? (HUB.snap.hh.connected ? 'готов' : 'не подключён') : 'ещё не запускалась'; stateKind = ''; }
-      } else if (isHH && !HUB.snap.hh.connected) { stateWord = 'не подключён'; }
-      let nextText = '—';
-      if (enabled) {
-        if (continuous) nextText = 'по кругу 24/7';
-        else if (isHH) nextText = 'по календарю HH';
-        else if (stRow.next_run) nextText = fmtShort(stRow.next_run);
-        else nextText = 'скоро';
-      }
-      const errTitle = stRow.last_error && (stRow.last_error.summary || stRow.last_error) || '';
-      const usedPct = limit ? Math.min(100, Math.round(applied / limit * 100)) : 0;
-      const limitInput = isHH
-        ? '<div class="sh-dist-limit"><input class="sh-input mono" type="number" min="1" max="200" data-sh-input="hh.schedule.per_day" value="' + h(limit) + '" aria-label="Откликов hh в день"><span>в день</span></div>'
-        : '<div class="sh-dist-limit"><input class="sh-input mono" type="number" min="1" max="500" data-sh-source-limit="' + h(id) + '" value="' + h(override ? overrideVal : limit) + '" aria-label="Лимит ' + h(PLATFORM_LABEL[id]) + ' в день"><span>в день</span>' +
-          (override ? '<button type="button" class="sh-mini-x" data-sh-action="clear-source-limit" data-id="' + h(id) + '" title="Вернуть общий лимит">' + shUI('close', 12) + '</button>' : '') + '</div>';
+      const s = sourceState(id);
+      const { enabled, limit, applied, continuous, stateWord, stateKind, nextText, errTitle, usedPct, togglePath } = s;
+      const limitInput = sourceLimitInput(id, s);
       return '<div class="sh-dist-row ' + (enabled ? '' : 'is-off') + '" data-sh-dist-row="' + h(id) + '">' +
         '<div class="sh-dist-plat"><span class="sh-dist-ic">' + brandIcon(id, 20) + '</span><div><b>' + h(PLATFORM_LABEL[id] || id) + '</b><small>' + (continuous && enabled ? 'участвует в круге 24/7' : 'своё расписание') + '</small></div></div>' +
         '<div class="sh-dist-toggle"><button type="button" class="sh-switch" role="switch" aria-checked="' + (enabled ? 'true' : 'false') + '" aria-label="' + h(PLATFORM_LABEL[id]) + ' в расписании" data-sh-toggle="' + h(togglePath) + '"><i></i></button></div>' +
@@ -1178,6 +1235,9 @@
         const on = currentTheme() === t[0];
         return '<button type="button" class="' + (on ? 'on' : '') + '" data-sh-action="set-theme" data-theme="' + t[0] + '" aria-pressed="' + on + '">' + h(t[1]) + '</button>';
       }).join('') + '</div>' + hintLine('moon', 'Тема сохраняется в этом браузере и применяется ко всему приложению.') + '</div>' +
+      '<div class="sh-field">' + fieldLabel('Первая настройка') +
+      '<button type="button" class="sh-btn" data-sh-action="first-run">' + shIcon('sparkles', 15) + 'Пройти заново</button>' +
+      hintLine('bolt', 'Нейросеть, должности и площадки — по шагам.') + '</div>' +
       '</div>';
   }
   function otherPlatformsBody() {
@@ -1228,7 +1288,7 @@
         '</div>';
     } else {
       body = '<div class="sh-bento">' +
-        shCard({ anchor: 'card-notes', icon: 'sliders', color: '#F97316', title: 'Приложение', sub: 'Тема оформления', cls: 'sh-col-12', index: 0, body: notesBody(), search: 'тема оформление json экспорт копировать резервная копия' }) +
+        shCard({ anchor: 'card-notes', icon: 'sliders', color: '#F97316', title: 'Приложение', sub: 'Тема оформления', cls: 'sh-col-12', index: 0, body: notesBody(), search: 'тема оформление первая настройка мастер' }) +
         '</div>';
     }
     return renderGeneralSubnav() + body;
@@ -1284,11 +1344,9 @@
   }
   function hhAccountBody() {
     const hh = HUB.snap.hh;
-    const today = hh.today || { limit: 30, sent: 0, left: 30 };
     const selected = hhParams().resume_id || '';
     const resumes = hh.resumes || [];
-    const usedPct = today.limit ? Math.round((today.limit - today.left) / today.limit * 100) : 0;
-    const resumeRows = resumes.length ? '<div class="sh-resumes">' +
+    const rows = resumes.length ? '<div class="sh-resumes">' +
       resumes.map(r => '<button type="button" class="sh-resume-opt' + (selected === r.id ? ' on' : '') + '" data-sh-action="hh-set-resume" data-id="' + h(r.id || '') + '">' +
         '<span class="sh-resume-ic">' + shIcon('resume', 15) + '</span><span class="sh-resume-txt"><b>' + h(r.title || 'Резюме') + '</b><small>' + h(r.status || 'на hh.ru') + '</small></span>' +
         '<span class="sh-prov-check">' + shUI('check', 11) + '</span></button>').join('') +
@@ -1296,10 +1354,7 @@
         '<span class="sh-resume-ic">' + shIcon('layers', 15) + '</span><span class="sh-resume-txt"><b>Все резюме по очереди</b><small>чередовать при откликах</small></span>' +
         '<span class="sh-prov-check">' + shUI('check', 11) + '</span></button>' : '') + '</div>'
       : '<div class="sh-empty-line">' + shIcon('resume', 18) + '<span>Резюме пока не загружены — обновите данные hh.ru.</span></div>';
-    return resumeRows +
-      '<div class="sh-limit"><div class="sh-limit-head"><span>Дневной лимит hh.ru</span><span class="mono"><b>' + h(today.left) + '</b> / ' + h(today.limit) + '</span></div>' +
-      '<div class="sh-meter"><i style="width:' + usedPct + '%"></i></div>' +
-      '<div class="sh-limit-foot"><span>отправлено сегодня: ' + h(today.sent) + '</span><span>лимит меняется в расписании</span></div></div>';
+    return rows + toggleRow('hh.schedule.bump', 'Поднимать резюме', 'каждые 4 часа, пока приложение открыто', hh.schedule.bump);
   }
   function hhQueriesCardBody() {
     const queries = hhParams().queries || [];
@@ -1309,7 +1364,7 @@
       '<div class="sh-inline-note"><span>Суммарно по запросам: <b class="mono" id="shQueriesTotal">' + (total == null ? '—' : shNum(total)) + '</b> вакансий</span>' +
       '<button type="button" class="sh-mini-link" data-sh-action="hh-refresh-counts">' + shUI('refresh', 12) + ' обновить счётчики</button></div>';
   }
-  function hhScheduleCardBody() {
+  function hhScheduleBody() {
     const sched = HUB.snap.hh.schedule;
     const continuous = !!HUB.snap.limits.continuous_cycle_enabled;
     const days = Array.isArray(sched.days) ? sched.days.map(String) : [];
@@ -1319,20 +1374,17 @@
       return '<button type="button" class="' + (on ? 'on' : '') + '" data-sh-multi="hh.schedule.hours" data-sh-value="' + hh + '" aria-pressed="' + on + '" aria-label="' + hh + ':00">' + hh + '</button>';
     }).join('') + '</div>';
     const note = continuous
-      ? '<div class="sh-warn-line">' + shUI('loop', 14) + '<span>Сейчас включён режим 24/7: дни и часы не используются. Отклики идут по кругу с паузой ' + h(HUB.snap.limits.continuous_cycle_gap_minutes) + ' мин, дневной лимит ' + h(sched.per_day) + ' сохраняется.</span></div>'
+      ? '<div class="sh-warn-line">' + shUI('loop', 14) + '<span>Включён режим 24/7: дни и часы не используются. Отклики идут по кругу с паузой ' + h(HUB.snap.limits.continuous_cycle_gap_minutes) + ' мин, дневной лимит сохраняется.</span></div>'
       : hintLine('calendar', 'Отклики идут в выбранные дни и часы; дневной лимит делится между заходами.');
-    return '<div class="sh-split">' +
-      inputField('hh.schedule.per_day', sched.per_day, { type: 'number', min: 1, max: 200, labelTop: 'Откликов в день', suffix: 'в день', mono: true }) +
-      '<div class="sh-field"><div class="sh-field-label"><span>Ближайшее окно</span></div><div class="sh-window-line mono">' + (continuous ? 'круглосуточно 24/7' : (days.length ? days.map(d => WEEKDAYS[Number(d)] || d).join(', ') + ' · ' + h(sched.hours.length || 0) + ' заходов' : 'дни не выбраны')) + '</div></div>' +
-      '</div>' +
-      toggleRow('hh.schedule.apply', 'Откликаться по расписанию', continuous ? 'в режиме 24/7 — участвует в общем круге' : 'в выбранные дни и часы', sched.apply) +
-      toggleRow('hh.schedule.bump', 'Поднимать резюме', 'каждые 4 часа, пока включено', sched.bump) +
-      toggleRow('hh.schedule.reply', 'Отвечать ботам в чате', 'нужна подключённая нейросеть', sched.reply) +
-      toggleRow('hh.schedule.notify', 'Следить за ответами HR', 'уведомления о новых ответах в чате', sched.notify) +
-      '<div class="sh-field' + (continuous ? ' sh-muted' : '') + '">' + fieldLabel('Дни недели') + pills('hh.schedule.days', WEEKDAYS.map((d, i) => [String(i), d]), days, true) + '</div>' +
+    return '<div class="sh-field' + (continuous ? ' sh-muted' : '') + '">' + fieldLabel('Дни недели') + pills('hh.schedule.days', WEEKDAYS.map((d, i) => [String(i), d]), days, true) + '</div>' +
       '<div class="sh-field' + (continuous ? ' sh-muted' : '') + '">' + fieldLabel('Часы заходов', '<span class="sh-field-hint">' + (hours.length ? hours.length + ' заходов' : 'не выбрано') + '</span>') + hoursHtml + '</div>' +
-      note +
-      '<details class="sh-adv"><summary>Ещё настройки: тексты автоответов в чате</summary><div class="sh-stack">' +
+      note;
+  }
+  function hhMessagesBody() {
+    const sched = HUB.snap.hh.schedule;
+    return toggleRow('hh.schedule.reply', 'Отвечать чат-ботам работодателей', 'нужна подключённая нейросеть; людям отвечаете вы', sched.reply) +
+      toggleRow('hh.schedule.notify', 'Сообщать о новых ответах', 'раз в полчаса проверять чаты', sched.notify) +
+      '<details class="sh-adv"><summary>Тексты автоответов</summary><div class="sh-stack">' +
       textareaField('hh.schedule.chat_farewell', sched.chat_farewell || '', 2, 'Если работодатель отказал…', 'Прощальное сообщение') +
       textareaField('hh.schedule.chat_bump', sched.chat_bump || '', 2, 'Если диалог затих…', 'Напоминание о себе') +
       '</div></details>';
@@ -1387,18 +1439,21 @@
   function renderHH() {
     if (!isPlatformConnected('hh')) return platformGateHtml('hh');
     const p = hhParams();
-    return '<div class="sh-bento">' +
-      shCard({ anchor: 'hh-account', icon: 'resume', color: '#8FA3BF', title: 'Резюме и лимит', sub: 'Выбор резюме для откликов и дневной лимит', cls: 'sh-col-5', index: 0, body: hhAccountBody(), search: 'hh.ru резюме лимит 30 200' }) +
-      shCard({ anchor: 'hh-queries', icon: 'tag', color: '#F59E0B', title: 'Ключевые запросы', sub: 'Реальные счётчики вакансий на hh.ru', badge: (p.queries || []).length + ' активных', cls: 'sh-col-7', index: 1, body: hhQueriesCardBody(), search: 'ключевые запросы hh python backend fastapi добавить запрос счётчики' }) +
-      '<div class="sh-hh-filters sh-col-7">' +
-      shFilterCard({ drawer: 'hh-salary', anchor: 'hh-salary', icon: 'wallet', color: '#22C55E', title: 'Зарплата', sub: 'Минимум, валюта и вилка', value: hhLabelSalary(p), index: 2 }) +
-      shFilterCard({ drawer: 'hh-geo', anchor: 'hh-geo', icon: 'geo', color: '#06B6D4', title: 'География и формат', sub: 'Город, переезд, удалёнка', value: hhLabelGeo(p), index: 3 }) +
-      shFilterCard({ drawer: 'hh-conditions', anchor: 'hh-conditions', icon: 'briefcase', color: '#0EA5E9', title: 'Условия и график', sub: 'Занятость, опыт, свежесть', value: hhLabelConditions(p), index: 4 }) +
-      shFilterCard({ drawer: 'hh-profile', anchor: 'hh-profile', icon: 'resume', color: '#6366F1', title: 'Профиль и отбор', sub: 'Режим, стоп-слова, компании', value: hhLabelProfile(p), index: 5 }) +
-      '</div>' +
-      shCard({ anchor: 'hh-schedule', icon: 'calendar', color: '#F97316', title: 'Расписание и автоответы', sub: 'Дни, часы, лимит и ответы HR', cls: 'sh-col-5', index: 6, body: hhScheduleCardBody(), search: 'расписание hh дни часы откликаться поднимать резюме автоответ боты уведомления' }) +
-      shCard({ anchor: 'hh-extra', icon: 'filter', color: '#0EA5E9', title: 'Дополнительные фильтры hh.ru', sub: 'Рабочие дни, поля поиска, метки, ID, даты и координаты', cls: 'sh-col-12', index: 7, body: hhExtraFiltersBody(), search: 'hh фильтры рабочие дни сменность метки id ролей компаний даты координаты карта no_magic премиум' }) +
-      '</div>';
+    return platformShell('hh', {
+      search: [{ anchor: 'hh-queries', icon: 'tag', color: '#F59E0B', title: 'Запросы', sub: 'По каждому запросу — живой счётчик вакансий на hh.ru', badge: (p.queries || []).length + ' активных', body: hhQueriesCardBody(), search: 'ключевые запросы hh python backend fastapi добавить запрос счётчики' }],
+      filters: [
+        '<div class="sh-hh-filters sh-col-12">' +
+        shFilterCard({ drawer: 'hh-salary', anchor: 'hh-salary', icon: 'wallet', color: '#22C55E', title: 'Зарплата', sub: 'Минимум, валюта и вилка', value: hhLabelSalary(p), index: 2 }) +
+        shFilterCard({ drawer: 'hh-geo', anchor: 'hh-geo', icon: 'geo', color: '#06B6D4', title: 'Где', sub: 'Город, переезд, удалёнка', value: hhLabelGeo(p), index: 3 }) +
+        shFilterCard({ drawer: 'hh-conditions', anchor: 'hh-conditions', icon: 'briefcase', color: '#0EA5E9', title: 'Опыт и занятость', sub: 'Занятость, опыт, свежесть', value: hhLabelConditions(p), index: 4 }) +
+        shFilterCard({ drawer: 'hh-profile', anchor: 'hh-profile', icon: 'resume', color: '#6366F1', title: 'Отбор и компании', sub: 'Режим, стоп-слова, компании', value: hhLabelProfile(p), index: 5 }) +
+        '</div>'
+      ],
+      resume: [{ anchor: 'hh-account', icon: 'resume', color: '#8FA3BF', title: 'Резюме с hh.ru', sub: 'С каким резюме откликаться', body: hhAccountBody(), search: 'hh.ru резюме поднимать' }],
+      messages: [{ anchor: 'hh-chat', icon: 'letter', color: '#F97316', title: 'Чат с работодателем', sub: 'Автоответ ботам и уведомления', body: hhMessagesBody(), search: 'hh чат автоответ боты уведомления прощание напоминание' }],
+      schedule: [{ anchor: 'hh-schedule', icon: 'calendar', color: '#F97316', title: 'Когда откликаться', sub: 'Дни и часы заходов', body: hhScheduleBody(), search: 'расписание hh дни часы заходы' }],
+      more: [{ anchor: 'hh-extra', icon: 'filter', color: '#0EA5E9', title: 'Редкие фильтры hh.ru', sub: 'Рабочие дни, поля поиска, метки, даты и координаты', body: hhExtraFiltersBody(), search: 'hh фильтры рабочие дни сменность метки id ролей компаний даты координаты карта no_magic премиум' }]
+    });
   }
 
   /* ────────────────────────────── Telegram tab ────────────────────────────── */
@@ -1485,12 +1540,11 @@
   function renderTelegram() {
     if (!isPlatformConnected('telegram')) return platformGateHtml('telegram');
     const tg = HUB.snap.telegram || {};
-    return '<div class="sh-bento">' +
-      shCard({ anchor: 'tg-session', icon: 'shield', color: '#0EA5E9', title: 'Аккаунт Telegram', sub: 'Сессия, вход и выход из аккаунта', cls: 'sh-col-12', index: 0, body: tgSessionBody(), search: 'telegram аккаунт сессия подключить войти выйти api_id api_hash' }) +
-      shCard({ anchor: 'tg-watch', icon: 'filter', color: '#8B5CF6', title: 'Парсер и фильтры постов', sub: 'Ключевые слова, стоп-слова, ИИ-отсев', cls: 'sh-col-12', index: 1, body: tgWatchBody(), search: 'telegram парсер фильтры постов ключевые слова стоп-слова ии фильтр ночные вакансии черновик' }) +
-      shCard({ anchor: 'tg-channels', icon: 'channels', color: '#0EA5E9', title: 'Каналы и чаты', sub: 'Откуда агент берёт вакансии', badge: (tg.channels || []).length + ' каналов', cls: 'sh-col-7', index: 2, body: tgChannelsBody(), search: 'telegram каналы чаты добавить @канал список вакансий удалить' }) +
-      shCard({ anchor: 'tg-auto', icon: 'letter', color: '#F97316', title: 'Автосообщения HR', sub: 'Лимит, часы активности, задержки и шаблон', cls: 'sh-col-5', index: 3, body: tgAutoBody(), search: 'telegram автосообщения лимит сообщений часы задержка шаблон приветствие' }) +
-      '</div>';
+    return platformShell('telegram', {
+      search: [{ anchor: 'tg-watch', icon: 'filter', color: '#8B5CF6', title: 'Какие посты брать', sub: 'Ключевые слова, стоп-слова и отсев ИИ', body: tgWatchBody(), search: 'telegram парсер ключевые слова стоп-слова ии отсев' }],
+      filters: [{ anchor: 'tg-channels', icon: 'channels', color: '#0EA5E9', title: 'Каналы и чаты', sub: 'Откуда брать вакансии', badge: (tg.channels || []).length + ' каналов', body: tgChannelsBody(), search: 'telegram каналы чаты добавить канал' }],
+      messages: [{ anchor: 'tg-auto', icon: 'letter', color: '#F97316', title: 'Первое сообщение HR', sub: 'Лимит, часы активности, паузы и шаблон', body: tgAutoBody(), search: 'telegram автосообщения hr лимит часы шаблон приветствие' }]
+    });
   }
 
   /* ────────────────────────────── Platform filters (общие для площадок) ────────────────────────────── */
@@ -1577,144 +1631,119 @@
       chipBox('platform.' + source + '.search_positions', p.search_positions || [], 'info', 'Например, Python, Backend…') + '</div>';
   }
 
+  const AVITO_TAGS = [['daily_pay', 'Ежедневные выплаты'], ['until_17', 'До 17:00'], ['no_heavy_lifting', 'Без тяжёлых нагрузок'], ['start_tomorrow', 'Начать завтра']];
+  const GETMATCH_LOCATIONS = [['remote', 'Удалённо'], ['moscow', 'Москва'], ['saints_p', 'Санкт-Петербург'], ['regions_ru', 'Регионы России'], ['relocate', 'Релокация']];
+
   /* ────────────────────────────── Habr tab ────────────────────────────── */
   function renderHabr() {
     if (!isPlatformConnected('habr')) return platformGateHtml('habr');
     const p = HUB.snap.platform.habr_career || {};
-    return '<div class="sh-bento">' +
-      platformAccountCard('habr', 0) +
-      shCard({ anchor: 'habr-search', icon: 'code', color: '#38BDF8', title: 'Поиск и фильтры', sub: 'Ключевые слова, квалификация, занятость и зарплата', cls: 'sh-col-12', index: 0,
-        body: platformKeywordsField('habr_career', p) +
-          '<div class="sh-split">' +
-          selectField('platform.habr_career.qualification', [['', 'Любой'], ['intern', 'Стажёр'], ['junior', 'Junior'], ['middle', 'Middle'], ['senior', 'Senior'], ['lead', 'Lead']], p.qualification || '', 'Квалификация') +
-          selectField('platform.habr_career.employment_type', [['', 'Любая'], ['full_time', 'Полная'], ['part_time', 'Частичная']], p.employment_type || '', 'Тип занятости') +
+    return platformShell('habr', {
+      search: [{ anchor: 'habr-search', icon: 'code', color: '#38BDF8', title: 'Должности и специализации', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('habr_career', p) + platformCatalogBody('habr_career'), search: 'хабр ключевые слова специализации каталог' }],
+      filters: [{ anchor: 'habr-filters', icon: 'filter', color: '#F59E0B', title: 'Фильтры Хабра', sub: 'Опыт, занятость, зарплата и свежесть',
+        body: '<div class="sh-split">' +
+          selectField('platform.habr_career.qualification', [['', 'Любой'], ['intern', 'Стажёр'], ['junior', 'Junior'], ['middle', 'Middle'], ['senior', 'Senior'], ['lead', 'Lead']], p.qualification || '', 'Опыт') +
+          selectField('platform.habr_career.employment_type', [['', 'Любая'], ['full_time', 'Полная'], ['part_time', 'Частичная']], p.employment_type || '', 'Занятость') +
           '</div>' +
           '<div class="sh-split">' +
           inputField('platform.habr_career.salary_min', p.salary_min, { type: 'number', min: 0, max: 10000000, step: 10000, labelTop: 'Зарплата от', suffix: '₽', mono: true }) +
           selectField('platform.habr_career.salary_currency', [['RUR', '₽ Рубль'], ['EUR', '€ Евро'], ['USD', '$ Доллар'], ['KZT', '₸ Тенге'], ['UAH', '₴ Гривна']], p.salary_currency || 'RUR', 'Валюта') +
           '</div>' +
-          toggleRow('platform.habr_career.careful', 'Осторожный режим', 'Реже запросы — меньше риска блокировки', p.careful) +
           platformFiltersBody('habr_career', p) +
-          hintLine('filter', 'Фильтры площадки перекрывают общие настройки из «Общих».'),
-        search: 'хабр поиск фильтры ключевые слова квалификация занятость зарплата удалённо только с зарплатой уровень свежесть осторожный режим' }) +
-      shCard({ anchor: 'habr-specs', icon: 'tag', color: '#F59E0B', title: 'Специализации, навыки и ID', sub: 'Каталог Хабр Карьеры, ID навыков, городов и компаний', cls: 'sh-col-12', index: 1,
-        body: platformCatalogBody('habr_career') +
+          '<details class="sh-adv"><summary>Навыки, города и компании по ID</summary><div class="sh-stack">' +
           '<div class="sh-split">' +
           platformIdListField('platform.habr_career.skill_ids', 'ID навыков', p.skill_ids || [], 'Например, 1 — Redis') +
           platformIdListField('platform.habr_career.location_ids', 'ID городов', p.location_ids || [], '678 — Москва, 679 — СПб') +
           '</div>' +
-          platformIdListField('platform.habr_career.company_ids', 'ID компаний', p.company_ids || [], 'Числовые ID компаний Хабр Карьеры'),
-        search: 'хабр специализации каталог навыки skill_ids города location_ids компании company_ids' }) +
-      '</div>';
+          platformIdListField('platform.habr_career.company_ids', 'ID компаний', p.company_ids || [], 'Числовые ID компаний Хабр Карьеры') +
+          '</div></details>',
+        search: 'хабр фильтры опыт квалификация занятость зарплата валюта навыки города компании' }],
+      more: [{ anchor: 'habr_career-more', icon: 'shield', color: '#8FA3BF', title: 'Ещё', sub: 'Редкие настройки', body: toggleRow('platform.habr_career.careful', 'Осторожный режим', 'Реже запросы — меньше риска блокировки', p.careful), search: 'осторожный режим' }]
+    });
   }
 
   /* ────────────────────────────── LinkedIn tab ────────────────────────────── */
   function renderLinkedIn() {
     if (!isPlatformConnected('linkedin')) return platformGateHtml('linkedin');
     const p = HUB.snap.platform.linkedin || {};
-    const lim = HUB.snap.limits.linkedin_daily_application_limit;
-    return '<div class="sh-bento">' +
-      platformAccountCard('linkedin', 0) +
-      shCard({ anchor: 'li-search', icon: 'search', color: '#0A66C2', title: 'Поиск', sub: 'Должности, ключевые слова, география и лимит', cls: 'sh-col-12', index: 0,
-        body: platformKeywordsField('linkedin', p) +
-          '<div class="sh-field">' + fieldLabel('Страны и города', '<span class="sh-count-badge" data-sh-chip-count="platform.linkedin.locations">' + (p.locations || []).length + '</span>') +
+    return platformShell('linkedin', {
+      search: [{ anchor: 'li-search', icon: 'search', color: '#0A66C2', title: 'Должности', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('linkedin', p), search: 'linkedin должности ключевые слова' }],
+      filters: [{ anchor: 'li-filters', icon: 'filter', color: '#38BDF8', title: 'Фильтры LinkedIn', sub: 'Где, формат, опыт, занятость и свежесть',
+        body: '<div class="sh-field">' + fieldLabel('Страны и города', '<span class="sh-count-badge" data-sh-chip-count="platform.linkedin.locations">' + (p.locations || []).length + '</span>') +
           chipBox('platform.linkedin.locations', p.locations || [], 'amber', 'Например, Moscow, Berlin, Remote…') + '</div>' +
-          '<div class="sh-split">' +
-          selectField('platform.linkedin.sort_by', [['', 'По соответствию'], ['DD', 'Сначала новые']], p.sort_by || '', 'Сортировка') +
-          toggleRow('platform.linkedin.careful', 'Осторожный режим', 'Более длинные паузы между запросами', p.careful) +
-          '</div>' +
-          '<div class="sh-mini-grid">' + inputField('limits.linkedin_daily_application_limit', lim, { type: 'number', min: 1, max: 100, labelTop: 'Дневной лимит LinkedIn', suffix: 'откликов', mono: true }) +
-          '<div class="sh-window-line sh-mt8">LinkedIn строже блокирует автоматизацию — держите лимит небольшим.</div></div>',
-        search: 'linkedin поиск должности ключевые слова страны города locations сортировка осторожный режим лимит' }) +
-      shCard({ anchor: 'li-filters', icon: 'filter', color: '#38BDF8', title: 'Формат, опыт, занятость и ID', sub: 'Коды LinkedIn и свежесть вакансий', cls: 'sh-col-12', index: 1,
-        body: '<div class="sh-field">' + fieldLabel('Формат работы') + pills('platform.linkedin.work_types', WORK_TYPES, p.work_types || [], true) + '</div>' +
-          '<div class="sh-field">' + fieldLabel('Уровень опыта') + pills('platform.linkedin.experience_codes', LI_EXPERIENCE, p.experience_codes || [], true) + '</div>' +
-          '<div class="sh-field">' + fieldLabel('Тип занятости') + pills('platform.linkedin.job_types', LI_JOB_TYPES, p.job_types || [], true) + '</div>' +
+          '<div class="sh-field">' + fieldLabel('Формат работы') + pills('platform.linkedin.work_types', WORK_TYPES, p.work_types || [], true) + '</div>' +
+          '<div class="sh-field">' + fieldLabel('Опыт') + pills('platform.linkedin.experience_codes', LI_EXPERIENCE, p.experience_codes || [], true) + '</div>' +
+          '<div class="sh-field">' + fieldLabel('Занятость') + pills('platform.linkedin.job_types', LI_JOB_TYPES, p.job_types || [], true) + '</div>' +
           platformFiltersBody('linkedin', p) +
-          '<details class="sh-adv"><summary>Ещё настройки: ID компаний, отраслей и функций</summary><div class="sh-stack">' +
+          selectField('platform.linkedin.sort_by', [['', 'По соответствию'], ['DD', 'Сначала новые']], p.sort_by || '', 'Сортировка') +
+          '<details class="sh-adv"><summary>Компании, отрасли и функции по ID</summary><div class="sh-stack">' +
           platformIdListField('platform.linkedin.company_ids', 'ID компаний', p.company_ids || [], 'Числовые ID через ввод и Enter') +
           platformIdListField('platform.linkedin.industry_ids', 'ID отраслей', p.industry_ids || [], 'Числовые ID отраслей') +
           platformIdListField('platform.linkedin.function_ids', 'ID профессиональных функций', p.function_ids || [], 'Числовые ID функций') +
-          '</div></details>' +
-          hintLine('info', 'Поля вроде ID компаний и отраслей — числовые коды LinkedIn; поиск идёт по публичным страницам сервиса.'),
-        search: 'linkedin формат работы опыт занятость easy apply id компаний отраслей функций свежесть' }) +
-      '</div>';
+          '</div></details>',
+        search: 'linkedin страны города формат опыт занятость сортировка id компаний отраслей функций свежесть' }],
+      more: [{ anchor: 'linkedin-more', icon: 'shield', color: '#8FA3BF', title: 'Ещё', sub: 'LinkedIn строже блокирует автоматизацию — держите лимит небольшим', body: toggleRow('platform.linkedin.careful', 'Осторожный режим', 'Реже запросы — меньше риска блокировки', p.careful), search: 'осторожный режим' }]
+    });
   }
 
   /* ────────────────────────────── Avito tab ────────────────────────────── */
   function renderAvito() {
     if (!isPlatformConnected('avito')) return platformGateHtml('avito');
     const p = HUB.snap.platform.avito || {};
-    return '<div class="sh-bento">' +
-      platformAccountCard('avito', 0) +
-      shCard({ anchor: 'av-search', icon: 'search', color: '#00AAFF', title: 'Поиск и условия', sub: 'Ключевые слова, опыт, занятость, график и формат', cls: 'sh-col-12', index: 0,
-        body: platformKeywordsField('avito', p) +
-          '<div class="sh-mini-grid sh-mini-grid-3">' +
-          selectField('platform.avito.qualification', [['', 'Любой опыт'], ['no_experience', 'Без опыта'], ['under_1_year', 'До года'], ['over_1_year', 'От года'], ['over_3_years', 'От 3 лет'], ['over_5_years', 'От 5 лет'], ['over_10_years', 'От 10 лет']], p.qualification || '', 'Опыт') +
+    return platformShell('avito', {
+      search: [{ anchor: 'av-search', icon: 'search', color: '#00AAFF', title: 'Должности', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('avito', p), search: 'авито ключевые слова должности' }],
+      filters: [{ anchor: 'av-filters', icon: 'filter', color: '#10B981', title: 'Фильтры Авито', sub: 'Опыт, занятость, график, формат, зарплата',
+        body: '<div class="sh-mini-grid sh-mini-grid-3">' +
+          selectField('platform.avito.qualification', [['', 'Любой опыт'], ['no_experience', 'Без опыта'], ['under_1_year', 'До года'], ['over_1_year', 'От года'], ['over_3_years', 'От 3 лет'], ['over_5_years', 'От 5 лет']], p.qualification || '', 'Опыт') +
           selectField('platform.avito.employment_type', [['', 'Любая'], ['full_time', 'Полная'], ['part_time', 'Частичная'], ['temporary', 'Временная']], p.employment_type || '', 'Занятость') +
           selectField('platform.avito.schedule', [['', 'Любой график'], ['fixed', 'Фиксированный'], ['flexible', 'Гибкий'], ['shift', 'Сменный'], ['rotation', 'Вахта']], p.schedule || '', 'График') +
           '</div>' +
-          toggleRow('platform.avito.careful', 'Осторожный режим', 'Реже запросы к Авито', p.careful) +
-          platformFiltersBody('avito', p),
-        search: 'авито avito поиск ключевые слова опыт занятость график формат удалённо гибрид офис осторожный' }) +
-      shCard({ anchor: 'av-filters', icon: 'filter', color: '#10B981', title: 'Зарплата и особенности', sub: 'Вилка и теги вакансий', cls: 'sh-col-12', index: 1,
-        body: '<div class="sh-mini-grid sh-mini-grid-3">' +
+          platformFiltersBody('avito', p) +
+          '<div class="sh-split">' +
           inputField('platform.avito.salary_min', p.salary_min, { type: 'number', min: 0, max: 10000000, step: 10000, labelTop: 'Зарплата от', suffix: '₽', mono: true }) +
           inputField('platform.avito.salary_max', p.salary_max, { type: 'number', min: 0, max: 10000000, step: 10000, labelTop: 'Зарплата до', suffix: '₽', mono: true }) +
           '</div>' +
-          hintLine('info', 'Если зарплата «от» больше «до», настройки не сохранятся — проверьте значения.') +
-          '<div class="sh-field">' + fieldLabel('Особенности') + pills('platform.avito.tags', [['daily_pay', 'Ежедневные выплаты'], ['until_17', 'До 17:00'], ['no_heavy_lifting', 'Без тяжёлых нагрузок'], ['start_tomorrow', 'Начать завтра']], p.tags || [], true) + '</div>',
-        search: 'авито avito зарплата вилка особенности выплаты 17:00' }) +
-      '</div>';
+          '<div class="sh-field">' + fieldLabel('Особенности') + pills('platform.avito.tags', AVITO_TAGS, p.tags || [], true) + '</div>',
+        search: 'авито опыт занятость график формат удалённо гибрид офис зарплата особенности выплаты' }],
+      more: [{ anchor: 'avito-more', icon: 'shield', color: '#8FA3BF', title: 'Ещё', sub: 'Редкие настройки', body: toggleRow('platform.avito.careful', 'Осторожный режим', 'Реже запросы — меньше риска блокировки', p.careful), search: 'осторожный режим' }]
+    });
   }
 
   /* ────────────────────────────── GeekJob tab ────────────────────────────── */
   function renderGeekJob() {
     if (!isPlatformConnected('geekjob')) return platformGateHtml('geekjob');
     const p = HUB.snap.platform.geekjob || {};
-    return '<div class="sh-bento">' +
-      platformAccountCard('geekjob', 0) +
-      shCard({ anchor: 'geekjob-search', icon: 'code', color: '#65B762', title: 'Поиск и специализации', sub: 'Ключевые слова, теги, зарплата и сортировка', cls: 'sh-col-12', index: 0,
-        body: platformKeywordsField('geekjob', p) +
-          platformCatalogBody('geekjob') +
+    return platformShell('geekjob', {
+      search: [{ anchor: 'geekjob-search', icon: 'code', color: '#65B762', title: 'Должности и специализации', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('geekjob', p) + platformCatalogBody('geekjob'), search: 'geekjob ключевые слова специализации теги' }],
+      filters: [{ anchor: 'geekjob-filters', icon: 'filter', color: '#65B762', title: 'Фильтры GeekJob', sub: 'Формат, занятость, зарплата и свежесть',
+        body: platformFiltersBody('geekjob', p) +
           '<div class="sh-split">' +
-          inputField('platform.geekjob.min_salary', p.min_salary, { type: 'number', min: 0, max: 10000000, step: 10000, labelTop: 'Минимальная зарплата', suffix: '₽', mono: true }) +
+          inputField('platform.geekjob.min_salary', p.min_salary, { type: 'number', min: 0, max: 10000000, step: 10000, labelTop: 'Зарплата от', suffix: '₽', mono: true }) +
           selectField('platform.geekjob.sort', [[0, 'По соответствию'], [1, 'По дате'], [2, 'По зарплате']], String(p.sort || 0), 'Сортировка') +
           '</div>' +
           '<div class="sh-split">' +
-          toggleRow('platform.geekjob.careful', 'Осторожный режим', 'Реже запросы к GeekJob', p.careful) +
           toggleRow('platform.geekjob.relocate', 'С переездом', 'Показывать вакансии с релокацией', p.relocate) +
-          '</div>' +
-          toggleRow('platform.geekjob.exclude_agencies', 'Без агентств', 'Скрывать кадровые агентства', p.exclude_agencies),
-        search: 'geekjob гикджоб поиск ключевые слова специализации теги зарплата сортировка переезд агентства осторожный' }) +
-      shCard({ anchor: 'geekjob-filters', icon: 'filter', color: '#65B762', title: 'Фильтры GeekJob', sub: 'Формат, занятость, зарплата и свежесть', cls: 'sh-col-12', index: 1,
-        body: platformFiltersBody('geekjob', p) +
-          hintLine('filter', 'У GeekJob нет гибрида и уровней — только удалённо/офис, полная/частичная занятость, зарплата и свежесть.'),
-        search: 'geekjob фильтры формат удалённо офис занятость зарплата свежесть' }) +
-      '</div>';
+          toggleRow('platform.geekjob.exclude_agencies', 'Без агентств', 'Скрывать кадровые агентства', p.exclude_agencies) +
+          '</div>',
+        search: 'geekjob формат удалённо офис занятость зарплата сортировка переезд агентства свежесть' }],
+      more: [{ anchor: 'geekjob-more', icon: 'shield', color: '#8FA3BF', title: 'Ещё', sub: 'Редкие настройки', body: toggleRow('platform.geekjob.careful', 'Осторожный режим', 'Реже запросы — меньше риска блокировки', p.careful), search: 'осторожный режим' }]
+    });
   }
 
   /* ────────────────────────────── GetMatch tab ────────────────────────────── */
   function renderGetMatch() {
     if (!isPlatformConnected('getmatch')) return platformGateHtml('getmatch');
     const p = HUB.snap.platform.getmatch || {};
-    return '<div class="sh-bento">' +
-      platformAccountCard('getmatch', 0) +
-      shCard({ anchor: 'getmatch-search', icon: 'search', color: '#8B5CF6', title: 'Поиск и специализации', sub: 'Ключевые слова, специализации, регион, уровень и зарплата', cls: 'sh-col-12', index: 0,
-        body: platformKeywordsField('getmatch', p) +
-          platformCatalogBody('getmatch') +
-          '<div class="sh-split">' +
-          selectField('platform.getmatch.salary', [[0, 'Любая'], [150000, '150 000 ₽'], [200000, '200 000 ₽'], [250000, '250 000 ₽'], [350000, '350 000 ₽']], String(p.salary || 0), 'Минимальная зарплата') +
-          toggleRow('platform.getmatch.careful', 'Осторожный режим', 'Реже запросы к GetMatch', p.careful) +
-          '</div>' +
-          '<div class="sh-field">' + fieldLabel('Регион и формат') + pills('platform.getmatch.search_locations', [['remote', 'Удалённо'], ['moscow', 'Москва'], ['saints_p', 'Санкт-Петербург'], ['regions_ru', 'Регионы России'], ['relocate', 'Релокация']], p.search_locations || [], true) + '</div>' +
-          '<div class="sh-field">' + fieldLabel('Уровень вакансии') + pills('platform.getmatch.seniority', [['junior', 'Junior'], ['middle', 'Middle'], ['senior', 'Senior'], ['lead', 'Lead']], p.seniority || [], true) + '</div>',
-        search: 'getmatch гетматч поиск ключевые слова специализации регион формат уровень зарплата осторожный' }) +
-      shCard({ anchor: 'getmatch-filters', icon: 'filter', color: '#8B5CF6', title: 'Фильтры GetMatch', sub: 'Зарплата и свежесть', cls: 'sh-col-12', index: 1,
-        body: platformFiltersBody('getmatch', p) +
-          hintLine('filter', 'У GetMatch свои уровни (junior–lead) и регионы; уровни и занятость из общих настроек не дублируются.'),
-        search: 'getmatch фильтры зарплата свежесть только с зарплатой' }) +
-      '</div>';
+    return platformShell('getmatch', {
+      search: [{ anchor: 'getmatch-search', icon: 'search', color: '#8B5CF6', title: 'Должности и специализации', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('getmatch', p) + platformCatalogBody('getmatch'), search: 'getmatch ключевые слова специализации' }],
+      filters: [{ anchor: 'getmatch-filters', icon: 'filter', color: '#8B5CF6', title: 'Фильтры GetMatch', sub: 'Где, опыт, зарплата и свежесть',
+        body: '<div class="sh-field">' + fieldLabel('Где и формат') + pills('platform.getmatch.search_locations', GETMATCH_LOCATIONS, p.search_locations || [], true) + '</div>' +
+          '<div class="sh-field">' + fieldLabel('Опыт') + pills('platform.getmatch.seniority', [['junior', 'Junior'], ['middle', 'Middle'], ['senior', 'Senior'], ['lead', 'Lead']], p.seniority || [], true) + '</div>' +
+          selectField('platform.getmatch.salary', [[0, 'Любая'], [150000, '150 000 ₽'], [200000, '200 000 ₽'], [250000, '250 000 ₽'], [350000, '350 000 ₽']], String(p.salary || 0), 'Зарплата от') +
+          platformFiltersBody('getmatch', p),
+        search: 'getmatch регион формат опыт уровень зарплата свежесть' }],
+      more: [{ anchor: 'getmatch-more', icon: 'shield', color: '#8FA3BF', title: 'Ещё', sub: 'Редкие настройки', body: toggleRow('platform.getmatch.careful', 'Осторожный режим', 'Реже запросы — меньше риска блокировки', p.careful), search: 'осторожный режим' }]
+    });
   }
 
   const RENDERERS = { general: renderGeneral, hh: renderHH, telegram: renderTelegram, habr: renderHabr, linkedin: renderLinkedIn, avito: renderAvito, geekjob: renderGeekJob, getmatch: renderGetMatch };
@@ -2129,23 +2158,24 @@
     { tab: 'general', section: 'filters', anchor: 'card-queries', color: '#F59E0B', icon: 'tag', title: 'Запросы и исключения', sub: 'Должности, стоп-слова, компании-исключения', keys: 'запросы должности стоп-слова компании исключения blacklist' },
     { tab: 'general', section: 'filters', anchor: 'card-limits', color: '#22C55E', icon: 'speedometer', title: 'Лимиты и оценка ИИ', sub: 'Порог отсева, балл совпадения, суточные лимиты', keys: 'лимиты оценка ии match score порог балл суточный лимит linkedin' },
     { tab: 'general', section: 'filters', anchor: 'card-letters', color: '#A855F7', icon: 'letter', title: 'Сопроводительные письма', sub: 'Стиль и свои правила для всех площадок', keys: 'письма стиль промт правила cover letter' },
-    { tab: 'general', section: 'app', anchor: 'card-notes', color: '#F97316', icon: 'bolt', title: 'Приложение', sub: 'Тема оформления', keys: 'тема оформление json экспорт резервная копия' },
-    { tab: 'hh', anchor: 'hh-account', color: '#10B981', icon: 'resume', title: 'Резюме и лимит hh.ru', sub: 'Выбор резюме и дневной лимит', keys: 'hh.ru резюме лимит 30 200' },
+    { tab: 'general', section: 'app', anchor: 'card-notes', color: '#F97316', icon: 'bolt', title: 'Приложение', sub: 'Тема и первая настройка', keys: 'тема оформление первая настройка мастер' },
+    { tab: 'hh', anchor: 'hh-head', color: '#10B981', icon: 'speedometer', title: 'hh.ru: площадка работает и лимит', sub: 'Включить, сегодня N из M, выйти', keys: 'hh.ru лимит в день площадка работает выйти' },
+    { tab: 'hh', anchor: 'hh-account', color: '#8FA3BF', icon: 'resume', title: 'Резюме с hh.ru', sub: 'С каким резюме откликаться, поднимать резюме', keys: 'hh.ru резюме поднимать' },
     { tab: 'hh', anchor: 'hh-queries', color: '#F59E0B', icon: 'tag', title: 'Ключевые запросы hh', sub: 'Запросы и живые счётчики вакансий', keys: 'hh ключевые запросы python backend счётчики' },
     { tab: 'hh', anchor: 'hh-salary', drawer: 'hh-salary', color: '#22C55E', icon: 'wallet', title: 'Зарплата на hh', sub: 'Минимум, валюта, вилка', keys: 'hh зарплата вилка валюта' },
     { tab: 'hh', anchor: 'hh-geo', drawer: 'hh-geo', color: '#06B6D4', icon: 'geo', title: 'География и формат hh', sub: 'Город, переезд, удалёнка', keys: 'hh география город удалёнка переезд формат' },
     { tab: 'hh', anchor: 'hh-conditions', drawer: 'hh-conditions', color: '#0EA5E9', icon: 'briefcase', title: 'Условия и график hh', sub: 'Занятость, опыт, свежесть', keys: 'hh условия график занятость опыт свежесть' },
     { tab: 'hh', anchor: 'hh-profile', drawer: 'hh-profile', color: '#6366F1', icon: 'resume', title: 'Профиль и отбор hh', sub: 'Режим, стоп-слова, компании', keys: 'hh профиль отбор стоп-слова компании режим' },
-    { tab: 'hh', anchor: 'hh-schedule', color: '#F97316', icon: 'calendar', title: 'Расписание и автоответы hh', sub: 'Дни, часы, лимит, автоответы HR', keys: 'hh расписание дни часы откликаться автоответ боты' },
+    { tab: 'hh', anchor: 'hh-schedule', color: '#F97316', icon: 'calendar', title: 'Когда откликаться на hh', sub: 'Дни и часы заходов', keys: 'hh расписание дни часы заходы' },
+    { tab: 'hh', anchor: 'hh-chat', color: '#F97316', icon: 'letter', title: 'Чат с работодателем hh', sub: 'Автоответ ботам и уведомления', keys: 'hh чат автоответ боты уведомления прощание напоминание' },
     { tab: 'hh', anchor: 'hh-extra', color: '#0EA5E9', icon: 'filter', title: 'Дополнительные фильтры hh', sub: 'Рабочие дни, метки, ID, даты и координаты', keys: 'hh фильтры рабочие дни метки id ролей компаний даты координаты карта премиум' },
     
-    { tab: 'telegram', anchor: 'tg-session', color: '#0EA5E9', icon: 'shield', title: 'Аккаунт Telegram', sub: 'Сессия, подключение и выход', keys: 'telegram аккаунт сессия подключить войти выйти api_id api_hash' },
+    { tab: 'telegram', anchor: 'telegram-head', color: '#0EA5E9', icon: 'shield', title: 'Telegram: площадка работает', sub: 'Сбор постов и выход из аккаунта', keys: 'telegram аккаунт сессия выйти парсер' },
     { tab: 'telegram', anchor: 'tg-watch', color: '#8B5CF6', icon: 'filter', title: 'Парсер и фильтры постов', sub: 'Ключевые слова, стоп-слова, ИИ-отсев', keys: 'telegram парсер фильтры постов слова ии' },
     { tab: 'telegram', anchor: 'tg-channels', color: '#0EA5E9', icon: 'channels', title: 'Каналы и чаты Telegram', sub: 'Список каналов и счётчики постов', keys: 'telegram каналы чаты добавить канал' },
     { tab: 'telegram', anchor: 'tg-auto', color: '#F97316', icon: 'letter', title: 'Автосообщения HR', sub: 'Лимит, часы, задержки, шаблон', keys: 'telegram автосообщения лимит часы задержка шаблон' },
     
     { tab: 'habr', anchor: 'habr-search', color: '#38BDF8', icon: 'code', title: 'Поиск и фильтры Хабр Карьеры', sub: 'Ключевые слова, уровень, зарплата', keys: 'хабр поиск фильтры ключевые слова уровень зарплата' },
-    { tab: 'habr', anchor: 'habr-specs', color: '#F59E0B', icon: 'tag', title: 'Специализации Хабр Карьеры', sub: 'Каталог с названиями', keys: 'хабр специализации каталог' },
     
     { tab: 'linkedin', anchor: 'li-search', color: '#0A66C2', icon: 'search', title: 'Поиск LinkedIn', sub: 'Ключевые слова, страны и города', keys: 'linkedin поиск ключевые слова страны города' },
     { tab: 'linkedin', anchor: 'li-filters', color: '#38BDF8', icon: 'filter', title: 'Фильтры LinkedIn', sub: 'Формат, опыт, занятость', keys: 'linkedin фильтры формат опыт занятость' },
@@ -2999,6 +3029,7 @@
       }
       return;
     }
+    if (action === 'first-run') { if (window.CJFirstRun) window.CJFirstRun.open(); return; }
     if (action === 'set-theme') {
       const theme = button.dataset.theme || 'dark';
       if (typeof ST !== 'undefined') ST.theme = theme;

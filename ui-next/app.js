@@ -765,7 +765,7 @@ const ACT = {
   toast: b => toast(b.dataset.msg),
   digest: openDigest, whynot: openWhy, archive: openArchive, stories: openStories, skips: openSkips, queries: openQueries,
   need: openNeed, forms: openForms,
-  deck: openDeck, wizard: () => onboarding(5), tour: () => tour(0),
+  deck: openDeck, wizard: () => window.CJFirstRun ? CJFirstRun.open() : onboarding(5), tour: () => tour(0),
   demo: () => sheet('Сценарии прототипа', `<p class="t2">Переключают состояния без сервера, чтобы посмотреть все анимации сцены и экранов.</p><div class="demo">${DEMO.map(([k, l, i]) => `<button type="button" class="dm" data-act="demo-run" data-k="${k}">${ic(i, 18)}<span>${l}</span></button>`).join('')}</div>`),
   'demo-run': async b => { close(); await wait(240); DEMOF[b.dataset.k](); },
   'qn-ok': async () => { const q = $('#qn'); q.style.height = q.offsetHeight + 'px'; void q.offsetWidth; q.classList.add('gone'); await wait(420); q.remove(); },

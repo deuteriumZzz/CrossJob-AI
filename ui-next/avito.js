@@ -4,8 +4,6 @@
    (sending), повторный клик ставит на паузу (paused), ещё клик — продолжает.
    Настоящей интеграции пока нет: счётчики и статусы — демонстрационные. */
 
-const AVITO_SENT0 = 0;
-const AVITO_LIMIT = 20;
 const AVITO_INTERVAL = 1800;
 
 function avitoCard() {
@@ -15,7 +13,7 @@ function avitoCard() {
     </div>
     <div class="av-head">
       <div class="av-title"><h2>Avito Работа</h2><p>Проверка резюме<span class="av-subtail"> · Отклики и резюме</span></p></div>
-      <div class="av-stats"><b id="avitoSent">${AVITO_SENT0} из ${AVITO_LIMIT} резюме</b><small id="avitoState">не активен</small></div>
+      <div class="av-stats"><b id="avitoSent">—</b><small id="avitoState">загрузка…</small></div>
     </div>
     <div class="av-cut" aria-hidden="true">✕ отсеяно: <b id="avitoCut">0</b></div>
   </div>`;
@@ -31,35 +29,10 @@ const AvitoScene = (() => {
     restart(el, cls);
   };
 
-  function setApproved(n) {
-    if (!S) return;
-    S.approved = n;
-    const sent = Math.min(S.limit, AVITO_SENT0 + n);
-    const label = `${sent} из ${S.limit} резюме`;
-    if (els.sent && els.sent.textContent !== label) {
-      els.sent.textContent = label;
-      bump(els.sent, 'bump');
-    }
-  }
-
-  function setRejected(n) {
-    if (!S) return;
-    S.cut = n;
-    const label = String(n);
-    if (els.cut && els.cut.textContent !== label) {
-      els.cut.textContent = label;
-      bump(els.cut, 'bump');
-    }
-  }
-
   function setState(state) {
     if (!S) return;
     S.state = state;
     if (root) root.dataset.avState = state;
-    const text = state === 'idle' ? 'не активен'
-      : state === 'pause' ? 'на паузе'
-        : 'проверяю…';
-    if (els.state) els.state.textContent = text;
     const mode = state === 'run' ? 'sending' : state === 'pause' ? 'paused' : 'idle';
     window.AvitoCheckStage?.update({ mode });
   }
@@ -81,18 +54,13 @@ const AvitoScene = (() => {
       cut: g('avitoCut'),
       mount: g('avitoRoot'),
     };
-    S = { state: 'idle', approved: 0, cut: 0, limit: AVITO_LIMIT };
+    S = { state: 'idle' };
     root.dataset.avState = 'idle';
-    els.sent.textContent = `${AVITO_SENT0} из ${AVITO_LIMIT} резюме`;
-    els.state.textContent = 'не активен';
-    els.cut.textContent = '0';
 
     if (els.mount && window.AvitoCheckStage) {
       window.AvitoCheckStage.mount(els.mount, {
         mode: 'idle',
         intervalMs: AVITO_INTERVAL,
-        onApprovedCountChange: setApproved,
-        onRejectedCountChange: setRejected,
       });
     } else if (els.mount) {
       els.mount.innerHTML = '<div class="av-fallback">Сцена не загрузилась</div>';

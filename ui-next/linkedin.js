@@ -4,8 +4,6 @@
    (sending), повторный клик ставит на паузу (paused), ещё клик — продолжает.
    Настоящей интеграции пока нет: счётчики и статусы — демонстрационные. */
 
-const LINKEDIN_SENT0 = 0;
-const LINKEDIN_LIMIT = 20;
 const LINKEDIN_INTERVAL = 1800;
 
 function linkedinCard() {
@@ -15,7 +13,7 @@ function linkedinCard() {
     </div>
     <div class="li-head">
       <div class="li-title"><h2>LinkedIn</h2><p>Ночная башня<span class="li-subtail"> · подъём к офферу</span></p></div>
-      <div class="li-stats"><b id="liSent">${LINKEDIN_SENT0} из ${LINKEDIN_LIMIT} откликов</b><small id="liState">не активен</small></div>
+      <div class="li-stats"><b id="liSent">—</b><small id="liState">загрузка…</small></div>
     </div>
     <div class="li-cut" aria-hidden="true">✕ отсеяно: <b id="liCut">0</b></div>
   </div>`;
@@ -31,35 +29,10 @@ const LinkedInScene = (() => {
     restart(el, cls);
   };
 
-  function setApproved(n) {
-    if (!S) return;
-    S.approved = n;
-    const sent = Math.min(S.limit, LINKEDIN_SENT0 + n);
-    const label = `${sent} из ${S.limit} откликов`;
-    if (els.sent && els.sent.textContent !== label) {
-      els.sent.textContent = label;
-      bump(els.sent, 'bump');
-    }
-  }
-
-  function setRejected(n) {
-    if (!S) return;
-    S.cut = n;
-    const label = String(n);
-    if (els.cut && els.cut.textContent !== label) {
-      els.cut.textContent = label;
-      bump(els.cut, 'bump');
-    }
-  }
-
   function setState(state) {
     if (!S) return;
     S.state = state;
     if (root) root.dataset.liState = state;
-    const text = state === 'idle' ? 'не активен'
-      : state === 'pause' ? 'на паузе'
-        : 'поднимаюсь…';
-    if (els.state) els.state.textContent = text;
     const mode = state === 'run' ? 'sending' : state === 'pause' ? 'paused' : 'idle';
     window.LinkedInTowerStage?.update({ mode });
   }
@@ -81,18 +54,13 @@ const LinkedInScene = (() => {
       cut: g('liCut'),
       mount: g('liTowerRoot'),
     };
-    S = { state: 'idle', approved: 0, cut: 0, limit: LINKEDIN_LIMIT };
+    S = { state: 'idle' };
     root.dataset.liState = 'idle';
-    els.sent.textContent = `${LINKEDIN_SENT0} из ${LINKEDIN_LIMIT} откликов`;
-    els.state.textContent = 'не активен';
-    els.cut.textContent = '0';
 
     if (els.mount && window.LinkedInTowerStage) {
       window.LinkedInTowerStage.mount(els.mount, {
         mode: 'idle',
         intervalMs: LINKEDIN_INTERVAL,
-        onApprovedCountChange: setApproved,
-        onRejectedCountChange: setRejected,
       });
     } else if (els.mount) {
       els.mount.innerHTML = '<div class="li-fallback">Сцена не загрузилась</div>';

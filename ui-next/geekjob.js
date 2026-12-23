@@ -4,8 +4,6 @@
    (sending), повторный клик ставит на паузу (paused), ещё клик — продолжает.
    Настоящей интеграции пока нет: счётчики и статусы — демонстрационные. */
 
-const GEEKJOB_SENT0 = 0;
-const GEEKJOB_LIMIT = 20;
 const GEEKJOB_INTERVAL = 1800;
 
 function geekjobCard() {
@@ -15,7 +13,7 @@ function geekjobCard() {
     </div>
     <div class="gj-head">
       <div class="gj-title"><h2>GeekJob</h2><p>Рабочие места GeekJob<span class="gj-subtail"> · Поиск и отклики</span></p></div>
-      <div class="gj-stats"><b id="geekjobSent">${GEEKJOB_SENT0} из ${GEEKJOB_LIMIT} откликов</b><small id="geekjobState">не активен</small></div>
+      <div class="gj-stats"><b id="geekjobSent">—</b><small id="geekjobState">загрузка…</small></div>
     </div>
     <div class="gj-cut" aria-hidden="true">✕ отсеяно: <b id="geekjobCut">0</b></div>
   </div>`;
@@ -31,35 +29,10 @@ const GeekJobScene = (() => {
     restart(el, cls);
   };
 
-  function setApproved(n) {
-    if (!S) return;
-    S.approved = n;
-    const sent = Math.min(S.limit, GEEKJOB_SENT0 + n);
-    const label = `${sent} из ${S.limit} откликов`;
-    if (els.sent && els.sent.textContent !== label) {
-      els.sent.textContent = label;
-      bump(els.sent, 'bump');
-    }
-  }
-
-  function setRejected(n) {
-    if (!S) return;
-    S.cut = n;
-    const label = String(n);
-    if (els.cut && els.cut.textContent !== label) {
-      els.cut.textContent = label;
-      bump(els.cut, 'bump');
-    }
-  }
-
   function setState(state) {
     if (!S) return;
     S.state = state;
     if (root) root.dataset.gjState = state;
-    const text = state === 'idle' ? 'не активен'
-      : state === 'pause' ? 'на паузе'
-        : 'подбираю…';
-    if (els.state) els.state.textContent = text;
     const mode = state === 'run' ? 'sending' : state === 'pause' ? 'paused' : 'idle';
     window.GeekJobStage?.update({ mode });
   }
@@ -81,18 +54,13 @@ const GeekJobScene = (() => {
       cut: g('geekjobCut'),
       mount: g('geekjobRoot'),
     };
-    S = { state: 'idle', approved: 0, cut: 0, limit: GEEKJOB_LIMIT };
+    S = { state: 'idle' };
     root.dataset.gjState = 'idle';
-    els.sent.textContent = `${GEEKJOB_SENT0} из ${GEEKJOB_LIMIT} откликов`;
-    els.state.textContent = 'не активен';
-    els.cut.textContent = '0';
 
     if (els.mount && window.GeekJobStage) {
       window.GeekJobStage.mount(els.mount, {
         mode: 'idle',
         intervalMs: GEEKJOB_INTERVAL,
-        onApprovedCountChange: setApproved,
-        onRejectedCountChange: setRejected,
       });
     } else if (els.mount) {
       els.mount.innerHTML = '<div class="gj-fallback">Сцена не загрузилась</div>';
