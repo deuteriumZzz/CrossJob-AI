@@ -10,8 +10,6 @@ from src.direct.source import matches_positions
 from src.job import Job
 from src.job_sources.applied_log import AppliedLog
 from src.job_sources.hr_replies import DraftStore
-from src.webui import api
-from tests.test_webui_api import client  # noqa: F401  (fixture)
 
 
 def test_find_ats_in_html():
@@ -151,29 +149,6 @@ def test_send_email_draft_records_outreach_and_respects_limit(monkeypatch):
         )
         assert "лимит" in main.send_hr_draft(params, code2)
         assert len(sent) == 1
-
-
-def test_companies_api(client, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(api, "discover_ats", lambda site: ("lever", "acme"))
-    monkeypatch.setattr(api, "fetch_jobs", lambda c: [Job(role="Dev")] * 3)
-    body = client.post(
-        "/api/direct/companies", json={"website": "acme.io", "name": "Acme"}
-    ).json()
-    assert body == {
-        "name": "Acme",
-        "website": "acme.io",
-        "ats": "lever",
-        "slug": "acme",
-        "jobs": 3,
-    }
-    assert [c["slug"] for c in client.get("/api/direct/companies").json()] == ["acme"]
-    client.delete("/api/direct/companies/acme")
-    assert client.get("/api/direct/companies").json() == []
-    monkeypatch.setattr(api, "discover_ats", lambda site: None)
-    assert (
-        client.post("/api/direct/companies", json={"website": "x.io"}).status_code
-        == 404
-    )
 
 
 def test_prefill_direct_application_passes_profile_and_letter(monkeypatch):

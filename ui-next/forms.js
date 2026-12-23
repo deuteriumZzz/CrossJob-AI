@@ -1,6 +1,6 @@
 'use strict';
-/* «Компании»: агент на сайтах компаний — что готово, что он сделал, анкеты, письма HR и база компаний.
-   Сводка — /api/companies/overview, анкеты — /api/forms, письма и база — direct.js (те же контейнеры). */
+/* «Компании»: агенты делают всё сами — Почтальон пишет и отправляет письма HR, Планшет заполняет анкеты.
+   Здесь только видно, что они делают: сводка — /api/companies/overview, анкеты — /api/forms, письма — /api/companies/letters. */
 Object.assign(ST, { form_mode: 'me', form_conf: '80', form_unknown: true }); // настоящие — с сервера
 
 const FORM_MODES = [['me', 'Только после меня', 'Заполню и подожду: вы смотрите ответы, правите и отправляете сами.'],
@@ -21,34 +21,75 @@ const CO_STATES = {
   need: ['Нужны вы', 'r', 0], check: ['Проверьте', 'y', 1], fill: ['Агент заполняет', 'b', 2],
   gone: ['Ушла', 'g', 3], fail: ['Не смог', '', 4],
 };
-const CO = { tab: 'forms', ov: null, forms: [], err: '' };
+const CO = { ov: null, forms: [], err: '', mail: null, more: false };
 const coKase = mood => (window.CJAppsHub && CJAppsHub.buddy) ? CJAppsHub.buddy('form', mood, 'Планшет — агент анкет') : '';
 const coChatKey = id => (/^\d+$/.test(String(id)) ? 'headhunter:' : 'telegram:') + id;
 const coNum = n => Number(n || 0).toLocaleString('ru-RU');
 
-function coHero(o) {
-  const f = o.flow.forms, waiting = (f.need || 0) + (f.check || 0);
-  const line = o.running ? 'Заполняет анкеты прямо сейчас' : waiting ? `Ждёт вас: ${waiting} ${waiting === 1 ? 'анкета' : waiting < 5 ? 'анкеты' : 'анкет'}` : 'Анкет, которые ждут вас, нет';
-  return `<section class="co-hero"><div class="grow"><span class="co-cap">АГЕНТ НА САЙТАХ КОМПАНИЙ</span><b>${esc(line)}</b>
-    <button type="button" class="co-mode" data-act="form-mode">${ic('cog', 14)}<span>Отправка: ${esc(formModeLabel())}</span></button>
-    <div class="ag-chips" data-ag-chips="form,mail"></div></div>
-    <button type="button" class="btn red" data-act="form-run" ${o.running ? 'disabled' : ''}>${ic('play', 15)} ${o.running ? 'Работает…' : 'Запустить агента'}</button></section>`;
+// ── R: сцена «Агенты за работой» — только настоящее состояние (/api/companies/letters, /api/companies/overview) ──
+const coBuddy = (kind, mood, label) => (window.CJAppsHub && CJAppsHub.buddy) ? CJAppsHub.buddy(kind, mood, label) : '';
+const CO_ENV = '<svg viewBox="0 0 20 14" aria-hidden="true"><rect x=".8" y=".8" width="18.4" height="12.4" rx="2.4" fill="#F4F1EA"/><path d="m1.6 1.8 8.4 6.4 8.4-6.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+const CO_SHEET = '<i class="co-sheet" aria-hidden="true"><i></i><i></i><i></i><b>✓</b></i>';
+const LETTER_ST = { sent: ['Ушло', 'g'], replied: ['Ответили', 'b'], bounced: ['Вернулось', 'r'], failed: ['Не ушло', 'r'], draft: ['В очереди', 'y'] };
+const MAIL_HOSTS = /^(gmail|googlemail|yandex|ya|mail|bk|inbox|list|outlook|hotmail|live|yahoo|icloud|proton|protonmail)\./;
+const letterDomain = email => { const d = String(email).split('@')[1] || ''; return MAIL_HOSTS.test(d) ? '' : d; };
+const coMins = s => s < 60 ? 'меньше минуты' : `~${Math.round(s / 60)} мин`;
+
+// [настроение, что делает, подробность, работает ли прямо сейчас]
+function mailState(m) {
+  if (!m) return ['sleep', 'Нет связи', 'Почтальон ждёт приложение', false];
+  if (!m.mail_ok) return ['sleep', 'Почта не подключена', 'Подключите Gmail — и он начнёт писать HR', false];
+  if (m.working === 'prepare') return ['think', 'Пишет письма по резюме', m.done ? `готово в этом заходе: ${m.done}` : 'читает вакансию и резюме', true];
+  if (m.working) return ['work', 'Отправляет письма', m.next_in ? `следующее через ${coMins(m.next_in)}` : 'письмо уходит прямо сейчас', true];
+  if (!m.started && !m.sending) return ['sleep', 'Рассылка не начата', 'Начните — дальше агент всё делает сам', false];
+  if (!m.today.can_send) return ['sleep', 'Отдыхает', m.today.reason || 'продолжит, когда снова можно', false];
+  if (m.waiting) return ['idle', `Ждут отправки: ${m.waiting}`, m.auto_send ? 'уйдут сами в течение дня' : 'ждут вас в «Общении»', false];
+  return ['sleep', 'Новых компаний нет', 'проверяет базу раз в 5 минут', false];
+}
+function formState(o) {
+  const f = o.flow.forms, wait = (f.need || 0) + (f.check || 0), queue = f.fill || 0;
+  if (o.running) return ['work', 'Заполняет анкеты', queue ? `в очереди: ${queue}` : 'последняя в очереди', true];
+  if (wait) return ['idle', `Ждут вас: ${wait}`, 'проверьте ответы и отправьте', false];
+  if (queue) return ['idle', `В очереди анкет: ${queue}`, 'нажмите «Запустить агента»', false];
+  return ['sleep', 'Анкет нет', 'появятся, когда найдётся форма на сайте', false];
+}
+function coLane(kind, name, st, dests, act, meter) {
+  const [mood, line, sub, on] = st, dw = dests.length ? 30 + (dests.length - 1) * 22 : 0;
+  return `<div class="co-lane l-${kind}${on ? ' is-on' : ''}" style="--dw:${dw}px">
+    <div class="co-actor">${coBuddy(kind, mood, name)}</div>
+    <div class="co-lane-txt"><span class="co-who">${name}</span><b>${esc(line)}</b><small>${esc(sub)}</small></div>
+    <div class="co-track" aria-hidden="true"><i class="co-rail"></i>${on ? act : ''}<span class="co-dests">${dests.map((d, i) => `<span style="--i:${i}">${d}</span>`).join('')}</span></div>
+    ${meter}</div>`;
+}
+function coStage(o, m) {
+  const ms = mailState(m), fs = formState(o), t = m ? m.today : { sent: 0, limit: 0 };
+  const sentTo = m ? m.items.filter(r => r.status !== 'draft').slice(0, 5) : [];
+  const queued = CO.forms.filter(f => f.col !== 'gone' && f.col !== 'fail').slice(0, 5);
+  const mailAct = m && m.working === 'prepare' ? CO_SHEET : [0, 1, 2].map(k => `<i class="co-env" style="--k:${k}">${CO_ENV}</i>`).join('');
+  const on = [ms[3] && 'Почтальон', fs[3] && 'Планшет'].filter(Boolean);
+  const gone = o.flow.forms.gone || 0, L = o.flow.letters;
+  const btn = !m || !m.mail_ok ? `<button type="button" class="btn" data-act="mail">${ic('mail', 15)} Подключить почту</button>`
+    : !m.started && !m.sending ? `<button type="button" class="btn" data-act="co-start">${ic('send', 15)} Начать рассылку</button>` : '';
+  const sig = [ms[1], ms[2], fs[1], fs[2], t.sent, sentTo.map(r => r.email).join(), queued.length].join('|');
+  return `<section class="co-stage" data-sig="${esc(sig)}">
+    <div class="co-stage-h"><div class="grow"><span class="co-cap">АГЕНТЫ ЗА РАБОТОЙ</span><b>${on.length ? 'Работают: ' + on.join(' и ') : 'Агенты отдыхают'}</b>
+      <button type="button" class="co-mode" data-act="form-mode">${ic('cog', 14)}<span>Анкеты: ${esc(formModeLabel())}</span></button></div>
+      <div class="co-stage-act">${btn}<button type="button" class="btn red" data-act="form-run" ${o.running ? 'disabled' : ''}>${ic('play', 15)} ${o.running ? 'Работает…' : 'Запустить агента'}</button></div></div>
+    <div class="co-lanes">
+      ${coLane('mail', 'Почтальон', ms, sentTo.map(r => coLogo(r.company, letterDomain(r.email), 30)), mailAct,
+        `<div class="co-meter"><b class="mono">${t.sent}<small>/${t.limit}</small></b><span>писем сегодня</span><i style="--p:${t.limit ? Math.min(100, t.sent / t.limit * 100) : 0}%"></i></div>`)}
+      ${coLane('form', 'Планшет', fs, queued.map(f => coLogo(f.company || domainOf(f.link), domainOf(f.link), 30)), CO_SHEET,
+        `<div class="co-meter"><b class="mono">${coNum(gone)}</b><span>анкет ушло</span></div>`)}
+    </div>
+    <div class="co-stats"><span>компаний с сайтов <b class="mono">${coNum(o.flow.companies)}</b></span><span>вакансий на сайтах <b class="mono">${coNum(o.flow.vacancies)}</b></span><span>писем ушло <b class="mono">${coNum(L.sent)}</b></span><span>ответили <b class="mono">${coNum(L.replied)}</b></span></div>
+  </section>`;
 }
 function coReady(o) {
-  const missing = o.ready.filter(r => !r.ok).length;
-  return `<section class="co-ready${missing ? ' warn' : ''}"><div class="co-sec-h"><b>${missing ? 'Что нужно агенту' : 'Всё готово'}</b><small>${missing ? `Не хватает: ${missing}` : 'агент может работать сам'}</small></div>
-    <div class="co-ready-row">${o.ready.map((r, i) => `<button type="button" class="co-rdy ${r.ok ? 'ok' : 'no'}" data-co-fix="${r.key}" style="--i:${i}">
-      <i>${r.ok ? ic('check', 14) : '!'}</i><span><b>${esc(r.label)}</b><small>${esc(r.note)}</small></span></button>`).join('')}</div></section>`;
-}
-function coFlow(o) {
-  const f = o.flow, forms = Object.values(f.forms).reduce((a, b) => a + b, 0);
-  const node = (n, label, sub, ic2, i) => `<div class="co-node" style="--i:${i}"><span class="co-node-ic">${ic(ic2, 18)}</span><b class="mono" data-count="${n}">${coNum(n)}</b><span>${label}</span><small>${sub}</small></div>`;
-  const pipe = i => `<i class="co-pipe" style="--i:${i}" aria-hidden="true"><i></i><i></i><i></i></i>`;
-  return `<section class="co-flow" aria-label="Что сделал агент">
-    ${node(f.companies, 'Компании', 'в списке и базе', 'home', 0)}${pipe(0)}
-    ${node(f.vacancies, 'Вакансии', 'нашёл на сайтах', 'search', 1)}${pipe(1)}
-    ${node(forms, 'Анкеты', (f.forms.gone || 0) + ' ушли · ' + ((f.forms.need || 0) + (f.forms.check || 0)) + ' ждут вас', 'doc', 2)}${pipe(2)}
-    ${node(f.letters.sent, 'Письма HR', f.letters.replied + ' ответили · можно ещё ' + f.can_write, 'send', 3)}</section>`;
+  const missing = o.ready.filter(r => !r.ok);
+  if (!missing.length) return ''; // всё готово — карточка не нужна
+  return `<section class="co-ready warn"><div class="co-sec-h"><b>Что нужно агентам</b><small>Не хватает: ${missing.length}</small></div>
+    <div class="co-ready-row">${missing.map((r, i) => `<button type="button" class="co-rdy no" data-co-fix="${r.key}" style="--i:${i}">
+      <i>!</i><span><b>${esc(r.label)}</b><small>${esc(r.note)}</small></span></button>`).join('')}</div></section>`;
 }
 function coFormsHtml() {
   if (CO.err) return hint(esc(CO.err));
@@ -64,69 +105,93 @@ function coFormsHtml() {
       <div class="co-form-side"><span class="co-st ${tone}">${f.col === 'fill' && !idle ? '<i class="co-dot"></i>' : ''}${label}</span><span class="mono t3">${esc(fmtWhen(f.at))}</span><div class="co-form-act">${chat}${act}</div></div></div>`;
   }).join('')}</div>`;
 }
-function coTabHtml() {
-  if (CO.tab === 'letters') return `<div class="stack">${dPart('mass', 'Рассылка HR', true)}${coMailRow()}</div>`;
-  if (CO.tab === 'base') return `<div class="stack">${dPart('sources', 'Где агент ищет', true)}${dPart('contacts', 'База компаний и контактов', true)}${dPart('import', 'Загрузить свой список')}</div>`;
-  return `<div id="coForms">${coFormsHtml()}</div>`;
-}
-function coFillTab() {
-  if (CO.tab === 'letters') dCampaigns();
-  if (CO.tab === 'base') { dSources(); dContacts(); dImport(); }
-}
-function coMailRow() {
-  const m = CO.ov && CO.ov.ready.find(x => x.key === 'mail');
-  return `<button type="button" class="co-mail ${m && m.ok ? 'ok' : ''}" data-act="mail">${mailIc.gm}<span><b>${m && m.ok ? 'Почта подключена' : 'Подключить почту Gmail'}</b><small>${esc(m ? m.note : '')}</small></span>${ic('chev', 16)}</button>`;
-}
-function coTabs() {
-  const tabs = [['forms', 'Анкеты'], ['letters', 'Письма HR'], ['base', 'Компании']];
-  return `<div class="co-tabs ah-period" role="tablist" style="--n:3;--i:${tabs.findIndex(t => t[0] === CO.tab)}"><i class="ah-period-thumb"></i>${tabs.map(t => `<button type="button" role="tab" class="${CO.tab === t[0] ? 'on' : ''}" aria-selected="${CO.tab === t[0]}" data-co-tab="${t[0]}">${t[1]}</button>`).join('')}</div>`;
+function coLettersHtml() {
+  const m = CO.mail;
+  if (!m) return hint('Нет связи с приложением.');
+  if (!m.items.length) return `<div class="co-empty">${coBuddy('mail', 'sleep', 'Почтальон')}<b>Писем пока нет</b><p>Здесь появится каждое письмо HR: кому ушло, что ответили. Текст можно раскрыть.</p></div>`;
+  const rows = CO.more ? m.items : m.items.slice(0, 8);
+  return `<div class="co-letters">${rows.map((r, i) => {
+    const [label, tone] = LETTER_ST[r.status] || ['', ''];
+    return `<details class="co-letter s-${r.status}" style="--d:${Math.min(i, 10) * 40}ms"><summary>${coLogo(r.company, letterDomain(r.email), 34)}
+      <span class="grow"><b>${esc(r.company)}</b><small>${esc(r.subject || r.email)}</small></span>
+      <span class="co-form-side"><span class="co-st ${tone}">${label}</span><span class="mono t3">${esc(fmtWhen(r.at))}</span></span></summary>
+      <div class="co-letter-body"><small class="t2">${esc(r.email)}${r.reason ? ' · ' + esc(r.reason) : ''}</small><p>${esc(r.text) || 'Текст письма не сохранился.'}</p>
+      ${r.key ? `<button type="button" class="lnk danger" data-co-mute="${esc(r.key)}">Больше не писать этой компании</button>` : ''}</div></details>`;
+  }).join('')}</div>${!CO.more && m.items.length > 8 ? `<button type="button" class="lnk c co-more" data-co-more>Показать ещё ${m.items.length - 8}</button>` : ''}`;
 }
 async function coLoad() {
-  const [o, f] = await Promise.all([fetch('/api/companies/overview').then(r => r.ok ? r.json() : Promise.reject(new Error('Сервер не ответил'))), formsApi().catch(e => ({ err: e.message }))]);
-  CO.ov = o;
+  const [o, f, m] = await Promise.all([
+    fetch('/api/companies/overview').then(r => r.ok ? r.json() : Promise.reject(new Error('Сервер не ответил'))),
+    formsApi().catch(e => ({ err: e.message })),
+    fetch('/api/companies/letters').then(r => r.ok ? r.json() : null).catch(() => null)]);
+  CO.ov = o; CO.mail = m;
   if (f.err) { CO.err = f.err; return; }
   CO.err = '';
   Object.assign(ST, { ...f.settings, form_conf: String(f.settings.form_conf) });
   CO.forms = f.items.map(x => ({ ...x, col: x.state === 'queued' ? 'fill' : x.state }));
 }
+const coSec = (title, sub, body, id) => `<section class="co-sec"><div class="co-sec-h"><b>${title}</b><small>${sub}</small></div><div id="${id}">${body}</div></section>`;
 function coPaint(first) {
   const b = $('#coBody'); if (!b) return;
   if (!CO.ov) { b.innerHTML = hint('Нет связи с приложением — запустите CrossJob и откройте раздел снова.'); return; }
-  b.innerHTML = `<div class="co${first ? ' co-in' : ''}">${coHero(CO.ov)}${window.CJAppsHub?.tree ? `<section class="co-tree"><div class="co-sec-h"><b>Где сейчас агенты</b><small>огонёк — работает прямо сейчас</small></div>${CJAppsHub.tree()}</section>` : ''}${coReady(CO.ov)}${coFlow(CO.ov)}${coTabs()}<div class="co-pane" id="coPane">${coTabHtml()}</div></div>`;
-  coFillTab();
-  window.CJAppsHub?.watchTree?.();
-  if (first && !matchMedia('(prefers-reduced-motion: reduce)').matches) $$('.co-flow [data-count]', b).forEach(el => {
-    const to = +el.dataset.count; if (to < 2) return;
-    const t0 = performance.now(), step = now => { const p = Math.min(1, (now - t0) / 1000); el.textContent = coNum(Math.round(to * (1 - Math.pow(1 - p, 3)))); if (p < 1) requestAnimationFrame(step); };
-    el.textContent = '0'; requestAnimationFrame(step);
-  });
+  b.innerHTML = `<div class="co${first ? ' co-in' : ''}">${coStage(CO.ov, CO.mail)}${coReady(CO.ov)}
+    ${coSec('Письма HR', 'кому ушло и кто ответил · нажмите, чтобы прочитать', coLettersHtml(), 'coLetters')}
+    ${coSec('Анкеты', 'сначала те, что ждут вас', coFormsHtml(), 'coForms')}</div>`;
+  if (first) setTimeout(() => { const c = $('#coBody .co'); if (c) c.classList.remove('co-in'); }, 1200); // вход — один раз
+}
+// обновить на месте: сцена — только если что-то правда поменялось (иначе анимация начиналась бы заново)
+function coRefresh() {
+  const stage = $('.co-stage'); if (!stage || !CO.ov) return;
+  const next = coStage(CO.ov, CO.mail), sig = (next.match(/data-sig="([^"]*)"/) || [])[1];
+  if (sig !== stage.dataset.sig) stage.outerHTML = next;
+  const sigOf = list => (list || []).map(r => r.email + r.status).join();
+  const box = $('#coLetters');
+  if (box && box.dataset.sig !== sigOf(CO.mail && CO.mail.items)) { box.innerHTML = coLettersHtml(); box.dataset.sig = sigOf(CO.mail && CO.mail.items); }
+  const forms = $('#coForms'); if (forms) forms.innerHTML = coFormsHtml();
 }
 let coPoll = 0;
-async function openCompanies(tab) {
-  if (tab) CO.tab = tab;
-  page('Компании', `<div id="coBody">${spinner('Собираю, что сделал агент…')}</div>`, { cls: 'copage' });
+async function openCompanies() {
+  page('Компании', `<div id="coBody">${spinner('Смотрю, что делают агенты…')}</div>`, { cls: 'copage' });
   try { await coLoad(); } catch { CO.ov = null; }
+  CO.more = false;
   coPaint(true);
   clearInterval(coPoll);
-  // пока агент работает, раздел обновляется сам; закрыли — опрос стоп
+  // агент работает — раз в 4 с, тихо — раз в ~30 с; закрыли раздел — опрос стоп
+  let tick = 0;
   coPoll = setInterval(async () => {
     if (!$('#coBody')) return clearInterval(coPoll);
-    if (!CO.ov || !CO.ov.running) return;
+    const busy = CO.ov && (CO.ov.running || (CO.mail && CO.mail.working));
+    if (!busy && ++tick % 8) return;
     try { await coLoad(); } catch { return; }
-    const box = $('#coForms'); if (box) box.innerHTML = coFormsHtml();
-    const hero = $('.co-hero'); if (hero) hero.outerHTML = coHero(CO.ov);
+    coRefresh();
   }, 4000);
 }
-document.addEventListener('click', e => {
-  const t = e.target.closest && e.target.closest('[data-co-tab],[data-co-fix]');
+document.addEventListener('click', async e => {
+  const t = e.target.closest && e.target.closest('[data-co-fix],[data-co-more],[data-co-mute]');
   if (!t || !$('#coBody')) return;
-  if (t.dataset.coTab) { CO.tab = t.dataset.coTab; coPaint(false); return; }
+  if (t.hasAttribute('data-co-more')) { CO.more = true; $('#coLetters').innerHTML = coLettersHtml(); return; }
+  if (t.dataset.coMute) {
+    if (!confirm('Больше не писать этой компании? Агент пропустит её во всех рассылках.')) return;
+    t.disabled = true;
+    try { await tgApi('contacts/bulk', { keys: [t.dataset.coMute], action: 'skip' }); toast('Почтальон больше не напишет этой компании'); t.remove(); } catch (err) { t.disabled = false; toast(err.message); }
+    return;
+  }
   const fix = t.dataset.coFix;
   if (fix === 'mail') { openMailFlow(); return; }
-  if (fix === 'search') { CO.tab = 'base'; coPaint(false); return; }
-  close(); // резюме и «Анкета о себе» — в Настройках hh, из них агент и отвечает
+  close(); // резюме и «Анкета о себе» — в Настройках hh, из них агент и отвечает; поиск на сайтах — там же
   try { if (fix === 'profile') CJSettingsHub.openProfile(); else { show('set'); CJSettingsHub.openTab('hh'); } } catch { show('set'); }
 });
+// одна рассылка «всем»: агент пишет письма по резюме, дальше сам дописывает новые компании и отправляет в пределах лимита
+ACT['co-start'] = async b => {
+  if (!confirm('Начать рассылку? Агент напишет письма HR по вашему резюме и будет отправлять их сам — не больше дневного лимита.')) return;
+  b.disabled = true;
+  try {
+    const c = await tgApi('campaigns', {});
+    await tgApi('campaigns/' + encodeURIComponent(c.id) + '/prepare', {});
+    toast('Почтальон сел писать письма');
+    await coLoad(); coPaint(false);
+  } catch (err) { b.disabled = false; toast(err.message); }
+};
 ACT['form-run'] = async () => {
   try { await formsApi('/run', {}); toast('Агент начал заполнять анкеты'); await coLoad(); coPaint(false); } catch (e) { toast(e.message); }
 };
@@ -146,7 +211,7 @@ ACT['form-mark'] = async b => {
 };
 ACT.forms = () => openCompanies();
 ACT.companies = openCompanies;
-ACT.direct = () => openCompanies('base');
+ACT.direct = () => openCompanies();
 ACT['form-mode'] = () => {
   sheet('Когда отправлять анкеты', `<p class="hint">Агент заполняет анкеты работодателей по вашему резюме. Решите, когда он жмёт «Отправить» сам.</p>
     ${radio('form_mode', FORM_MODES)}

@@ -873,3 +873,18 @@ def test_agent_tree_branches_come_from_real_state(client):
     # в чистой папке ничего не запущено и не включено — ни одного огонька
     assert {b["state"] for b in branches} == {"off"}
     assert branches[3]["text"] == "Почта не подключена"
+
+
+def test_companies_letters_feed_reads_campaigns_without_sending(client, tmp_path):
+    from src.direct.campaign import CampaignStore
+    from src.webui import api
+
+    out = api.get_ctx().output_folder
+    store = CampaignStore(out)
+    cid = store.create("Тест", [{"key": "k1", "email": "hr@a.com", "company": "A"}, {"key": "k2", "email": "hr@b.com", "company": "B"}])
+    store.update_item(cid, "hr@a.com", status="sent", sent_at="2026-12-23T10:00:00+03:00")
+    store.update_item(cid, "hr@b.com", status="draft")
+    d = client.get("/api/companies/letters").json()
+    assert [(r["company"], r["status"]) for r in d["items"]] == [("B", "draft"), ("A", "sent")]
+    assert d["waiting"] == 1 and d["working"] == "" and d["mail_ok"] is False and d["started"] is False
+    assert set(d["today"]) == {"sent", "limit", "can_send", "reason"}

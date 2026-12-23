@@ -77,14 +77,12 @@ from src.config_patch import (
 )
 from src import agent_journal
 from src.direct import mail_guard
-from src.direct.ats import discover_ats, fetch_jobs
 from src.direct.campaign import (
     CAMPAIGNS_FILE,
     CampaignJob,
     CampaignStore,
     campaign_stats,
 )
-from src.direct.companies import load_companies, save_companies
 from src.direct.dossier import collect_dossier
 from src.direct.email_channel import (
     build_message,
@@ -2708,6 +2706,56 @@ def get_outreach_sent(ctx: AppContext = Depends(get_ctx)) -> dict:
     return {"items": rows}
 
 
+@app.get("/api/companies/letters")
+def get_companies_letters(ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Письма HR для «Компаний» — только чтение: что ушло и что ждёт отправки
+    (новые сверху), сколько ушло сегодня из лимита, идёт ли отправка прямо
+    сейчас и отправляет ли агент сам (direct.auto_send). Ничего не запускает."""
+    store = CampaignStore(ctx.output_folder)
+    drafts = DraftStore(ctx.output_folder / HR_DRAFTS_FILE).all()
+    rows, waiting = [], 0
+    working, next_in, done = "", 0, 0  # prepare — пишет письма, send/followups — отправляет
+    for campaign in store.all().values():
+        job = CampaignJob.RUNNING.get(campaign["id"])
+        if job is not None and job.is_alive():
+            working, done = job.kind, job.done
+            next_in = max(0, int(job.next_at - time.time())) if job.next_at else 0
+        for email, item in campaign["items"].items():
+            status = item["status"]
+            if status == "draft":
+                waiting += 1
+            if status not in ("sent", "replied", "bounced", "failed", "draft"):
+                continue
+            draft = drafts.get(item.get("code", ""), {})
+            rows.append({
+                "at": item.get("sent_at") or "",
+                "email": email,
+                "key": item.get("key", ""),
+                "company": item.get("company", "") or email,
+                "subject": item.get("subject") or draft.get("subject", ""),
+                "text": item.get("text") or draft.get("text", ""),
+                "status": status,
+                "reason": item.get("reason", ""),
+            })
+    rows.sort(key=lambda r: (r["status"] != "draft", r["at"]), reverse=True)
+    rows = [r for r in rows if r["status"] == "draft"][:10] + [r for r in rows if r["status"] != "draft"][:50]
+    plan = mail_guard.plan(ctx.config, ctx.output_folder)
+    secrets = ConfigValidator.load_yaml(ctx.secrets_file).get("email") or {}
+    return {
+        "items": rows,
+        "waiting": waiting,
+        "working": working,
+        "next_in": next_in,  # секунд до следующего письма
+        "done": done,  # сколько сделано в этом заходе
+        "sending": any(c.get("sending") for c in store.all().values()),
+        # рассылка «всем» идёт порциями: новые компании агент дописывает сам
+        "started": any(c.get("batch_day") and c.get("scope") == "all" for c in store.all().values()),
+        "auto_send": bool((ctx.config.get("direct") or {}).get("auto_send")),
+        "mail_ok": bool(secrets.get("address") and secrets.get("app_password")),
+        "today": {"sent": plan["sent_today"], "limit": plan["limit"], "can_send": plan["can_send"], "reason": plan["reason"]},
+    }
+
+
 @app.get("/api/campaigns")
 def get_campaigns(ctx: AppContext = Depends(get_ctx)) -> dict:
     """Рассылки и сколько адресов из базы ещё можно в них взять."""
@@ -3117,13 +3165,6 @@ def get_headhunter_reminders(ctx: AppContext = Depends(get_ctx)) -> list[dict]:
     ]
 
 
-class CompanyAdd(BaseModel):
-    name: str = ""
-    website: str = ""
-    ats: str = ""
-    slug: str = ""
-
-
 @app.get("/api/outreach/summary")
 def get_outreach_summary(ctx: AppContext = Depends(get_ctx)) -> dict:
     """Карточка «🏢 Компании и рассылка» на Главной — весь путь одним
@@ -3285,75 +3326,6 @@ def get_companies_overview(ctx: AppContext = Depends(get_ctx)) -> dict:
         "running": forms["running"],
         "mode": forms["settings"],
     }
-
-class DirectSettings(BaseModel):
-    wwr: Optional[bool] = None
-    hn: Optional[bool] = None
-
-
-@app.post("/api/direct/settings")
-def post_direct_settings(
-    body: DirectSettings, ctx: AppContext = Depends(get_ctx)
-) -> dict:
-    """Источники «Сайтов компаний»: We Work Remotely, HN «Who is hiring»."""
-    for field in ("wwr", "hn"):
-        value = getattr(body, field)
-        if value is not None:
-            set_source_field(ctx.config_file, "direct", field, value)
-    ctx.reload_config()
-    return get_direct_summary(ctx)
-
-
-@app.get("/api/direct/companies")
-def get_direct_companies(ctx: AppContext = Depends(get_ctx)) -> list[dict]:
-    return load_companies(ctx.config["dataFolder"])
-
-
-@app.post("/api/direct/companies")
-def post_direct_company(body: CompanyAdd, ctx: AppContext = Depends(get_ctx)) -> dict:
-    """Добавляет компанию: ATS определяется по сайту (или задаётся
-    явно), сразу считаем её открытые вакансии — видно, что доска
-    найдена и работает."""
-    ats, slug = body.ats, body.slug
-    if not (ats and slug):
-        if not body.website:
-            raise HTTPException(400, "Укажите сайт компании или ATS+slug")
-        found = discover_ats(body.website)
-        if found is None:
-            raise HTTPException(
-                404,
-                "Не нашли систему найма (Greenhouse/Lever/Ashby/Workable) на "
-                "сайте — укажите ATS и slug вручную или откликайтесь на "
-                "сайте.",
-            )
-        ats, slug = found
-    company = {
-        "name": body.name or slug,
-        "website": body.website,
-        "ats": ats,
-        "slug": slug,
-    }
-    try:
-        count = len(fetch_jobs(company))
-    except Exception as e:
-        raise HTTPException(502, f"Доска {ats}/{slug} не отвечает: {e}")
-    data_folder = ctx.config["dataFolder"]
-    companies = [c for c in load_companies(data_folder) if c["slug"] != slug] + [
-        company
-    ]
-    save_companies(data_folder, companies)
-    return {**company, "jobs": count}
-
-
-@app.delete("/api/direct/companies/{slug}")
-def delete_direct_company(slug: str, ctx: AppContext = Depends(get_ctx)) -> dict:
-    data_folder = ctx.config["dataFolder"]
-    save_companies(
-        data_folder,
-        [c for c in load_companies(data_folder) if c["slug"] != slug],
-    )
-    return {"ok": True}
-
 
 class PrepRequest(BaseModel):
     source: str
