@@ -200,9 +200,7 @@
         <rect x="28" y="40" width="42" height="31" rx="4" fill="#fff1d8"/>
         <path d="M29 50q20 8 40 0" fill="none" stroke="#fb831e" stroke-width="2.5"/><rect x="46" y="51" width="8" height="9" rx="2" fill="#fb831e"/>
       </g>
-      <text x="106" y="38" font-family="Arial, sans-serif" font-size="18" font-weight="600" fill="#6f6a86">Отправлено</text>
-      <text id="gj-count" x="106" y="84" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="40" font-weight="700" fill="#3b3550">0</text>
-      <rect x="106" y="100" width="80" height="7" rx="3.5" fill="#d8d2e4"/><rect id="gj-bar" x="106" y="100" width="0" height="7" rx="3.5" fill="#fb801c"/>
+      <g id="gj-xp"></g>
       <g id="gj-card-check"><rect x="196" y="91" width="64" height="33" rx="16" fill="#fb801c"/><path d="m218 107 7 7 12-12" fill="none" stroke="#fff1d8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
     <g id="gj-character" stroke-linejoin="round">
@@ -285,6 +283,7 @@
   let motes = [], sparks = [], rings = [];
   // Сценарии по состоянию — в реальном времени, даже когда смена стоит
   let st = '', clock = 0, roomK = [1, 1, 1], roomAt = [0, 0, 0], lower = 0, stretch = 0, warm = 0;
+  let sw = null, swSpark = null, swLever = null;
   let mini = null, pix = [], roomDim = [], tint = [], dots = [], led = null, glitch = null, glitchAnims = [];
   const ROOM_COL = ['#7fd17e', '#ff9a3c', '#5aa8f0'];
   const LIGHT_AT = [[553, 253], [969, 270], [1419, 188]];
@@ -367,6 +366,13 @@
       R.frame.parentNode.insertBefore(tint[i], R.frame);
       R.frame.parentNode.insertBefore(roomDim[i], R.frame);
     });
+    // выключатель на стене и провод к комнатам: щёлк — по проводу бежит искра, комнаты загораются
+    sw = mk('g', {}, E.fx);
+    mk('path', { d: 'M300 446V398h52', fill: 'none', stroke: '#2b3046', 'stroke-width': 4, 'stroke-linecap': 'round' }, sw);
+    swSpark = mk('path', { d: 'M300 446V398h52', fill: 'none', stroke: '#ffe2a0', 'stroke-width': 4, 'stroke-linecap': 'round', 'stroke-dasharray': '18 200', 'stroke-dashoffset': 18, opacity: 0 }, sw);
+    mk('rect', { x: 282, y: 446, width: 36, height: 54, rx: 6, fill: '#cfc8de', stroke: '#5d5874', 'stroke-width': 2.5 }, sw);
+    mk('rect', { x: 291, y: 455, width: 18, height: 36, rx: 4, fill: '#a9a1bd' }, sw);
+    swLever = mk('rect', { x: 294, y: 457, width: 12, height: 16, rx: 3, fill: '#3b3550' }, sw);
     // импульсы по связям
     dots = [[709, 756, 368], [1152, 1201, 364]].map(([a, b, y]) => ({ a, b, y, el: mk('circle', { r: 6, fill: '#fff4d6', opacity: 0 }, E.fx) }));
     // индикатор ноутбука
@@ -689,6 +695,16 @@
     if (!E || REDUCE || s === prev) return;
     if (animate && s === 'run') { for (let i = 0; i < 3; i++) { roomAt[i] = clock + 0.15 + i * 0.38; roomK[i] = Math.min(roomK[i], 0.05); } }
     if (animate && s === 'limit') stretch = 1;
+    if (swLever) { // рычажок: вверх — свет есть, вниз — выключен
+      const up = roomTarget() === 1, y = up ? 457 : 473;
+      if (swLever.getAttribute('y') !== String(y)) {
+        swLever.setAttribute('y', y);
+        if (animate) {
+          swLever.animate([{ transform: `translateY(${up ? 16 : -16}px)` }, { transform: `translateY(${up ? -3 : 3}px)` }, { transform: 'translateY(0)' }], { duration: 220, easing: 'ease-out' });
+          if (up) swSpark.animate([{ strokeDashoffset: 18, opacity: 1 }, { strokeDashoffset: -88, opacity: 1 }, { strokeDashoffset: -100, opacity: 0 }], { duration: 420, easing: 'ease-in' });
+        }
+      }
+    }
     if (!animate) { roomK = [0, 1, 2].map(() => roomTarget()); lower = lowerTarget(); warm = s === 'limit' ? 1 : 0; }
     const warn = s === 'error' || s === 'blocked';
     if (warn && glitch && !glitchAnims.length) {
@@ -704,8 +720,34 @@
   function info(d) {
     if (!E || !d) return;
     const q = id => svg.querySelector('#' + id);
-    q('gj-count').textContent = d.limit ? d.sent + '/' + d.limit : String(d.sent || 0);
-    q('gj-bar').setAttribute('width', d.limit ? (80 * Math.min(1, d.sent / d.limit)).toFixed(1) : 0); // полоса до дневного лимита
+    // пиксельная полоса опыта: квадратик за долю дневного лимита, полная — уровень пройден
+    const X = q('gj-xp'), n = Math.max(1, Math.min(12, d.limit || 12));
+    const lit = d.limit ? Math.min(n, Math.round(d.sent / d.limit * n)) : Math.min(n, d.sent || 0);
+    if (X.dataset.n !== String(n)) {
+      X.textContent = ''; X.dataset.n = n; delete X.dataset.lit;
+      const per = Math.ceil(n / 2);
+      for (let i = 0; i < n; i++) {
+        const r = mk('rect', { x: 106 + (i % per) * 26, y: 22 + Math.floor(i / per) * 30, width: 22, height: 24, rx: 2, 'stroke-width': 2 }, X);
+        r.style.transformBox = 'fill-box'; r.style.transformOrigin = 'center';
+      }
+    }
+    const prevLit = X.dataset.lit === undefined ? -1 : +X.dataset.lit;
+    Array.from(X.childNodes).forEach((r, i) => {
+      const on = i < lit;
+      r.setAttribute('fill', on ? '#fb801c' : '#e4dfee');
+      r.setAttribute('stroke', on ? '#c85a07' : '#cfc7df');
+      if (on && prevLit >= 0 && i >= prevLit && !REDUCE)
+        r.animate([{ transform: 'scale(0.2)', fill: '#fff1d8' }, { transform: 'scale(1.35)', fill: '#ffd27a' }, { transform: 'scale(1)' }], { duration: 520, delay: (i - prevLit) * 90, easing: 'ease-out', fill: 'backwards' });
+    });
+    if (prevLit >= 0 && lit > prevLit && !REDUCE) {
+      burstAt(938, 520, 10, '#fb801c');
+      if (lit === n) { // уровень пройден: полоса мигает, значок-галочка подпрыгивает
+        X.animate([{ opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }], { duration: 900, delay: 400 });
+        q('gj-card-check').animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-14px)' }, { transform: 'translateY(0)' }, { transform: 'translateY(-6px)' }, { transform: 'translateY(0)' }], { duration: 800, delay: 400 });
+        burstAt(1040, 560, 22, '#ffd27a');
+      }
+    }
+    X.dataset.lit = lit;
     svgWrap(q('gj-say'), d.say, 9, 17);
     svgWrap(q('gj-hint'), d.hint, 18, 11);
     q('gj-say').setAttribute('fill', d.warn ? '#ffb25a' : '#ffd27a');
@@ -727,7 +769,7 @@
     cleanup = [];
     if (reducedTimer) { clearInterval(reducedTimer); reducedTimer = 0; }
     glitchAnims.forEach(a => a.cancel()); glitchAnims = [];
-    st = ''; clock = 0; roomK = [1, 1, 1]; roomAt = [0, 0, 0]; lower = 0; stretch = 0; warm = 0; pix = []; roomDim = []; tint = []; dots = [];
+    st = ''; clock = 0; roomK = [1, 1, 1]; roomAt = [0, 0, 0]; lower = 0; stretch = 0; warm = 0; pix = []; sw = swSpark = swLever = null; roomDim = []; tint = []; dots = [];
     E = null; svg = null; fxHtml = null; host = null; root = null;
     motes = []; sparks = []; rings = []; jobs = [];
   }
