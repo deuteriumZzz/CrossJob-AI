@@ -94,8 +94,13 @@
 /* меловая бирка на мусорном баке */
 .cvh-chalk { font: 700 23px 'Caveat', cursive; fill: #ece6d6; text-anchor: middle; }
 .cvh-cut { fill: #ffb3b8; }
-.cvh-tag { transform-origin: 842px 590px; transform: rotate(-5deg); transition: transform .35s cubic-bezier(.3, 1.6, .5, 1); }
+.cvh-tag { transform-origin: 760px 566px; transform: rotate(-5deg); transition: transform .35s cubic-bezier(.3, 1.6, .5, 1); }
 
 @media (prefers-reduced-motion: reduce) {
   .cvh-tag { transition: none; }
 }
+
+/* Тлеющий пепел отсева: угольки дышат */
+.cv-ember { fill: #ff7a3a; animation: cv-ember 0.9s ease-in-out infinite alternate; }
+@keyframes cv-ember { from { fill: #7a2a18; } to { fill: #ffb347; } }
+@media (prefers-reduced-motion: reduce) { .cv-ember { animation: none; } }
