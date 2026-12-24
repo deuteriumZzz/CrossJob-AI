@@ -131,7 +131,6 @@
         <path d="m845 240 82 39 9 111 54 103 49 215H846l-12-171Z" fill="url(#nt-side)"/>
         <path d="m744 274 101-34-4 385m-128-270 128-54m-143 134 139-42" fill="none" stroke="#527192" opacity=".6" stroke-width="2.5"/>
         <path d="M853 319v268l12 7-5-285Zm-23 75-11 166 9 9 14-178Z" fill="#0d1d2f" opacity=".86"/>
-        <g id="li-floors"></g>
         <path d="m866 403 76-14 40 154-93 29Z" fill="#17293f" stroke="#2e4c69" stroke-width="2.5"/>
         <g transform="translate(884 432) rotate(-10) skewY(4)" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" text-anchor="middle">
           <text id="li-say" x="36" y="10" font-size="14" font-weight="700" fill="#9fd0ff"></text>
@@ -258,7 +257,7 @@
   let active = 0, climbAcc = 0, topCycle = -1, packetSeq = 0, pocketBump = 0, pocketSide = 0;
   let beam = null, tipGlow = null;
   // Сценарии по состоянию площадки (state): часы реального времени и разовые эффекты
-  let throwT = -1, grap = null, grapLine = null;
+  let throwT = -1, grap = null, grapLine = null, rooms = [], roomsReady = false;
   let st = '', clock = 0, chargeT = -1, drainT = -1, jumpK = 0, waveK = 0, hookK = 0, moon = 0;
   let city = [], charge = null, chargeGlow = null, moonEl = null, alarm = null, alarmAnim = null;
   let px = 0, py = 0, tpx = 0, tpy = 0;
@@ -413,8 +412,13 @@
       const y = y0 + 3 * c;
       addWin(x, y, 'm' + x + ' ' + y + ' 7 2v12l-7-2Z');
     }));
-    for (let y = 532; y <= 672; y += 20) [189, 202, 215].forEach(x => addWin(x, y, 'M' + x + ' ' + y + 'h6v9h-6Z'));
     for (let y = 568; y <= 688; y += 20) [1068, 1081, 1094, 1107].forEach(x => addWin(x, y, 'M' + x + ' ' + y + 'h6v9h-6Z'));
+    // башня со шпилем слева в фоне — счётчик: комната за отклик, снизу вверх, слева направо
+    rooms = [];
+    for (let y = 672; y >= 532; y -= 20) [189, 202, 215].forEach(x => {
+      const glow = mk('rect', { x: x - 3, y: y - 3, width: 12, height: 15, rx: 3, fill: '#ffc861', opacity: 0 }, cityG);
+      rooms.push({ el: mk('path', { d: 'M' + x + ' ' + y + 'h6v9h-6Z', fill: '#ffd27a', opacity: 0 }, cityG), glow, on: false });
+    });
     for (let y = 604; y <= 684; y += 20) [1152, 1166, 1180, 1194, 1238, 1252].forEach(x => addWin(x, y, 'M' + x + ' ' + y + 'h7v10h-7Z'));
 
     // Заряд по тросу: на старте бежит от руки к окну, на паузе стекает обратно
@@ -968,38 +972,20 @@
   function info(d) {
     if (!E || !d) return;
     const q = id => svg.querySelector('#' + id);
-    // этажи башни: окно за отклик снизу вверх, вершина — дневной лимит
-    const fl = q('li-floors'), n = Math.max(1, Math.min(12, d.limit || 12));
+    // дом в городе: в комнате загорается свет за каждый отклик; весь дом горит — дневной лимит
+    const n = rooms.length; // все окна башни — дневной лимит, горит доля отправленного
     const lit = d.limit ? Math.min(n, Math.round(d.sent / d.limit * n)) : Math.min(n, d.sent || 0);
-    if (fl.dataset.n !== String(n)) {
-      fl.textContent = ''; fl.dataset.n = n;
-      const top = 326, bot = 584, step = (bot - top) / n;
-      for (let i = 0; i < n; i++) {
-        const y = bot - (i + 1) * step + 2, h = step - 4;
-        const glow = mk('rect', { x: 846, y: y - 4, width: 23, height: h + 8, rx: 5, fill: '#ffc861', opacity: 0 }, fl);
-        const win = mk('rect', { x: 852, y, width: 11, height: h, rx: 2, fill: '#16283d', stroke: '#2f4a66', 'stroke-width': 1 }, fl);
-        win.glow = glow; win.cy = y + h / 2;
+    rooms.forEach((r, i) => {
+      const on = i < lit;
+      if (on === r.on) return;
+      r.on = on;
+      setO(r.el, on ? 0.92 : 0); setO(r.glow, on ? 0.3 : 0);
+      if (on && roomsReady && !REDUCE) { // щёлкнул выключатель: свет мигнул и загорелся
+        r.el.animate([{ opacity: 0 }, { opacity: 0.9 }, { opacity: 0.2 }, { opacity: 1 }, { opacity: 0.92 }], { duration: 700 });
+        r.glow.animate([{ opacity: 0 }, { opacity: 0.9 }, { opacity: 0.3 }], { duration: 1400 });
       }
-    }
-    const wins = Array.from(fl.querySelectorAll('rect[stroke]'));
-    let fresh = -1;
-    wins.forEach((r, i) => {
-      const on = i < lit, was = r.dataset.on === '1';
-      r.setAttribute('fill', on ? '#ffd27a' : '#16283d');
-      r.setAttribute('stroke', on ? '#fff1c2' : '#2f4a66');
-      setO(r.glow, on ? (i === n - 1 ? 0.55 : 0.28) : 0);
-      r.dataset.on = on ? '1' : '0';
-      if (on && !was && fl.dataset.ready) fresh = i;
     });
-    // новый отклик: огонёк поднимается по прорези, как лифт, и зажигает свой этаж
-    if (fresh >= 0 && !REDUCE) {
-      const r = wins[fresh], dot = mk('circle', { cx: 857.5, cy: 590, r: 6, fill: '#fff4cf' }, fl);
-      dot.animate([{ transform: 'translate(0, 0)', opacity: 1 }, { transform: `translate(0, ${(r.cy - 590).toFixed(1)}px)`, opacity: 1 }, { transform: `translate(0, ${(r.cy - 590).toFixed(1)}px)`, opacity: 0 }],
-        { duration: 900, easing: 'cubic-bezier(.3,.7,.4,1)' }).onfinish = () => dot.remove();
-      r.animate([{ fill: '#16283d' }, { fill: '#16283d', offset: 0.7 }, { fill: '#fffbe8' }, { fill: '#ffd27a' }], { duration: 1200 });
-      r.glow.animate([{ opacity: 0 }, { opacity: 0, offset: 0.7 }, { opacity: 0.9 }, { opacity: r.glow.getAttribute('opacity') }], { duration: 1300 });
-    }
-    fl.dataset.ready = '1';
+    roomsReady = true;
     svgWrap(q('li-say'), d.say, 7, 17);
     svgWrap(q('li-hint'), d.hint, 11, 11);
     q('li-say').setAttribute('fill', d.warn ? '#ffc061' : '#9fd0ff');
@@ -1041,7 +1027,7 @@
 
     speed = mode === 'sending' ? 1 : 0;
     queue = []; jobs = []; nextCardT = 0;
-    throwT = -1; st = ''; clock = 0; chargeT = -1; drainT = -1; jumpK = 0; waveK = 0; hookK = 0; moon = 0;
+    throwT = -1; roomsReady = false; st = ''; clock = 0; chargeT = -1; drainT = -1; jumpK = 0; waveK = 0; hookK = 0; moon = 0;
     const fit = () => svg && svg.setAttribute('viewBox', host.clientWidth / Math.max(1, host.clientHeight) < 1.3 ? '430 49 660 658' : '67 49 1210 658');
     fit();
     if ('ResizeObserver' in window) { const ro = new ResizeObserver(fit); ro.observe(host); cleanup.push(() => ro.disconnect()); }
