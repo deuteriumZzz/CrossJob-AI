@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from src.job_sources.habr_career import source as habr
+from backend.platforms.habr_career import source as habr
 
 
 def test_walks_pages_until_nothing_new(tmp_path, monkeypatch):
@@ -17,8 +17,11 @@ def test_walks_pages_until_nothing_new(tmp_path, monkeypatch):
         def get_vacancy_html(self, vacancy_id):
             return vacancy_id
 
-    monkeypatch.setattr(habr, "parse_search_results", lambda p: pages.get(p, []))
+    monkeypatch.setattr(
+        habr, "parse_search_results", lambda p: pages.get(p, [])
+    )
     monkeypatch.setattr(habr, "parse_search_dates", lambda p: {})
+    monkeypatch.setattr(habr, "parse_search_texts", lambda p: {})
     monkeypatch.setattr(
         habr,
         "habr_vacancy_to_job",

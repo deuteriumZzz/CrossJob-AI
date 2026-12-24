@@ -1,4 +1,4 @@
-from src.hh_engine import analytics
+from backend.platforms.headhunter import analytics
 
 
 def _item(state, company="Acme", pay=None, viewed=False):

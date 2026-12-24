@@ -1,12 +1,6 @@
-from src.job import Job
-from src.job_sources.blacklist_filter import passes_blacklists
-from src.job_sources.market_stats import (
-    extract_skills,
-    parse_salary,
-    remote_region,
-    salary_stats,
-    skill_demand,
-)
+from backend.jobs.blacklist import passes_blacklists
+from backend.jobs.job import Job
+from backend.jobs.market_stats import parse_salary, remote_region, salary_stats
 
 
 def test_parse_salary_formats():
@@ -55,7 +49,10 @@ def test_salary_stats_medians_per_currency():
 
 
 def test_remote_region():
-    assert remote_region("Remote (US only). Must be located in the US.") == "us_only"
+    assert (
+        remote_region("Remote (US only). Must be located in the US.")
+        == "us_only"
+    )
     assert (
         remote_region("You must be authorized to work in the United States")
         == "us_only"
@@ -65,41 +62,6 @@ def test_remote_region():
     assert remote_region("Remote. We use Python.") is None
     # "us" внутри обычного текста — не ограничение
     assert remote_region("Join us to build the product") is None
-
-
-def test_extract_skills_and_demand():
-    text = (
-        "Python, FastAPI, PostgreSQL, Docker, Kubernetes. Опыт с Go. "
-        "JavaScript welcome"
-    )
-    skills = extract_skills(text)
-    assert {
-        "Python",
-        "FastAPI",
-        "PostgreSQL",
-        "Docker",
-        "Kubernetes",
-        "Go",
-        "JavaScript",
-    } <= set(skills)
-    assert "Java" not in skills
-    assert "Go" not in extract_skills("go to the office, then go home")
-
-    entries = [
-        {"skills": ["Python", "Kubernetes"]},
-        {"skills": ["Python"]},
-        {"title": "old entry without skills"},
-    ]
-    demand = skill_demand(entries, "Python, Docker")
-    assert demand == [
-        {"skill": "Python", "count": 2, "share": 100.0, "in_resume": True},
-        {"skill": "Kubernetes", "count": 1, "share": 50.0, "in_resume": False},
-    ]
-
-
-def test_skill_demand_does_not_claim_missing_skill_without_resume():
-    demand = skill_demand([{"skills": ["Python"]}], None)
-    assert demand[0]["in_resume"] is None
 
 
 def test_us_only_filtered_by_default_and_configurable():
@@ -118,3 +80,13 @@ def test_us_only_filtered_by_default_and_configurable():
         description="Remote from anywhere",
     )
     assert passes_blacklists(open_job, {}) is True
+
+
+def test_where_the_company_is_based_is_not_a_limit_for_candidates():
+    from backend.jobs.market_stats import country_restriction
+
+    assert remote_region("Acme is a U.S.-based company") is None
+    assert remote_region("an EU-based fintech startup") is None
+    assert country_restriction("", "a UK-based software company") is None
+    assert remote_region("US-based candidates preferred") == "us_only"
+    assert country_restriction("", "India-based candidates") == "India-based"

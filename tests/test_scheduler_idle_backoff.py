@@ -1,4 +1,4 @@
-from src.scheduler import _idle_interval_hours
+from backend.scheduling.scheduler import _idle_interval_hours
 
 GAP = 3 / 60
 

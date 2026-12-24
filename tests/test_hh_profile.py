@@ -1,6 +1,7 @@
 import json
 
-from src.hh_engine import ai_config
+from backend.ai import provider_chain
+from backend.platforms.headhunter import candidate_profile, letters
 
 RESUME = {
     "title": "Python-разработчик",
@@ -17,9 +18,9 @@ RESUME = {
 
 def test_autofill_from_resume_without_ai(tmp_path):
     # нейросеть не подключена: правила всё равно заполняют анкету
-    ai_config.save_profile(tmp_path, {"city": "Москва"})
-    result = ai_config.autofill(tmp_path, RESUME)
-    saved = ai_config.load_profile(tmp_path)
+    candidate_profile.save_profile(tmp_path, {"city": "Москва"})
+    result = candidate_profile.autofill(tmp_path, RESUME)
+    saved = candidate_profile.load_profile(tmp_path)
     assert saved["salary"] == "250000"
     assert saved["relocate"] == "Нет"
     assert saved["trips"] == "Иногда"
@@ -37,25 +38,30 @@ def test_autofill_takes_texts_and_queries_from_ai(tmp_path, monkeypatch):
         "reason": "Ищу продукт.",
         "queries": ["Backend Python", "Python-разработчик"],
     }
-    monkeypatch.setattr(ai_config, "ask", lambda *a: "ок " + json.dumps(answer))
-    result = ai_config.autofill(tmp_path, RESUME)
-    assert ai_config.load_profile(tmp_path)["reason"] == "Ищу продукт."
+    monkeypatch.setattr(
+        candidate_profile, "ask", lambda *a: "ок " + json.dumps(answer)
+    )
+    result = candidate_profile.autofill(tmp_path, RESUME)
+    assert candidate_profile.load_profile(tmp_path)["reason"] == "Ищу продукт."
     assert result["queries"] == ["Python-разработчик", "Backend Python"]
 
 
 def test_profile_reaches_tests_chats_and_letters(tmp_path):
-    ai_config._write(
+    provider_chain.write_config(
         tmp_path,
         {"openai": {"default": {"base_url": "u", "api_key": "k"}}},
     )
-    ai_config.save_profile(tmp_path, {"english": "B2", "salary": ""})
-    ai_config.set_letters(tmp_path, {"letter_notes": "без зарплаты"})
-    sections = ai_config._read(tmp_path)["openai"]
+    candidate_profile.save_profile(tmp_path, {"english": "B2", "salary": ""})
+    letters.set_letters(tmp_path, {"letter_notes": "без зарплаты"})
+    sections = provider_chain.read_config(tmp_path)["openai"]
     for name in ("test_solver", "reply_chat", "cover_letter"):
         assert "B2" in sections[name]["system_prompt"]
     assert "без зарплаты" in sections["cover_letter"]["system_prompt"]
-    ai_config.save_profile(tmp_path, {})
-    assert "system_prompt" not in ai_config._read(tmp_path)["openai"]["reply_chat"]
+    candidate_profile.save_profile(tmp_path, {})
+    assert (
+        "system_prompt"
+        not in provider_chain.read_config(tmp_path)["openai"]["reply_chat"]
+    )
 
 
 def test_preview_with_own_text_calls_no_model(tmp_path):
@@ -64,16 +70,20 @@ def test_preview_with_own_text_calls_no_model(tmp_path):
         "letter_own": "Привет",
         "letter_contacts": "@me",
     }
-    assert ai_config.preview_letter(tmp_path, params, {}, {}) == "Привет\n\n@me"
+    assert letters.preview_letter(tmp_path, params, {}, {}) == "Привет\n\n@me"
 
 
 def test_chat_texts_go_to_module_config(tmp_path):
-    ai_config._write(tmp_path, {"openai": {"api_key": "x"}})
-    ai_config.set_chat_texts(tmp_path, "Всего доброго.", "коротко, 50% вежливости")
-    general = ai_config._read(tmp_path)["general"]
+    provider_chain.write_config(tmp_path, {"openai": {"api_key": "x"}})
+    letters.set_chat_texts(
+        tmp_path, "Всего доброго.", "коротко, 50% вежливости"
+    )
+    general = provider_chain.read_config(tmp_path)["general"]
     assert general["reply_chat_farewell_message"] == "Всего доброго."
-    assert general["reply_chat_bump_prompt"].endswith("коротко, 50%% вежливости")
-    ai_config.set_chat_texts(tmp_path, "", "")
-    general = ai_config._read(tmp_path)["general"]
+    assert general["reply_chat_bump_prompt"].endswith(
+        "коротко, 50%% вежливости"
+    )
+    letters.set_chat_texts(tmp_path, "", "")
+    general = provider_chain.read_config(tmp_path)["general"]
     assert "reply_chat_farewell_message" not in general
     assert "reply_chat_bump_prompt" not in general

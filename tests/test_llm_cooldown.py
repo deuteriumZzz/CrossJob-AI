@@ -2,9 +2,9 @@
 
 from types import SimpleNamespace
 
-from src.job_sources import llm_usage
-from src.job_sources.llm_provider import _prefer_available
-from src.job_sources.llm_usage import (
+from backend.ai import usage as llm_usage
+from backend.ai.provider import _prefer_available
+from backend.ai.usage import (
     UsageCallback,
     mark_provider_rate_limited,
     provider_in_cooldown,
@@ -60,5 +60,18 @@ def test_rate_limit_error_starts_cooldown_other_errors_do_not(tmp_path):
     callback = UsageCallback(tmp_path, "gemini", "m")
     callback.on_llm_error(RuntimeError("500 server error"), run_id=None)
     assert not provider_in_cooldown("gemini")
-    callback.on_llm_error(RuntimeError("429 RESOURCE_EXHAUSTED quota"), run_id=None)
+    callback.on_llm_error(
+        RuntimeError("429 RESOURCE_EXHAUSTED quota"), run_id=None
+    )
     assert provider_in_cooldown("gemini")
+
+
+def test_rejected_key_starts_cooldown(tmp_path):
+    """Мёртвый запасной ключ не должен вставать первым, пока основная сеть
+    отдыхает: его 401 скрыл бы, что нужно просто подождать."""
+    error = RuntimeError("Invalid API Key")
+    error.status_code = 401
+    UsageCallback(tmp_path, "groq", "m").on_llm_error(error, run_id=None)
+    mark_provider_rate_limited("gemini")
+    primary, _ = _prefer_available(_llm("gemini"), [_llm("groq")])
+    assert primary.name == "gemini"

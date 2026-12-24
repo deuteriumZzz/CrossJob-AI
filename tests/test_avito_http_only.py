@@ -1,7 +1,7 @@
 import pytest
 
-from src.job_sources.avito.source import AvitoSource
-from src.job_sources.avito.apply import apply_to_job
+from backend.platforms.avito.apply import apply_to_job
+from backend.platforms.avito.source import AvitoSource
 
 
 def test_search_without_browser_explains_limitation():

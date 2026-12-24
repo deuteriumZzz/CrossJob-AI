@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from src.config_patch import (
+from backend.core.config_editor import (
     ConfigWriteError,
     set_list_field,
     set_source_field,
@@ -86,7 +86,9 @@ def test_unset_source_field_removes_existing_value():
             encoding="utf-8",
         )
 
-        unset_source_field(config_file, "headhunter", "daily_application_limit")
+        unset_source_field(
+            config_file, "headhunter", "daily_application_limit"
+        )
 
         text = config_file.read_text(encoding="utf-8")
         hh_block = text.split("getmatch:")[0]
@@ -102,7 +104,9 @@ def test_unset_source_field_noop_when_field_missing():
         original = "headhunter:\n  auto_apply: false\n"
         config_file.write_text(original, encoding="utf-8")
 
-        unset_source_field(config_file, "headhunter", "daily_application_limit")
+        unset_source_field(
+            config_file, "headhunter", "daily_application_limit"
+        )
 
         assert config_file.read_text(encoding="utf-8") == original
 
@@ -137,7 +141,9 @@ def test_set_top_level_field_updates_existing_value():
 def test_set_top_level_field_inserts_when_missing():
     with tempfile.TemporaryDirectory() as tmp:
         config_file = Path(tmp) / "secrets.yaml"
-        config_file.write_text("headhunter:\n  client_id: ''\n", encoding="utf-8")
+        config_file.write_text(
+            "headhunter:\n  client_id: ''\n", encoding="utf-8"
+        )
 
         set_top_level_field(config_file, "llm_api_key", "sk-fresh")
 
@@ -346,10 +352,13 @@ def test_settings_write_creates_backup_and_keeps_yaml_valid():
         )
         config_file.write_text(original, encoding="utf-8")
 
-        set_source_list_field(config_file, "telegram", "channels", ["new_channel"])
+        set_source_list_field(
+            config_file, "telegram", "channels", ["new_channel"]
+        )
 
         assert (
-            config_file.with_suffix(".yaml.bak").read_text(encoding="utf-8") == original
+            config_file.with_suffix(".yaml.bak").read_text(encoding="utf-8")
+            == original
         )
         assert yaml.safe_load(config_file.read_text(encoding="utf-8")) == {
             "telegram": {
@@ -384,7 +393,9 @@ def test_staged_updates_commit_once_and_support_multiline_text():
         config_file.write_text(original, encoding="utf-8")
 
         with stage_config_updates(config_file) as staged:
-            set_source_list_field(staged, "telegram", "channels", ["new_channel"])
+            set_source_list_field(
+                staged, "telegram", "channels", ["new_channel"]
+            )
             set_source_field(
                 staged,
                 "telegram",
@@ -394,7 +405,8 @@ def test_staged_updates_commit_once_and_support_multiline_text():
             )
 
         assert (
-            config_file.with_suffix(".yaml.bak").read_text(encoding="utf-8") == original
+            config_file.with_suffix(".yaml.bak").read_text(encoding="utf-8")
+            == original
         )
         assert yaml.safe_load(config_file.read_text(encoding="utf-8")) == {
             "telegram": {
@@ -404,21 +416,30 @@ def test_staged_updates_commit_once_and_support_multiline_text():
         }
 
 
-if __name__ == "__main__":
-    test_set_source_field_updates_existing_value()
-    test_set_source_field_adds_field_to_existing_block()
-    test_set_source_field_creates_block_if_missing()
-    test_unset_source_field_removes_existing_value()
-    test_unset_source_field_noop_when_field_missing()
-    test_unset_source_field_noop_when_block_missing()
-    test_set_top_level_field_updates_existing_value()
-    test_set_top_level_field_inserts_when_missing()
-    test_set_top_level_field_escapes_single_quotes()
-    test_set_list_field_replaces_existing_list()
-    test_set_list_field_empty_list_writes_inline_brackets()
-    test_set_list_field_creates_block_if_missing()
-    test_set_list_field_escapes_single_quotes()
-    test_set_source_list_field_replaces_existing_nested_list()
-    test_set_source_list_field_creates_key_if_missing()
-    test_set_source_list_field_creates_block_if_missing()
-    print("All tests passed.")
+def test_top_level_list_ignores_same_key_inside_a_block(tmp_path):
+    from backend.core.config_editor import set_list_field
+
+    config = tmp_path / "c.yaml"
+    config.write_text("geekjob:\n  positions:\n    - 'Go'\n")
+    set_list_field(config, "positions", ["Python"])
+    assert yaml.safe_load(config.read_text()) == {
+        "geekjob": {"positions": ["Go"]},
+        "positions": ["Python"],
+    }
+
+
+def test_parallel_edits_do_not_lose_each_other(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from backend.core.config_editor import set_source_field
+
+    config = tmp_path / "c.yaml"
+    config.write_text("limits:\n  a: 1\n")
+    with ThreadPoolExecutor(8) as pool:
+        list(
+            pool.map(
+                lambda i: set_source_field(config, "limits", f"k{i}", i),
+                range(24),
+            )
+        )
+    assert len(yaml.safe_load(config.read_text())["limits"]) == 25

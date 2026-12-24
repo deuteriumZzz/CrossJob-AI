@@ -1,7 +1,7 @@
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
-import src.job_sources.llm_provider as lp
-from src.libs.resume_and_cover_builder import anti_ai_rules as rules
+import backend.ai.provider as lp
+from backend.resume.builder import anti_ai_rules as rules
 
 
 def test_detects_ai_tells_and_leaves_human_text_alone():
@@ -62,14 +62,17 @@ def test_rules_have_no_template_braces():
     # Правила склеиваются в ChatPromptTemplate — фигурные скобки сломали бы
     # его.
     assert (
-        "{" not in rules.ANTI_AI_STRUCTURE_RU and "{" not in rules.ANTI_AI_STRUCTURE_EN
+        "{" not in rules.ANTI_AI_STRUCTURE_RU
+        and "{" not in rules.ANTI_AI_STRUCTURE_EN
     )
 
 
 def test_hh_chat_reply_is_humanized_before_sending(monkeypatch, tmp_path):
-    from src.job_sources import reply_answerer
+    from backend.outreach import reply_answerer
 
-    monkeypatch.setattr(reply_answerer, "extract_text", lambda path: "Python, 5 лет")
+    monkeypatch.setattr(
+        reply_answerer, "extract_text", lambda path: "Python, 5 лет"
+    )
     # Первый ответ модели — «нейросетевой», вторая проверка его переписывает.
     monkeypatch.setattr(
         reply_answerer,
@@ -85,7 +88,9 @@ def test_hh_chat_reply_is_humanized_before_sending(monkeypatch, tmp_path):
         lp,
         "get_chat_llm",
         lambda *a, **k: FakeListChatModel(
-            responses=["Спасибо! Да, я пять лет пишу на Python и готов созвониться."]
+            responses=[
+                "Спасибо! Да, я пять лет пишу на Python и готов созвониться."
+            ]
         ),
     )
     reply = reply_answerer.generate_reply(
@@ -96,5 +101,7 @@ def test_hh_chat_reply_is_humanized_before_sending(monkeypatch, tmp_path):
         "",
         "key",
     )
-    assert reply == "Спасибо! Да, я пять лет пишу на Python и готов созвониться."
+    assert (
+        reply == "Спасибо! Да, я пять лет пишу на Python и готов созвониться."
+    )
     assert rules.ai_tells(reply) == []

@@ -1,6 +1,6 @@
 import pytest
 
-from src.job_sources.linkedin.http_apply import apply_http
+from backend.platforms.linkedin.http_apply import apply_http
 
 
 def test_linkedin_http_submission_does_not_claim_success():

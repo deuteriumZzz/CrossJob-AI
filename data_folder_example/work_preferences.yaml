@@ -1,5 +1,5 @@
 # «Что ищу» — общие фильтры для всех площадок: каждая переводит их в
-# параметры своего сайта (src/job_sources/filters.py), чего сайт не
+# параметры своего сайта (backend/jobs/filters.py), чего сайт не
 # умеет — отсеивается по тексту или ИИ. Редактируется в дашборде:
 # Настройки → Общие → «Отбор вакансий».
 remote: true
@@ -129,14 +129,14 @@ geekjob:
 # работодателем — не отклик). Вход — вручную (телефон + SMS-код) в
 # открывшемся окне браузера, как у HH. Keep auto_apply: false until
 # you've reviewed a dry run — the apply button on the vacancy page is
-# unverified against a live account (see src/job_sources/avito/apply.py).
+# unverified against a live account (see backend/platforms/avito/apply.py).
 # Формат, уровень и занятость — из «Что ищу» вверху файла.
 avito:
   auto_apply: false
   # "Опыт работы" (одиночный выбор, как на avito.ru): no_experience |
   # under_1_year | over_1_year | over_3_years | over_5_years |
   # over_10_years. Пусто — по общим «Уровням». Применяется кликом по
-  # живой странице, не URL — см. src/job_sources/avito/search.py.
+  # живой странице, не URL — см. backend/platforms/avito/search.py.
   # qualification: over_3_years
   # Временная работа (полная/частичная — из «Что ищу»).
   # employment_type: temporary

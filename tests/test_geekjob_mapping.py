@@ -1,7 +1,8 @@
-from src.job_sources.geekjob.mapping import (
+from backend.platforms.geekjob.mapping import (
     geekjob_vacancy_to_job,
     parse_search_results,
 )
+from backend.platforms.geekjob.source import GeekjobSource
 
 SEARCH_HTML = """
 <ul class="collection serp-list" id="serplist">
@@ -56,7 +57,18 @@ def test_geekjob_vacancy_to_job_maps_fields():
     assert "<" not in job.description
 
 
-if __name__ == "__main__":
-    test_parse_search_results_extracts_id_and_title()
-    test_geekjob_vacancy_to_job_maps_fields()
-    print("All tests passed.")
+def test_removed_vacancy_stub_is_not_a_vacancy():
+    """Снятую вакансию GeekJob отдаёт с кодом 200 и страницей без h1."""
+
+    class FakeClient:
+        def search_vacancies(self, position, page=1, filters=None):
+            if page > 1:
+                return []
+            return [{"id": "gone"}, {"id": "abc123"}]
+
+        def get_vacancy_html(self, vacancy_id):
+            stub = "<title>🐷🐷🐷</title><p>архив</p>"
+            return stub if vacancy_id == "gone" else VACANCY_HTML
+
+    jobs = GeekjobSource(FakeClient()).search({"positions": ["Python"]})
+    assert [job.external_id for job in jobs] == ["abc123"]

@@ -13,13 +13,15 @@ import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import main
+from backend.resume import documents
 
 
 def _base_parameters(tmp: str) -> dict:
     output_folder = Path(tmp) / "data_folder" / "output"
     output_folder.mkdir(parents=True)
-    plain_text_resume_file = Path(tmp) / "data_folder" / "plain_text_resume.yaml"
+    plain_text_resume_file = (
+        Path(tmp) / "data_folder" / "plain_text_resume.yaml"
+    )
     plain_text_resume_file.write_text("resume: text\n", encoding="utf-8")
     return {
         "outputFileDirectory": output_folder,
@@ -46,12 +48,14 @@ def test_create_cover_letter_uses_configured_output_folder():
         facade = _mock_facade()
 
         with patch(
-            "main.ensure_plain_text_resume",
+            "backend.resume.documents.ensure_plain_text_resume",
             return_value=parameters["plainTextResumeFile"],
-        ), patch("main.init_browser"), patch("main.Resume"), patch(
-            "main.ResumeFacade", return_value=facade
+        ), patch("backend.resume.documents.init_browser"), patch(
+            "backend.resume.documents.Resume"
+        ), patch(
+            "backend.resume.documents.ResumeFacade", return_value=facade
         ) as mock_class:
-            main.create_cover_letter(
+            documents.create_cover_letter(
                 parameters,
                 "sk-test",
                 style_name="Default",
@@ -68,12 +72,14 @@ def test_create_resume_pdf_job_tailored_uses_configured_output_folder():
         facade = _mock_facade()
 
         with patch(
-            "main.ensure_plain_text_resume",
+            "backend.resume.documents.ensure_plain_text_resume",
             return_value=parameters["plainTextResumeFile"],
-        ), patch("main.init_browser"), patch("main.Resume"), patch(
-            "main.ResumeFacade", return_value=facade
+        ), patch("backend.resume.documents.init_browser"), patch(
+            "backend.resume.documents.Resume"
+        ), patch(
+            "backend.resume.documents.ResumeFacade", return_value=facade
         ) as mock_class:
-            main.create_resume_pdf_job_tailored(
+            documents.create_resume_pdf_job_tailored(
                 parameters,
                 "sk-test",
                 style_name="Default",
@@ -90,12 +96,16 @@ def test_create_resume_pdf_uses_configured_output_folder():
         facade = _mock_facade()
 
         with patch(
-            "main.ensure_plain_text_resume",
+            "backend.resume.documents.ensure_plain_text_resume",
             return_value=parameters["plainTextResumeFile"],
-        ), patch("main.init_browser"), patch("main.Resume"), patch(
-            "main.ResumeFacade", return_value=facade
+        ), patch("backend.resume.documents.init_browser"), patch(
+            "backend.resume.documents.Resume"
+        ), patch(
+            "backend.resume.documents.ResumeFacade", return_value=facade
         ) as mock_class:
-            main.create_resume_pdf(parameters, "sk-test", style_name="Default")
+            documents.create_resume_pdf(
+                parameters, "sk-test", style_name="Default"
+            )
 
         _, kwargs = mock_class.call_args
         assert kwargs["output_path"] == parameters["outputFileDirectory"]

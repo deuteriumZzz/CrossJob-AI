@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
-import main
+from backend.resume import plain_text
 
 
 def test_generate_positions_returns_inferred_list():
@@ -14,10 +14,12 @@ def test_generate_positions_returns_inferred_list():
         parameters = {"dataFolder": data_folder}
 
         with patch(
-            "main.infer_positions_from_resume",
+            "backend.resume.plain_text.infer_positions_from_resume",
             return_value=["Python разработчик", "Backend developer"],
         ) as mock_infer:
-            result = main.generate_positions_from_resume(parameters, "sk-test")
+            result = plain_text.generate_positions_from_resume(
+                parameters, "sk-test"
+            )
 
         mock_infer.assert_called_once()
         assert result == ["Python разработчик", "Backend developer"]
@@ -28,10 +30,4 @@ def test_generate_positions_requires_resume_pdf():
         parameters = {"dataFolder": Path(tmp)}
 
         with pytest.raises(FileNotFoundError):
-            main.generate_positions_from_resume(parameters, "sk-test")
-
-
-if __name__ == "__main__":
-    test_generate_positions_returns_inferred_list()
-    test_generate_positions_requires_resume_pdf()
-    print("All tests passed.")
+            plain_text.generate_positions_from_resume(parameters, "sk-test")

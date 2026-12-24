@@ -9,7 +9,7 @@ _LIB_DIR (cover_letter.py) — самый критичный путь во вс�
 кнопок дашборда. Без фикса — ни одно сопроводительное письмо не
 сгенерировалось бы в собранном .exe/.app.
 
-STATIC_DIR (src/webui/api.py) — если бы не резолвился, `if
+STATIC_DIR (backend/api/app.py) — если бы не резолвился, `if
 STATIC_DIR.exists(): app.mount(...)` в конце файла молча не
 подключил бы статику: пустое окно дашборда без единой ошибки в логах.
 """
@@ -28,25 +28,23 @@ def test_lib_dir_resolves_from_simulated_frozen_bundle(monkeypatch):
         bundle = Path(tmp) / "bundle"
         shutil.copytree(
             PROJECT_ROOT
-            / "src"
-            / "libs"
-            / "resume_and_cover_builder"
+            / "backend"
+            / "resume"
+            / "builder"
             / "cover_letter_prompt",
-            bundle
-            / "src"
-            / "libs"
-            / "resume_and_cover_builder"
-            / "cover_letter_prompt",
+            bundle / "backend" / "resume" / "builder" / "cover_letter_prompt",
             ignore=shutil.ignore_patterns("__pycache__"),
         )
 
         monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
-        import src.job_sources.cover_letter as cover_letter_module
+        import backend.resume.cover_letter as cover_letter_module
 
         try:
             importlib.reload(cover_letter_module)
             strings_path = (
-                cover_letter_module._LIB_DIR / "cover_letter_prompt" / "strings.py"
+                cover_letter_module._LIB_DIR
+                / "cover_letter_prompt"
+                / "strings.py"
             )
             assert strings_path.exists()
             assert str(bundle) in str(cover_letter_module._LIB_DIR)
@@ -59,18 +57,30 @@ def test_static_dir_resolves_from_simulated_frozen_bundle(monkeypatch):
     with tempfile.TemporaryDirectory() as tmp:
         bundle = Path(tmp) / "bundle"
         shutil.copytree(
-            PROJECT_ROOT / "ui-next",
-            bundle / "ui-next",
+            PROJECT_ROOT / "frontend",
+            bundle / "frontend",
             ignore=shutil.ignore_patterns("__pycache__"),
         )
 
         monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
-        import src.webui.api as api_module
+        from backend.api import app as server
 
         try:
-            importlib.reload(api_module)
-            assert api_module.STATIC_DIR.exists()
-            assert str(bundle) in str(api_module.STATIC_DIR)
+            importlib.reload(server)
+            assert server.STATIC_DIR.exists()
+            assert str(bundle) in str(server.STATIC_DIR)
         finally:
             monkeypatch.delattr(sys, "_MEIPASS", raising=False)
-            importlib.reload(api_module)
+            importlib.reload(server)
+
+
+def test_helper_process_does_not_open_a_window():
+    """Служебный процесс multiprocessing запускает приложение повторно:
+    freeze_support должен сработать раньше окна."""
+    text = (PROJECT_ROOT / "backend/desktop/__main__.py").read_text(
+        encoding="utf-8"
+    )
+    main = text.split('if __name__ == "__main__":', 1)[1]
+    assert main.index("multiprocessing.freeze_support()") < main.index(
+        "main()"
+    )

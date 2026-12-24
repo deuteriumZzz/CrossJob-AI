@@ -1,12 +1,8 @@
 import tempfile
-from datetime import datetime, timezone
 from pathlib import Path
 
-from src.job import Job
-from src.job_sources.applied_log import AppliedLog, effective_stage
-from src.job_sources.telegram_conversations import TelegramConversations
-from src.webui import api
-from tests.test_webui_api import client  # noqa: F401  (fixture)
+from backend.jobs.applied_log import AppliedLog, effective_stage
+from backend.jobs.job import Job
 
 
 def _job(n: str, source: str = "headhunter") -> Job:
@@ -33,10 +29,13 @@ def test_effective_stage_from_hh_state_and_manual_override():
     assert effective_stage({"last_known_state": "Отказ"}) == "rejected"
     assert effective_stage({"last_known_state": "Приглашение"}) == "interview"
     assert effective_stage({"last_known_state": "Есть ответ"}) == "replied"
-    assert effective_stage({"last_known_state": "Отказ", "stage": "offer"}) == "offer"
+    assert (
+        effective_stage({"last_known_state": "Отказ", "stage": "offer"})
+        == "offer"
+    )
 
 
-def test_set_stage_and_funnel():
+def test_set_and_clear_stage():
     with tempfile.TemporaryDirectory() as tmp:
         log = AppliedLog(Path(tmp) / "applied_log.json")
         for n in ("1", "2", "3"):
@@ -47,61 +46,11 @@ def test_set_stage_and_funnel():
         assert log.set_stage("headhunter", "2", "rejected") is True
         assert log.set_stage("headhunter", "404", "offer") is False
 
-        funnel = log.funnel()
-        assert funnel["applied"] == 3
-        assert funnel["interview"] == 1
-        assert funnel["rejected"] == 1
-        assert funnel["offer"] == 0
+        stage = lambda n: log.find_by_source_and_external_id("headhunter", n)[
+            "stage"
+        ]  # noqa: E731
+        assert (stage("1"), stage("2")) == ("interview", "rejected")
 
         log.set_stage("headhunter", "1", None)
         entry = log.find_by_source_and_external_id("headhunter", "1")
         assert "stage" not in entry
-
-
-def test_inbox_merges_hh_replies_and_telegram_dialogs(client):  # noqa: F811
-    ctx = api.get_ctx()
-    ctx.applied_log.record(_job("1"), "", "", "applied", 8, [])
-    ctx.applied_log.update_reply_state("headhunter", "1", "Приглашение")
-    tg_job = _job("tg", source="telegram")
-    ctx.applied_log.record(tg_job, "", "", "applied", 7, [])
-
-    conversations = TelegramConversations(
-        ctx.output_folder / "telegram_conversations.json"
-    )
-    conversations.record_outbound("hr_anna", "Здравствуйте!", tg_job.link)
-    conversations.record_inbound(
-        "hr_anna",
-        "Какие ожидания по зарплате?",
-        5,
-        datetime(2030, 1, 1, tzinfo=timezone.utc),
-    )
-    # Диалог без ответа HR во "Входящие" не попадает.
-    conversations.record_outbound("hr_silent", "Добрый день", "")
-
-    items = client.get("/api/inbox").json()
-    assert [i["channel"] for i in items] == ["telegram_dm", "headhunter"]
-    assert items[0]["contact"] == "hr_anna"
-    assert items[0]["title"] == "Dev tg"
-    assert items[0]["applied_at"]
-    assert items[0]["sent_at"]
-    assert items[0]["replied_at"] == "2030-01-01T00:00:00+00:00"
-    assert items[1]["stage"] == "interview"
-    assert items[1]["applied_at"]
-    assert items[1]["state_at"]
-
-    response = client.post(
-        "/api/applications/stage",
-        json={"source": "headhunter", "external_id": "1", "stage": "offer"},
-    )
-    assert response.status_code == 200
-    apps = client.get("/api/applications").json()
-    assert {a["external_id"]: a["effective_stage"] for a in apps}["1"] == ("offer")
-    assert (
-        client.post(
-            "/api/applications/stage",
-            json={"source": "headhunter", "external_id": "1", "stage": "x"},
-        ).status_code
-        == 400
-    )
-    assert client.get("/api/analytics/funnel").json()["offer"] == 1
-

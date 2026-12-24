@@ -1,12 +1,11 @@
-from src.job import Job
-from src.job_sources.blacklist_filter import (
-    passes_blacklists,
-    suspicious_reason,
-)
+from backend.jobs.blacklist import passes_blacklists, suspicious_reason
+from backend.jobs.job import Job
 
 
 def _job(role: str, description: str = "") -> Job:
-    return Job(role=role, company="Acme", description=description, source="geekjob")
+    return Job(
+        role=role, company="Acme", description=description, source="geekjob"
+    )
 
 
 def test_scam_like_vacancy_is_filtered():

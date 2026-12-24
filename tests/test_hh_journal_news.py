@@ -1,4 +1,4 @@
-from src.hh_engine import journal
+from backend.platforms.headhunter import journal
 
 
 def test_skipped_is_deduplicated_and_suspicious_is_marked(tmp_path):

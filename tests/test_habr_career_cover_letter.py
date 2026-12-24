@@ -5,7 +5,7 @@
 
 from unittest.mock import MagicMock, patch
 
-from src.job_sources.habr_career.client import HabrCareerClient
+from backend.platforms.habr_career.client import HabrCareerClient
 
 LETTER = "<p>Здравствуйте, меня заинтересовала ваша вакансия Python</p>"
 
@@ -57,14 +57,18 @@ def _make_driver(route: str, letter_shows: bool = True):
 
 def _apply(driver, letter=LETTER):
     with patch(
-        "src.job_sources.habr_career.client.init_browser",
+        "backend.platforms.habr_career.client.init_browser",
         return_value=driver,
-    ), patch("src.job_sources.habr_career.client.raise_if_page_blocked"), patch(
-        "src.job_sources.habr_career.client.time.sleep"
+    ), patch(
+        "backend.platforms.habr_career.client.raise_if_page_blocked"
+    ), patch(
+        "backend.platforms.habr_career.client.time.sleep"
     ):
         client = HabrCareerClient("profile")
         client.allow_browser_fallback = True
-        return client, client.apply("https://career.habr.com/vacancies/1", letter)
+        return client, client.apply(
+            "https://career.habr.com/vacancies/1", letter
+        )
 
 
 def test_letter_goes_into_post_apply_form():

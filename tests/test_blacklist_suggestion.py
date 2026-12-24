@@ -1,7 +1,7 @@
 import tempfile
 from pathlib import Path
 
-from main import append_to_company_blacklist
+from backend.cli.menu import append_to_company_blacklist
 
 
 def test_append_to_company_blacklist_inserts_after_existing_key():
@@ -41,9 +41,3 @@ def test_append_to_company_blacklist_creates_key_if_missing():
         text = config_file.read_text(encoding="utf-8")
         assert "company_blacklist:" in text
         assert "  - 'Acme'" in text
-
-
-if __name__ == "__main__":
-    test_append_to_company_blacklist_inserts_after_existing_key()
-    test_append_to_company_blacklist_creates_key_if_missing()
-    print("All tests passed.")

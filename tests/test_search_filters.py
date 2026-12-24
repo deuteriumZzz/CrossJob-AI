@@ -1,4 +1,4 @@
-from src.job_sources.filters import (
+from backend.jobs.filters import (
     FILTER_SUPPORT,
     linkedin_search_params,
     remote_only,
@@ -29,7 +29,10 @@ def test_linkedin_without_chosen_format_does_not_restrict_it():
 
 
 def test_linkedin_follows_common_formats():
-    assert linkedin_search_params({"remote": True, "hybrid": True})["f_WT"] == "2,3"
+    assert (
+        linkedin_search_params({"remote": True, "hybrid": True})["f_WT"]
+        == "2,3"
+    )
     assert linkedin_search_params({"onsite": True})["f_WT"] == "1"
 
 
@@ -45,7 +48,7 @@ def test_every_platform_is_described():
 
 
 def test_levels_are_translated_for_each_platform():
-    from src.job_sources.filters import (
+    from backend.jobs.filters import (
         getmatch_seniority,
         habr_qualifications,
         hh_experience,
@@ -66,7 +69,7 @@ def test_levels_are_translated_for_each_platform():
 
 
 def test_no_levels_means_no_level_filters():
-    from src.job_sources.filters import (
+    from backend.jobs.filters import (
         getmatch_seniority,
         hh_experience,
         linkedin_search_params,
@@ -77,10 +80,8 @@ def test_no_levels_means_no_level_filters():
     assert "f_E" not in linkedin_search_params({})
 
 
-
-
 def test_employment_and_period_adapters():
-    from src.job_sources.filters import (
+    from backend.jobs.filters import (
         hh_employment,
         posted_within_days,
         single_employment,
@@ -102,7 +103,7 @@ def test_employment_and_period_adapters():
 
 
 def test_getmatch_and_avito_office_hybrid_adapters():
-    from src.job_sources.filters import (
+    from backend.jobs.filters import (
         avito_click_format,
         getmatch_locations,
         getmatch_period,
@@ -121,13 +122,11 @@ def test_getmatch_and_avito_office_hybrid_adapters():
     assert avito_click_format({"onsite": True, "hybrid": True}) == ""
 
 
-
-
 def test_period_filter_by_habr_vacancy_date():
     from datetime import datetime, timedelta
 
-    from src.job_sources.filters import posted_too_old
-    from src.job_sources.habr_career.mapping import parse_search_dates
+    from backend.jobs.filters import posted_too_old
+    from backend.platforms.habr_career.mapping import parse_search_dates
 
     prefs = {"posted_within_days": 3}
     fresh = (datetime.now() - timedelta(days=1)).isoformat()
@@ -148,8 +147,8 @@ def test_period_filter_by_habr_vacancy_date():
 def test_ru_date_and_geekjob_card_date():
     from datetime import date
 
-    from src.job_sources.filters import parse_ru_date
-    from src.job_sources.geekjob.mapping import parse_search_results
+    from backend.jobs.filters import parse_ru_date
+    from backend.platforms.geekjob.mapping import parse_search_results
 
     today = date(2026, 10, 7)
     assert parse_ru_date("5 октября", today) == "2026-10-05"

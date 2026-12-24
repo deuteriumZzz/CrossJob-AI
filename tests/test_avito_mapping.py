@@ -1,4 +1,4 @@
-from src.job_sources.avito.mapping import parse_search_html
+from backend.platforms.avito.mapping import parse_search_html
 
 
 def _card(
@@ -16,7 +16,9 @@ def _card(
     avito.ru/all/vakansii — data-marker атрибуты стабильны (Avito сам
     использует их для своих e2e-тестов), классы вокруг — CSS-modules
     хэши, меняющиеся от сборки к сборке."""
-    apply_marker = "<p>Отклик с резюме</p>" if has_resume_apply else "<p>Написать</p>"
+    apply_marker = (
+        "<p>Отклик с резюме</p>" if has_resume_apply else "<p>Написать</p>"
+    )
     company_html = (
         f'<div class="userInfoStep-abc123">'
         f'<a href="/c/{company}">{company}</a></div>'
@@ -91,5 +93,18 @@ def test_parse_search_html_dedupes_repeated_ids():
 
 
 def test_parse_search_html_skips_items_without_id_or_link():
-    jobs = parse_search_html('<div data-marker="item"><p>Отклик с резюме</p></div>')
+    jobs = parse_search_html(
+        '<div data-marker="item"><p>Отклик с резюме</p></div>'
+    )
     assert jobs == []
+
+
+def test_company_name_without_badges_and_rating():
+    """Вживую 24.12 компания читалась как «ДжейкетПосредник4,54»."""
+    html = _card("1", "/x_1", "Python").replace(
+        "</div>\n    ",
+        '</div><div class="userInfoStep-a"><a href="/brands/1"><p>Джейкет</p>'
+        "<p>Посредник</p></a><span>4,5</span><p>4 отзыва</p></div>",
+        1,
+    )
+    assert [j.company for j in parse_search_html(html)] == ["Джейкет"]

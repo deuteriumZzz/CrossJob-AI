@@ -5,16 +5,20 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import src.webui.api as api
-from src.job_sources.contact_book import ContactBook
-from src.job_sources.telegram.watcher import (
+from backend.api import context
+from backend.api.routers import telegram_posts as telegram_posts_routes
+from backend.api.services import telegram_dialogs as telegram_dialogs_service
+from backend.contacts.contact_book import ContactBook
+from backend.contacts.telegram_conversations import TelegramConversations
+from backend.platforms.telegram.send_queue import (
     PENDING_SENDS_FILE,
+    queue_telegram_send,
+)
+from backend.platforms.telegram.watch_posts import (
     get_watch_post,
     save_watch_post,
     update_watch_post,
 )
-from src.job_sources.telegram_conversations import TelegramConversations
-from tests.test_webui_api import client  # noqa: F401  (fixture)
 from tests.test_webui_api import _with_telegram_creds
 
 POST = {
@@ -47,11 +51,15 @@ class _FakeClient:
 
 
 def _conversations(ctx) -> TelegramConversations:
-    return TelegramConversations(ctx.output_folder / "telegram_conversations.json")
+    return TelegramConversations(
+        ctx.output_folder / "telegram_conversations.json"
+    )
 
 
 def _post(ctx, **fields) -> str:
-    post_id = save_watch_post(ctx.output_folder, {**POST, **fields.pop("post", {})})
+    post_id = save_watch_post(
+        ctx.output_folder, {**POST, **fields.pop("post", {})}
+    )
     if fields:
         update_watch_post(ctx.output_folder, post_id, **fields)
     return post_id
@@ -67,8 +75,8 @@ def test_resave_by_bot_keeps_status_and_found_at(tmp_path):
     assert post["found_at"] == found_at
 
 
-def test_posts_lists_only_recent_waiting_ones(client):  # noqa: F811
-    ctx = api.get_ctx()
+def test_posts_lists_only_recent_waiting_ones(client):
+    ctx = context.get_ctx()
     fresh = _post(ctx)
     _post(ctx, post={"link": "https://t.me/rabotapython/2"}, status="sent")
     old = (datetime.now().astimezone() - timedelta(days=10)).isoformat()
@@ -84,9 +92,9 @@ def test_posts_lists_only_recent_waiting_ones(client):  # noqa: F811
 
 
 def test_history_includes_legacy_sent_and_old_posts_but_not_source_deletions(
-    client,  # noqa: F811
-):  # noqa: F811
-    ctx = api.get_ctx()
+    client,
+):
+    ctx = context.get_ctx()
     legacy_id = _post(ctx)
     update_watch_post(ctx.output_folder, legacy_id, found_at="")
     old = (datetime.now().astimezone() - timedelta(days=30)).isoformat()
@@ -105,14 +113,16 @@ def test_history_includes_legacy_sent_and_old_posts_but_not_source_deletions(
     body = client.get("/api/telegram/posts?scope=all&limit=1").json()
     assert body["total"] == 2
     assert [post["id"] for post in body["posts"]] == [sent_id]
-    next_page = client.get("/api/telegram/posts?scope=all&limit=1&offset=1").json()
+    next_page = client.get(
+        "/api/telegram/posts?scope=all&limit=1&offset=1"
+    ).json()
     assert [post["id"] for post in next_page["posts"]] == [legacy_id]
     assert deleted_id not in [post["id"] for post in body["posts"]]
     assert client.get("/api/telegram/posts").json()["posts"] == []
 
 
 def test_first_message_drafts_for_same_contact_keep_each_post(tmp_path):
-    from src.job_sources.hr_replies import DraftStore
+    from backend.contacts.drafts import DraftStore
 
     store = DraftStore(tmp_path / "drafts.json")
     first = store.add(
@@ -133,23 +143,25 @@ def test_first_message_drafts_for_same_contact_keep_each_post(tmp_path):
     assert set(store.all()) == {first, second}
 
 
-def test_many_starter_drafts_do_not_overwrite_on_code_collision(tmp_path, monkeypatch):
-    import src.job_sources.hr_replies as hr_replies
-    from src.job_sources.hr_replies import DraftStore
+def test_many_starter_drafts_do_not_overwrite_on_code_collision(
+    tmp_path, monkeypatch
+):
+    from backend.contacts import drafts
+    from backend.contacts.drafts import DraftStore
 
     store = DraftStore(tmp_path / "drafts.json")
     first = store.add("anna_hr", "First", "first", "post-one", post_id="1")
     codes = iter((first, "cafe"))
-    monkeypatch.setattr(hr_replies.secrets, "token_hex", lambda _: next(codes))
+    monkeypatch.setattr(drafts.secrets, "token_hex", lambda _: next(codes))
     second = store.add("anna_hr", "Second", "first", "post-two", post_id="2")
     assert second == "cafe"
     assert set(store.all()) == {first, second}
 
 
 def test_history_prepares_starter_draft_once_for_each_actionable_post(
-    client,  # noqa: F811
-):  # noqa: F811
-    ctx = api.get_ctx()
+    client,
+):
+    ctx = context.get_ctx()
     first = _post(ctx)
     second = _post(ctx, post={"link": "https://t.me/rabotapython/2"})
     update_watch_post(ctx.output_folder, first, found_at="")
@@ -168,11 +180,13 @@ def test_history_prepares_starter_draft_once_for_each_actionable_post(
 
 
 def test_explicit_ai_rewrite_requires_key_and_preserves_starter_draft(
-    client, monkeypatch  # noqa: F811
+    client, monkeypatch
 ):
-    ctx = api.get_ctx()
+    ctx = context.get_ctx()
     post_id = _post(ctx)
-    starter = client.get("/api/telegram/posts?scope=all").json()["posts"][0]["draft"]
+    starter = client.get("/api/telegram/posts?scope=all").json()["posts"][0][
+        "draft"
+    ]
     monkeypatch.setattr(ctx, "llm_api_key", "")
     response = client.post(
         f"/api/telegram/posts/{post_id}/draft",
@@ -186,17 +200,21 @@ def test_explicit_ai_rewrite_requires_key_and_preserves_starter_draft(
 
 
 def test_explicit_ai_rewrite_failure_preserves_previous_draft(
-    client, monkeypatch  # noqa: F811
+    client, monkeypatch
 ):
-    ctx = api.get_ctx()
+    ctx = context.get_ctx()
     post_id = _post(ctx)
-    starter = client.get("/api/telegram/posts?scope=all").json()["posts"][0]["draft"]
+    starter = client.get("/api/telegram/posts?scope=all").json()["posts"][0][
+        "draft"
+    ]
     monkeypatch.setattr(ctx, "llm_api_key", "test-key")
 
     def unavailable(*args, **kwargs):
         raise RuntimeError("provider unavailable")
 
-    monkeypatch.setattr(api, "generate_first_message", unavailable)
+    monkeypatch.setattr(
+        telegram_posts_routes, "generate_first_message", unavailable
+    )
     response = client.post(
         f"/api/telegram/posts/{post_id}/draft",
         json={"contact": "anna_hr", "rewrite": True},
@@ -209,9 +227,9 @@ def test_explicit_ai_rewrite_failure_preserves_previous_draft(
 
 
 def test_explicit_ai_rewrite_ignores_disabled_smart_greeting(
-    client, monkeypatch  # noqa: F811
+    client, monkeypatch
 ):
-    ctx = api.get_ctx()
+    ctx = context.get_ctx()
     post_id = _post(ctx)
     ctx.config["telegram"]["smart_greeting"] = False
     monkeypatch.setattr(ctx, "llm_api_key", "test-key")
@@ -221,7 +239,9 @@ def test_explicit_ai_rewrite_ignores_disabled_smart_greeting(
         calls.append(args)
         return {"subject": "", "text": "Персональное письмо"}
 
-    monkeypatch.setattr(api, "generate_first_message", generated)
+    monkeypatch.setattr(
+        telegram_posts_routes, "generate_first_message", generated
+    )
     response = client.post(
         f"/api/telegram/posts/{post_id}/draft",
         json={"contact": "anna_hr", "rewrite": True},
@@ -234,10 +254,12 @@ def test_explicit_ai_rewrite_ignores_disabled_smart_greeting(
 
 
 def test_manual_post_contact_is_validated_and_not_duplicated(
-    client,  # noqa: F811
+    client,
 ):
-    ctx = api.get_ctx()
-    post_id = _post(ctx, post={"contacts": [], "text": "Ищем разработчика без адреса"})
+    ctx = context.get_ctx()
+    post_id = _post(
+        ctx, post={"contacts": [], "text": "Ищем разработчика без адреса"}
+    )
     endpoint = f"/api/telegram/posts/{post_id}/contacts"
 
     invalid = client.post(endpoint, json={"kind": "telegram", "value": "@bad"})
@@ -246,11 +268,15 @@ def test_manual_post_contact_is_validated_and_not_duplicated(
         endpoint, json={"kind": "email", "value": "not-an-email"}
     )
     assert invalid_email.status_code == 400
-    invalid_kind = client.post(endpoint, json={"kind": "phone", "value": "1234567890"})
+    invalid_kind = client.post(
+        endpoint, json={"kind": "phone", "value": "1234567890"}
+    )
     assert invalid_kind.status_code == 400
     assert get_watch_post(ctx.output_folder, post_id)["contacts"] == []
 
-    first = client.post(endpoint, json={"kind": "telegram", "value": "@nextbit_hr"})
+    first = client.post(
+        endpoint, json={"kind": "telegram", "value": "@nextbit_hr"}
+    )
     assert first.status_code == 200, first.text
     assert first.json()["contacts"] == [
         {"kind": "telegram", "value": "nextbit_hr", "source": "manual"}
@@ -259,7 +285,12 @@ def test_manual_post_contact_is_validated_and_not_duplicated(
     assert saved["recipient_options"] == [
         {"kind": "telegram", "value": "nextbit_hr", "source": "manual"}
     ]
-    from src.webui.api import TelegramPostSend, _telegram_post_send_args
+    from backend.api.services.telegram_posts import (
+        TelegramPostSend,
+    )
+    from backend.api.services.telegram_posts import (
+        telegram_post_send_args as _telegram_post_send_args,
+    )
 
     contact, text, resume = _telegram_post_send_args(
         ctx,
@@ -267,10 +298,14 @@ def test_manual_post_contact_is_validated_and_not_duplicated(
         TelegramPostSend(contact="@nextbit_hr", text="Привет"),
     )
     assert (contact, text, resume) == ("nextbit_hr", "Привет", None)
-    repeated = client.post(endpoint, json={"kind": "telegram", "value": "NEXTBIT_HR"})
+    repeated = client.post(
+        endpoint, json={"kind": "telegram", "value": "NEXTBIT_HR"}
+    )
     assert repeated.status_code == 200
     assert repeated.json()["contacts"] == first.json()["contacts"]
-    email = client.post(endpoint, json={"kind": "email", "value": "Jobs@Example.COM"})
+    email = client.post(
+        endpoint, json={"kind": "email", "value": "Jobs@Example.COM"}
+    )
     assert email.status_code == 200, email.text
     assert [item["kind"] for item in email.json()["contacts"]] == [
         "telegram",
@@ -283,8 +318,8 @@ def test_manual_post_contact_is_validated_and_not_duplicated(
     )
 
 
-def test_manual_contact_rejects_deleted_post(client):  # noqa: F811
-    ctx = api.get_ctx()
+def test_manual_contact_rejects_deleted_post(client):
+    ctx = context.get_ctx()
     for status in ("removed", "source_deleted"):
         post_id = _post(
             ctx,
@@ -297,14 +332,15 @@ def test_manual_contact_rejects_deleted_post(client):  # noqa: F811
         )
         assert response.status_code == 409
         assert (
-            get_watch_post(ctx.output_folder, post_id)["contacts"] == POST["contacts"]
+            get_watch_post(ctx.output_folder, post_id)["contacts"]
+            == POST["contacts"]
         )
 
 
 def test_draft_does_not_fall_back_to_different_recipient(
-    client,  # noqa: F811
+    client,
 ):
-    ctx = api.get_ctx()
+    ctx = context.get_ctx()
     post_id = _post(ctx)
     response = client.post(
         f"/api/telegram/posts/{post_id}/draft",
@@ -315,9 +351,9 @@ def test_draft_does_not_fall_back_to_different_recipient(
 
 
 def test_ambiguous_post_requires_explicit_safe_recipient(
-    client,  # noqa: F811
+    client,
 ):
-    ctx = api.get_ctx()
+    ctx = context.get_ctx()
     post_id = _post(
         ctx,
         post={
@@ -331,7 +367,10 @@ def test_ambiguous_post_requires_explicit_safe_recipient(
     post = get_watch_post(ctx.output_folder, post_id)
     assert post["recipient_options"] == []
     assert (
-        client.post(f"/api/telegram/posts/{post_id}/draft", json={}).status_code == 409
+        client.post(
+            f"/api/telegram/posts/{post_id}/draft", json={}
+        ).status_code
+        == 409
     )
     response = client.post(
         f"/api/telegram/posts/{post_id}/draft",
@@ -339,24 +378,20 @@ def test_ambiguous_post_requires_explicit_safe_recipient(
     )
     assert response.status_code == 400
     assert (
-        client.get("/api/telegram/posts?scope=all").json()["posts"][0]["draft"] is None
+        client.get("/api/telegram/posts?scope=all").json()["posts"][0]["draft"]
+        is None
     )
     send = client.post(
         f"/api/telegram/posts/{post_id}/send",
         json={"contact": "alpha_hr", "text": "Привет", "resume": ""},
     )
     assert send.status_code == 400
-    later = client.post(
-        f"/api/telegram/posts/{post_id}/later",
-        json={"contact": "alpha_hr", "text": "Привет", "resume": ""},
-    )
-    assert later.status_code == 400
 
 
 def test_removed_contact_cannot_be_selected_when_other_recipient_remains(
-    client,  # noqa: F811
+    client,
 ):
-    ctx = api.get_ctx()
+    ctx = context.get_ctx()
     post_id = _post(
         ctx,
         post={
@@ -367,25 +402,24 @@ def test_removed_contact_cannot_be_selected_when_other_recipient_remains(
             ],
         },
     )
-    _conversations(ctx).dismiss_local("anna_hr")
+    (ctx.output_folder / "telegram_conversations.json").write_text(
+        json.dumps({"conversations": [], "dismissed_contacts": ["anna_hr"]})
+    )
     posts = client.get("/api/telegram/posts?scope=all").json()["posts"]
-    assert [item["value"] for item in posts[0]["recipient_options"]] == ["other_hr"]
+    assert [item["value"] for item in posts[0]["recipient_options"]] == [
+        "other_hr"
+    ]
     draft = client.post(
         f"/api/telegram/posts/{post_id}/draft",
         json={"contact": "anna_hr"},
     )
     assert draft.status_code == 400
-    later = client.post(
-        f"/api/telegram/posts/{post_id}/later",
-        json={"contact": "anna_hr", "text": "Привет", "resume": ""},
-    )
-    assert later.status_code == 400
 
 
 def test_existing_parser_contact_dialog_is_visible_without_local_journal(
-    client, monkeypatch  # noqa: F811
-):  # noqa: F811
-    ctx = api.get_ctx()
+    client, monkeypatch
+):
+    ctx = context.get_ctx()
     _with_telegram_creds(ctx)
     (ctx.output_folder / ".telegram_session.session").touch()
     _post(ctx)
@@ -416,19 +450,24 @@ def test_existing_parser_contact_dialog_is_visible_without_local_journal(
                 }
             ]
 
-    monkeypatch.setattr(api, "TelegramSourceClient", DialogClient)
-    body = client.get("/api/telegram/conversations").json()
+    monkeypatch.setattr(
+        telegram_dialogs_service, "TelegramSourceClient", DialogClient
+    )
+    body = telegram_dialogs_service.get_telegram_conversations(
+        context.get_ctx()
+    )
     assert [dialog["contact"] for dialog in body] == ["anna_hr"]
     assert _conversations(ctx).already_contacted("anna_hr")
-    opened = client.get("/api/telegram/conversations/anna_hr")
-    assert opened.status_code == 200
-    assert opened.json()["messages"] == []
+    assert (
+        telegram_dialogs_service.get_telegram_conversation(
+            "anna_hr", context.get_ctx()
+        )["messages"]
+        == []
+    )
 
 
-def test_remote_dialog_deletion_clears_local_copy(
-    client, monkeypatch  # noqa: F811
-):  # noqa: F811
-    ctx = api.get_ctx()
+def test_remote_dialog_deletion_clears_local_copy(client, monkeypatch):
+    ctx = context.get_ctx()
     _with_telegram_creds(ctx)
     (ctx.output_folder / ".telegram_session.session").touch()
     _conversations(ctx).record_outbound("anna_hr", "Hello")
@@ -447,39 +486,13 @@ def test_remote_dialog_deletion_clears_local_copy(
             assert "anna_hr" in relevant_contacts
             return []
 
-    monkeypatch.setattr(api, "TelegramSourceClient", DialogClient)
-    assert client.get("/api/telegram/conversations").json() == []
-    reloaded = _conversations(ctx)
-    assert reloaded.get("anna_hr") is None
-    assert reloaded.already_contacted("anna_hr")
-
-
-def test_delete_dialog_removes_it_in_telegram_and_locally(
-    client, monkeypatch  # noqa: F811
-):  # noqa: F811
-    ctx = api.get_ctx()
-    _with_telegram_creds(ctx)
-    (ctx.output_folder / ".telegram_session.session").touch()
-    _conversations(ctx).record_outbound("anna_hr", "Hello")
-    deleted = []
-
-    class DialogClient:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-        def delete_dialog(self, contact):
-            deleted.append(contact)
-
-    monkeypatch.setattr(api, "TelegramSourceClient", DialogClient)
-    response = client.delete("/api/telegram/conversations/anna_hr")
-    assert response.status_code == 200
-    assert deleted == ["anna_hr"]
+    monkeypatch.setattr(
+        telegram_dialogs_service, "TelegramSourceClient", DialogClient
+    )
+    assert (
+        telegram_dialogs_service.get_telegram_conversations(context.get_ctx())
+        == []
+    )
     reloaded = _conversations(ctx)
     assert reloaded.get("anna_hr") is None
     assert reloaded.already_contacted("anna_hr")
@@ -495,7 +508,7 @@ def test_deleting_dialog_preserves_already_contacted_safety(tmp_path):
 
 
 def test_backup_includes_parser_history_and_pending_sends(tmp_path):
-    from src.utils.backup import backup_now
+    from backend.core.backup import backup_now
 
     output = tmp_path / "output"
     output.mkdir()
@@ -512,13 +525,15 @@ def test_backup_includes_parser_history_and_pending_sends(tmp_path):
 
 
 def test_send_goes_from_account_with_resume_and_closes_post(
-    client, monkeypatch  # noqa: F811
+    client, monkeypatch
 ):
-    ctx = api.get_ctx()
+    ctx = context.get_ctx()
     _with_telegram_creds(ctx)
     (ctx.config["dataFolder"] / "resume.pdf").write_bytes(b"%PDF-1.4")
     _FakeClient.sent = []
-    monkeypatch.setattr(api, "TelegramSourceClient", _FakeClient)
+    monkeypatch.setattr(
+        telegram_posts_routes, "TelegramSourceClient", _FakeClient
+    )
     post_id = _post(ctx)
 
     res = client.post(
@@ -547,10 +562,8 @@ def test_send_goes_from_account_with_resume_and_closes_post(
     assert client.get("/api/telegram/posts").json()["posts"] == []
 
 
-def test_resume_uses_same_telegram_session_as_message(
-    client, monkeypatch  # noqa: F811
-):
-    ctx = api.get_ctx()
+def test_resume_uses_same_telegram_session_as_message(client, monkeypatch):
+    ctx = context.get_ctx()
     _with_telegram_creds(ctx)
     (ctx.config["dataFolder"] / "resume.pdf").write_bytes(b"%PDF-1.4")
     post_id = _post(ctx)
@@ -562,7 +575,9 @@ def test_resume_uses_same_telegram_session_as_message(
             return self
 
     OneSessionClient.sent = []
-    monkeypatch.setattr(api, "TelegramSourceClient", OneSessionClient)
+    monkeypatch.setattr(
+        telegram_posts_routes, "TelegramSourceClient", OneSessionClient
+    )
 
     result = client.post(
         f"/api/telegram/posts/{post_id}/send",
@@ -575,9 +590,9 @@ def test_resume_uses_same_telegram_session_as_message(
 
 
 def test_resume_failure_reports_partial_send_without_retrying_text(
-    client, monkeypatch  # noqa: F811
+    client, monkeypatch
 ):
-    ctx = api.get_ctx()
+    ctx = context.get_ctx()
     _with_telegram_creds(ctx)
     (ctx.config["dataFolder"] / "resume.pdf").write_bytes(b"%PDF-1.4")
     post_id = _post(ctx)
@@ -587,7 +602,9 @@ def test_resume_failure_reports_partial_send_without_retrying_text(
             raise RuntimeError("вложение отклонено")
 
     _FakeClient.sent = []
-    monkeypatch.setattr(api, "TelegramSourceClient", FileFailureClient)
+    monkeypatch.setattr(
+        telegram_posts_routes, "TelegramSourceClient", FileFailureClient
+    )
     body = {"contact": "anna_hr", "text": "Привет", "resume": "resume.pdf"}
     first = client.post(f"/api/telegram/posts/{post_id}/send", json=body)
     again = client.post(f"/api/telegram/posts/{post_id}/send", json=body)
@@ -603,11 +620,13 @@ def test_resume_failure_reports_partial_send_without_retrying_text(
     assert saved["resume_name"] == "resume.pdf"
 
 
-def test_send_refuses_contact_not_from_post(client, monkeypatch):  # noqa: F811
-    ctx = api.get_ctx()
+def test_send_refuses_contact_not_from_post(client, monkeypatch):
+    ctx = context.get_ctx()
     _with_telegram_creds(ctx)
     _FakeClient.sent = []
-    monkeypatch.setattr(api, "TelegramSourceClient", _FakeClient)
+    monkeypatch.setattr(
+        telegram_posts_routes, "TelegramSourceClient", _FakeClient
+    )
     post_id = _post(ctx)
 
     res = client.post(
@@ -619,13 +638,13 @@ def test_send_refuses_contact_not_from_post(client, monkeypatch):  # noqa: F811
     assert _FakeClient.sent == []
 
 
-def test_sent_or_queued_post_cannot_send_again(
-    client, monkeypatch  # noqa: F811
-):  # noqa: F811
-    ctx = api.get_ctx()
+def test_sent_or_queued_post_cannot_send_again(client, monkeypatch):
+    ctx = context.get_ctx()
     _with_telegram_creds(ctx)
     _FakeClient.sent = []
-    monkeypatch.setattr(api, "TelegramSourceClient", _FakeClient)
+    monkeypatch.setattr(
+        telegram_posts_routes, "TelegramSourceClient", _FakeClient
+    )
     post_id = _post(ctx)
     for status in ("sent", "queued", "source_deleted"):
         update_watch_post(ctx.output_folder, post_id, status=status)
@@ -637,44 +656,65 @@ def test_sent_or_queued_post_cannot_send_again(
     assert _FakeClient.sent == []
 
 
-def test_later_queues_and_cancel_unqueues(client):  # noqa: F811
-    # Бот для «утром» больше не нужен: очередь без шлюза разбирают проверка
-    # ответов и окно приложения (main.flush_telegram_scheduled).
-    ctx = api.get_ctx()
+def _queue_for_morning(ctx, post_id):
+    entry_id = queue_telegram_send(
+        ctx.output_folder,
+        "anna_hr",
+        "Здравствуйте!",
+        "",
+        0,
+        0,
+        "",
+        send_at=datetime.now().astimezone() + timedelta(hours=8),
+    )
+    update_watch_post(
+        ctx.output_folder,
+        post_id,
+        status="later",
+        contact="anna_hr",
+        send_id=entry_id,
+    )
+
+
+def test_cancel_unqueues_morning_send(client):
+    ctx = context.get_ctx()
     post_id = _post(ctx)
-    body = {"contact": "anna_hr", "text": "Здравствуйте!"}
-    res = client.post(f"/api/telegram/posts/{post_id}/later", json=body)
-    assert res.status_code == 200, res.text
-    send_after = datetime.fromisoformat(res.json()["send_after"])
-    assert send_after > datetime.now().astimezone() and send_after.hour == 10
+    _queue_for_morning(ctx, post_id)
     queue_file = ctx.output_folder / PENDING_SENDS_FILE
     queue = json.loads(queue_file.read_text(encoding="utf-8"))
     assert [e["contact"] for e in queue.values()] == ["anna_hr"]
-    assert client.get("/api/telegram/posts").json()["posts"][0]["status"] == "later"
+    assert (
+        client.get("/api/telegram/posts").json()["posts"][0]["status"]
+        == "later"
+    )
 
-    client.post(f"/api/telegram/posts/{post_id}/status", json={"status": "new"})
+    client.post(
+        f"/api/telegram/posts/{post_id}/status", json={"status": "new"}
+    )
     assert json.loads(queue_file.read_text(encoding="utf-8")) == {}
 
 
-def test_blocked_scheduled_post_does_not_send_later(client):  # noqa: F811
-    ctx = api.get_ctx()
+def test_blocked_scheduled_post_does_not_send_later(client):
+    ctx = context.get_ctx()
     post_id = _post(ctx)
-    body = {"contact": "anna_hr", "text": "Здравствуйте!"}
-    queued = client.post(f"/api/telegram/posts/{post_id}/later", json=body)
-    assert queued.status_code == 200
+    _queue_for_morning(ctx, post_id)
     blocked = client.post(
         f"/api/telegram/posts/{post_id}/status",
         json={"status": "blocked"},
     )
     assert blocked.status_code == 200
     assert (
-        json.loads((ctx.output_folder / PENDING_SENDS_FILE).read_text(encoding="utf-8"))
+        json.loads(
+            (ctx.output_folder / PENDING_SENDS_FILE).read_text(
+                encoding="utf-8"
+            )
+        )
         == {}
     )
 
 
-def test_block_marks_company_do_not_contact(client):  # noqa: F811
-    ctx = api.get_ctx()
+def test_block_marks_company_do_not_contact(client):
+    ctx = context.get_ctx()
     post_id = _post(ctx)
 
     res = client.post(
@@ -688,15 +728,11 @@ def test_block_marks_company_do_not_contact(client):  # noqa: F811
 
 
 def test_remove_post_locally_survives_resync_and_cancels_pending_send(
-    client,  # noqa: F811
-):  # noqa: F811
-    ctx = api.get_ctx()
+    client,
+):
+    ctx = context.get_ctx()
     post_id = _post(ctx)
-    queued = client.post(
-        f"/api/telegram/posts/{post_id}/later",
-        json={"contact": "anna_hr", "text": "Здравствуйте!"},
-    )
-    assert queued.status_code == 200, queued.text
+    _queue_for_morning(ctx, post_id)
 
     removed = client.delete(f"/api/telegram/posts/{post_id}")
     assert removed.status_code == 200, removed.text
@@ -704,7 +740,11 @@ def test_remove_post_locally_survives_resync_and_cancels_pending_send(
     assert get_watch_post(ctx.output_folder, post_id)["status"] == "removed"
     assert client.get("/api/telegram/posts?scope=all").json()["posts"] == []
     assert (
-        json.loads((ctx.output_folder / PENDING_SENDS_FILE).read_text(encoding="utf-8"))
+        json.loads(
+            (ctx.output_folder / PENDING_SENDS_FILE).read_text(
+                encoding="utf-8"
+            )
+        )
         == {}
     )
 
@@ -719,13 +759,12 @@ def test_remove_post_locally_survives_resync_and_cancels_pending_send(
     )
 
 
-
 def test_draft_is_written_from_the_resume_chosen_in_the_window(
-    client, monkeypatch  # noqa: F811
+    client, monkeypatch
 ):
     """Сменили резюме в окне — ИИ пишет по нему, и черновик хранит его же;
     чужой путь не принимается."""
-    ctx = api.get_ctx()
+    ctx = context.get_ctx()
     (ctx.config["dataFolder"] / "cv_en.pdf").write_bytes(b"%PDF-1.4")
     post_id = _post(ctx)
     monkeypatch.setattr(ctx, "llm_api_key", "test-key")
@@ -735,7 +774,9 @@ def test_draft_is_written_from_the_resume_chosen_in_the_window(
         used.append(Path(resume_path).name)
         return {"subject": "", "text": "Письмо по английскому резюме"}
 
-    monkeypatch.setattr(api, "generate_first_message", generated)
+    monkeypatch.setattr(
+        telegram_posts_routes, "generate_first_message", generated
+    )
     response = client.post(
         f"/api/telegram/posts/{post_id}/draft",
         json={"contact": "anna_hr", "rewrite": True, "resume": "cv_en.pdf"},

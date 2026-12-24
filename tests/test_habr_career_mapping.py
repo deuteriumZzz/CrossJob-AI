@@ -1,10 +1,10 @@
 from unittest.mock import MagicMock
 
-from src.job_sources.habr_career.mapping import (
+from backend.platforms.habr_career.mapping import (
     habr_vacancy_to_job,
     parse_search_results,
 )
-from src.job_sources.habr_career.source import HabrCareerSource
+from backend.platforms.habr_career.source import HabrCareerSource
 
 SEARCH_HTML = """
 <div class="vacancy-card">
@@ -87,7 +87,7 @@ def test_habr_vacancy_to_job_extracts_city_location():
 def test_source_search_passes_remote_only_and_qualification_filters():
     """preferences.habr_career.{remote_only,qualification,employment_type}
     должны долетать до client.search_html как есть (см. remote=true/
-    qid=/employment_type= в src/job_sources/habr_career/client.py)."""
+    qid=/employment_type= в backend/platforms/habr_career/client.py)."""
     client = MagicMock()
     client.search_html.return_value = ""
     source = HabrCareerSource(client)
@@ -138,14 +138,3 @@ def test_source_search_without_filters_passes_none():
         salary_min=None,
         salary_currency="RUR",
     )
-
-
-if __name__ == "__main__":
-    test_parse_search_results_dedupes()
-    test_habr_vacancy_to_job_maps_fields()
-    test_habr_vacancy_to_job_missing_fields_degrades_gracefully()
-    test_habr_vacancy_to_job_extracts_remote_location()
-    test_habr_vacancy_to_job_extracts_city_location()
-    test_source_search_passes_remote_only_and_qualification_filters()
-    test_source_search_without_filters_passes_none()
-    print("All tests passed.")

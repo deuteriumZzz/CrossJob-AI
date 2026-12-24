@@ -10,11 +10,14 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from src.job import Job
-from src.job_sources.applied_log import AppliedLog
-from src.job_sources.block_detection import is_still_blocked, mark_blocked
-from src.job_sources.llm_usage import record_usage, summarize_usage
-from src.scheduler_state import load_state, record_run_result
+from backend.ai.usage import record_usage, summarize_usage
+from backend.jobs.applied_log import AppliedLog
+from backend.jobs.job import Job
+from backend.platforms.common.block_detection import (
+    is_still_blocked,
+    mark_blocked,
+)
+from backend.scheduling.state import load_state, record_run_result
 
 THREAD_COUNT = 12
 
@@ -26,7 +29,9 @@ def _run_concurrently(target, count: int = THREAD_COUNT) -> None:
         barrier.wait(timeout=5)
         target(i)
 
-    threads = [threading.Thread(target=_wrapped, args=(i,)) for i in range(count)]
+    threads = [
+        threading.Thread(target=_wrapped, args=(i,)) for i in range(count)
+    ]
     for t in threads:
         t.start()
     for t in threads:
@@ -69,7 +74,9 @@ def test_scheduler_state_record_run_result_survives_concurrent_writers():
 
         state = load_state(output_folder)
         assert len(state) == THREAD_COUNT
-        assert set(state.keys()) == {f"source-{i}" for i in range(THREAD_COUNT)}
+        assert set(state.keys()) == {
+            f"source-{i}" for i in range(THREAD_COUNT)
+        }
 
 
 def test_block_detection_mark_blocked_survives_concurrent_writers():

@@ -5,22 +5,38 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.job_sources.contact_book import ContactBook
-from src.job_sources.telegram import watcher as w
-from src.job_sources.telegram.client import _SESSION_LOCK, TelegramSourceClient
-from src.job_sources.telegram.contact import post_recipient_options
-from src.job_sources.telegram_conversations import TelegramConversations
-from src.webui import api
-from tests.test_webui_api import client  # noqa: F401  (fixture)
+from backend.api import context
+from backend.contacts.contact_book import ContactBook
+from backend.contacts.telegram_conversations import TelegramConversations
+from backend.outreach import telegram_watcher
+from backend.platforms.telegram import (
+    channel_progress,
+    gateway,
+    post_filter,
+    send_queue,
+    watch_posts,
+)
+from backend.platforms.telegram.client import (
+    _SESSION_LOCK,
+    TelegramSourceClient,
+)
+from backend.platforms.telegram.contact import post_recipient_options
 
 
 def test_match_keywords_and_defaults():
-    assert w.match_keywords(
+    assert post_filter.match_keywords(
         "Ищем Python backend-разработчика", ["python", "go"], []
     ) == ["python"]
-    assert w.match_keywords("Python, офис в Москве", ["python"], ["офис"]) == []
-    assert w.match_keywords("Java developer", ["python"], []) == []
-    assert w.default_keywords(["Python разработчик", "Backend developer"]) == [
+    assert (
+        post_filter.match_keywords(
+            "Python, офис в Москве", ["python"], ["офис"]
+        )
+        == []
+    )
+    assert post_filter.match_keywords("Java developer", ["python"], []) == []
+    assert post_filter.default_keywords(
+        ["Python разработчик", "Backend developer"]
+    ) == [
         "python",
         "backend",
     ]
@@ -35,16 +51,18 @@ def test_legacy_post_recovers_explicit_recipient_without_changing_file(
         "text": "Python developer\nКанал @prog_itjobs\nСвязь: @nextbit_hr",
         "contacts": [],
     }
-    post_id = w.save_watch_post(tmp_path, post)
-    recovered = w.get_watch_post(tmp_path, post_id)
-    assert recovered["contacts"] == [{"kind": "telegram", "value": "nextbit_hr"}]
+    post_id = watch_posts.save_watch_post(tmp_path, post)
+    recovered = watch_posts.get_watch_post(tmp_path, post_id)
+    assert recovered["contacts"] == [
+        {"kind": "telegram", "value": "nextbit_hr"}
+    ]
     assert recovered["recipient_options"] == [
         {"kind": "telegram", "value": "nextbit_hr", "source": "explicit"}
     ]
     assert post["contacts"] == []
-    assert "recipient_options" not in (tmp_path / w.WATCH_POSTS_FILE).read_text(
-        encoding="utf-8"
-    )
+    assert "recipient_options" not in (
+        tmp_path / watch_posts.WATCH_POSTS_FILE
+    ).read_text(encoding="utf-8")
 
 
 def test_recipient_options_keep_multiple_explicit_addresses_and_ambiguity():
@@ -59,9 +77,9 @@ def test_recipient_options_keep_multiple_explicit_addresses_and_ambiguity():
     ]
     ambiguous = "Python developer, @first_hr и @second_hr"
     assert post_recipient_options(ambiguous, "prog_itjobs") == []
-    assert post_recipient_options("Python developer, @only_hr", "prog_itjobs") == [
-        {"kind": "telegram", "value": "only_hr", "source": "single"}
-    ]
+    assert post_recipient_options(
+        "Python developer, @only_hr", "prog_itjobs"
+    ) == [{"kind": "telegram", "value": "only_hr", "source": "single"}]
 
 
 def test_contact_line_excludes_handle_labeled_as_source_channel():
@@ -81,15 +99,17 @@ def test_resaving_post_preserves_manual_contact_and_removed_status(tmp_path):
         "text": "Python developer без адреса для отклика",
         "contacts": [],
     }
-    post_id = w.save_watch_post(tmp_path, post)
-    w.update_watch_post(
+    post_id = watch_posts.save_watch_post(tmp_path, post)
+    watch_posts.update_watch_post(
         tmp_path,
         post_id,
-        contacts=[{"kind": "telegram", "value": "hr_anna", "source": "manual"}],
+        contacts=[
+            {"kind": "telegram", "value": "hr_anna", "source": "manual"}
+        ],
         status="removed",
     )
-    w.save_watch_post(tmp_path, {**post, "contacts": []})
-    saved = w.get_watch_post(tmp_path, post_id)
+    watch_posts.save_watch_post(tmp_path, {**post, "contacts": []})
+    saved = watch_posts.get_watch_post(tmp_path, post_id)
     assert saved["status"] == "removed"
     assert saved["contacts"] == [
         {"kind": "telegram", "value": "hr_anna", "source": "manual"}
@@ -102,7 +122,7 @@ def test_resaving_post_preserves_manual_contact_and_removed_status(tmp_path):
 def test_stored_hidden_contact_is_available_even_when_absent_from_post_text(
     tmp_path,
 ):
-    post_id = w.save_watch_post(
+    post_id = watch_posts.save_watch_post(
         tmp_path,
         {
             "link": "https://t.me/jobs_feed/8",
@@ -118,30 +138,29 @@ def test_stored_hidden_contact_is_available_even_when_absent_from_post_text(
             ],
         },
     )
-    saved = w.get_watch_post(tmp_path, post_id)
+    saved = watch_posts.get_watch_post(tmp_path, post_id)
     assert saved["recipient_options"] == [
         {"kind": "telegram", "value": "private_hr", "source": "manual"}
     ]
 
 
 def test_llm_check_post_is_unavailable_without_key():
-    assert w._llm_check_post("любой текст", "") is None
+    assert post_filter.check_post_with_llm("любой текст", "") is None
 
 
 def test_llm_check_post_is_unavailable_on_error(monkeypatch):
     def _boom(*args, **kwargs):
         raise RuntimeError("no llm configured")
 
-    monkeypatch.setattr("src.job_sources.llm_provider.get_chat_llm", _boom)
-    assert w._llm_check_post("любой текст", "key") is None
+    monkeypatch.setattr("backend.ai.provider.get_chat_llm", _boom)
+    assert post_filter.check_post_with_llm("любой текст", "key") is None
 
 
 def test_llm_check_post_retries_on_rate_limit_then_succeeds(monkeypatch):
     """Всплеск запросов (много каналов разом) не должен превращаться в
     мгновенный «ИИ недоступен» — ждём сброса лимита и пробуем снова."""
-    monkeypatch.setattr(w, "RATE_LIMIT_RETRY_DELAYS_SECONDS", (0, 0))
     sleeps: list[float] = []
-    monkeypatch.setattr(w.time, "sleep", sleeps.append)
+    monkeypatch.setattr("backend.ai.patience.time.sleep", sleeps.append)
 
     calls = {"n": 0}
 
@@ -153,25 +172,24 @@ def test_llm_check_post_retries_on_rate_limit_then_succeeds(monkeypatch):
             return SimpleNamespace(content="ДА")
 
     monkeypatch.setattr(
-        "src.job_sources.llm_provider.get_chat_llm",
+        "backend.ai.provider.get_chat_llm",
         lambda *a, **kw: _FakeLLM(),
     )
-    assert w._llm_check_post("Ищем Python-разработчика", "key") == (True, "")
+    assert post_filter.check_post_with_llm(
+        "Ищем Python-разработчика", "key"
+    ) == (True, "")
     assert calls["n"] == 3
     assert sleeps == [0, 0]
 
 
 def test_llm_check_post_is_unavailable_after_exhausting_retries(monkeypatch):
-    monkeypatch.setattr(w, "RATE_LIMIT_RETRY_DELAYS_SECONDS", (0,))
-    monkeypatch.setattr(w.time, "sleep", lambda *a: None)
-
     def _always_rate_limited(*args, **kwargs):
         raise RuntimeError("429 Too Many Requests")
 
     monkeypatch.setattr(
-        "src.job_sources.llm_provider.get_chat_llm", _always_rate_limited
+        "backend.ai.provider.get_chat_llm", _always_rate_limited
     )
-    assert w._llm_check_post("текст", "key") is None
+    assert post_filter.check_post_with_llm("текст", "key") is None
 
 
 def test_llm_check_post_parses_short_answer(monkeypatch):
@@ -181,19 +199,21 @@ def test_llm_check_post_parses_short_answer(monkeypatch):
             return SimpleNamespace(content="НЕТ, это резюме кандидата")
 
     monkeypatch.setattr(
-        "src.job_sources.llm_provider.get_chat_llm",
+        "backend.ai.provider.get_chat_llm",
         lambda *a, **kw: _FakeLLM(),
     )
-    assert w._llm_check_post("Ищу работу", "key") == (False, "")
+    assert post_filter.check_post_with_llm("Ищу работу", "key") == (False, "")
 
 
 def test_handle_post_skips_llm_call_when_flag_disabled(monkeypatch):
     called = []
     monkeypatch.setattr(
-        w, "_llm_check_post", lambda *a, **kw: called.append(1) or (True, "")
+        telegram_watcher,
+        "check_post_with_llm",
+        lambda *a, **kw: called.append(1) or (True, ""),
     )
     with tempfile.TemporaryDirectory() as tmp:
-        watcher = w.TelegramWatcher(
+        watcher = telegram_watcher.TelegramWatcher(
             1,
             "h",
             Path(tmp) / "s",
@@ -208,7 +228,9 @@ def test_handle_post_skips_llm_call_when_flag_disabled(monkeypatch):
             },
         )
         watcher.client = _FakeClient()
-        asyncio.run(watcher._on_channel_post(_event("Ищем Python-разработчика")))
+        asyncio.run(
+            watcher._on_channel_post(_event("Ищем Python-разработчика"))
+        )
     assert called == []
 
 
@@ -219,10 +241,12 @@ def test_enabled_llm_checks_every_keyword_match_including_structured_post(
     salary and remote-work markers."""
     called = []
     monkeypatch.setattr(
-        w, "_llm_check_post", lambda *a, **kw: called.append(1) or (True, "")
+        telegram_watcher,
+        "check_post_with_llm",
+        lambda *a, **kw: called.append(1) or (True, ""),
     )
     with tempfile.TemporaryDirectory() as tmp:
-        watcher = w.TelegramWatcher(
+        watcher = telegram_watcher.TelegramWatcher(
             1,
             "h",
             Path(tmp) / "s",
@@ -251,7 +275,7 @@ def test_match_keywords_rejects_candidate_self_posts():
     специализацию), но это не вакансия — контакт из такого поста не
     должен уходить в Базу компаний."""
     assert (
-        w.match_keywords(
+        post_filter.match_keywords(
             "Ищу работу Python-разработчиком, вот мой контакт: ...",
             ["python"],
             [],
@@ -259,9 +283,12 @@ def test_match_keywords_rejects_candidate_self_posts():
         == []
     )
     assert (
-        w.match_keywords("Резюме: Python developer, 3 года опыта", ["python"], []) == []
+        post_filter.match_keywords(
+            "Резюме: Python developer, 3 года опыта", ["python"], []
+        )
+        == []
     )
-    assert w.match_keywords(
+    assert post_filter.match_keywords(
         "Ищем Python backend-разработчика в команду", ["python"], []
     ) == ["python"]
 
@@ -274,12 +301,14 @@ def test_match_keywords_rejects_resume_hashtags_but_keeps_vacancies():
         "#cv #ищуработу Python Developer",
         "#Python #FastAPI #OpenToWork Junior Python",
     ):
-        assert w.match_keywords(resume, ["python"], []) == []
+        assert post_filter.match_keywords(resume, ["python"], []) == []
     for vacancy in (
         "#вакансия Python-разработчик. Присылайте резюме на hr@acme.io",
         "#vacancy Python Developer, send your CV to jobs@acme.io",
     ):
-        assert w.match_keywords(vacancy, ["python"], []) == ["python"]
+        assert post_filter.match_keywords(vacancy, ["python"], []) == [
+            "python"
+        ]
 
 
 class _FakeClient:
@@ -339,7 +368,7 @@ class _FakeConnectingClient:
 
 def test_serve_holds_session_lock_through_connect_and_subscribe():
     with tempfile.TemporaryDirectory() as tmp:
-        watcher = w.TelegramWatcher(
+        watcher = telegram_watcher.TelegramWatcher(
             1,
             "h",
             Path(tmp) / "s",
@@ -366,7 +395,7 @@ def test_serve_holds_session_lock_through_connect_and_subscribe():
 
 def test_channel_post_forwarded_with_header_once():
     with tempfile.TemporaryDirectory() as tmp:
-        watcher = w.TelegramWatcher(
+        watcher = telegram_watcher.TelegramWatcher(
             1,
             "h",
             Path(tmp) / "s",
@@ -377,7 +406,9 @@ def test_channel_post_forwarded_with_header_once():
             {"outputFileDirectory": Path(tmp), "dataFolder": Path(tmp)},
         )
         watcher.client = _FakeClient()
-        post = "Acme ищет Python-разработчика. Пишите @anna_hr или jobs@acme.io"
+        post = (
+            "Acme ищет Python-разработчика. Пишите @anna_hr или jobs@acme.io"
+        )
         asyncio.run(watcher._on_channel_post(_event(post)))
         asyncio.run(
             watcher._on_channel_post(_event(post, msg_id=6, channel="other"))
@@ -398,9 +429,14 @@ def test_channel_post_forwarded_with_header_once():
 def test_backfilled_channels_persist_roundtrip():
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
-        assert w._load_backfilled_channels(out) == set()
-        w._save_backfilled_channels(out, {"geekjobs", "acme_jobs"})
-        assert w._load_backfilled_channels(out) == {"geekjobs", "acme_jobs"}
+        assert channel_progress.load_backfilled_channels(out) == set()
+        channel_progress._save_backfilled_channels(
+            out, {"geekjobs", "acme_jobs"}
+        )
+        assert channel_progress.load_backfilled_channels(out) == {
+            "geekjobs",
+            "acme_jobs",
+        }
 
 
 def test_backfill_channel_only_forwards_recent_matches():
@@ -422,7 +458,7 @@ def test_backfill_channel_only_forwards_recent_matches():
         ),  # старше окна — до него цикл вообще не доходит (break)
     ]
     with tempfile.TemporaryDirectory() as tmp:
-        watcher = w.TelegramWatcher(
+        watcher = telegram_watcher.TelegramWatcher(
             1,
             "h",
             Path(tmp) / "s",
@@ -439,7 +475,9 @@ def test_backfill_channel_only_forwards_recent_matches():
         watcher.client = _FakeClient(history=history)
         asyncio.run(watcher._backfill_channel(object(), "geekjobs"))
         assert watcher.client.forwarded == [("me", 10)]
-        assert w._load_backfilled_channels(Path(tmp)) == {"geekjobs"}
+        assert channel_progress.load_backfilled_channels(Path(tmp)) == {
+            "geekjobs"
+        }
 
 
 def test_backfill_channel_is_not_marked_when_history_scan_fails():
@@ -454,7 +492,7 @@ def test_backfill_channel_is_not_marked_when_history_scan_fails():
         )
     ]
     with tempfile.TemporaryDirectory() as tmp:
-        watcher = w.TelegramWatcher(
+        watcher = telegram_watcher.TelegramWatcher(
             1,
             "h",
             Path(tmp) / "s",
@@ -476,13 +514,13 @@ def test_backfill_channel_is_not_marked_when_history_scan_fails():
         watcher._handle_post = interrupted
         asyncio.run(watcher._backfill_channel(object(), "geekjobs"))
 
-        assert w._load_backfilled_channels(Path(tmp)) == set()
+        assert channel_progress.load_backfilled_channels(Path(tmp)) == set()
 
 
 def test_disabled_backfill_clears_in_progress_channel():
     """Setting the history window to zero must not block a later retry."""
     with tempfile.TemporaryDirectory() as tmp:
-        watcher = w.TelegramWatcher(
+        watcher = telegram_watcher.TelegramWatcher(
             1,
             "h",
             Path(tmp) / "s",
@@ -515,7 +553,7 @@ def test_subscribe_does_not_start_duplicate_backfill_while_one_is_running():
             pass
 
     with tempfile.TemporaryDirectory() as tmp:
-        watcher = w.TelegramWatcher(
+        watcher = telegram_watcher.TelegramWatcher(
             1,
             "h",
             Path(tmp) / "s",
@@ -562,7 +600,7 @@ def test_source_client_routes_through_active_watcher(monkeypatch):
             calls.append(factory)
             return "sent"
 
-    monkeypatch.setattr(w, "_ACTIVE", _Watcher())
+    monkeypatch.setattr(gateway, "_active", _Watcher())
     with tempfile.TemporaryDirectory() as tmp:
         with TelegramSourceClient(1, "h", Path(tmp) / "session") as tg:
             assert tg.send_message("hr_anna", "Привет") == "sent"
@@ -580,7 +618,7 @@ def test_source_client_rechecks_watcher_after_waiting_for_session_lock(
     source_client = object.__new__(TelegramSourceClient)
     source_client._watcher = None
     source_client._client = SimpleNamespace(start=lambda: starts.append(True))
-    monkeypatch.setattr(w, "active_watcher", lambda: next(checks))
+    monkeypatch.setattr(gateway, "active_watcher", lambda: next(checks))
 
     assert source_client.__enter__() is source_client
     assert source_client._watcher is watcher
@@ -588,7 +626,7 @@ def test_source_client_rechecks_watcher_after_waiting_for_session_lock(
     assert not _SESSION_LOCK.locked()
 
 
-def test_watch_settings_api(client):  # noqa: F811
+def test_watch_settings_api(client):
     snap = client.get("/api/settings/telegram-watch").json()
     assert snap["enabled"] is False and snap["running"] is False
     # Встроенные стоп-слова видны в UI полным списком, не «и похожие».
@@ -606,13 +644,11 @@ def test_watch_settings_api(client):  # noqa: F811
     assert snap["keywords"] == ["python", "django"]
     assert snap["stop_words"] == ["офис"]
     assert snap["forward_to"] == "my_jobs"
-    tg = api.get_ctx().config["telegram"]
+    tg = context.get_ctx().config["telegram"]
     assert tg["watch_enabled"] is True
 
 
-def test_watch_settings_api_updates_active_llm_filter(
-    client, monkeypatch  # noqa: F811
-):
+def test_watch_settings_api_updates_active_llm_filter(client, monkeypatch):
     updates = []
 
     class _Watcher:
@@ -622,7 +658,7 @@ def test_watch_settings_api_updates_active_llm_filter(
         def update_llm_vacancy_filter(self, enabled):
             updates.append(enabled)
 
-    monkeypatch.setattr(w, "_ACTIVE", _Watcher())
+    monkeypatch.setattr(gateway, "_active", _Watcher())
 
     response = client.post(
         "/api/settings/telegram-watch",
@@ -641,7 +677,7 @@ def test_new_channels_picked_up_without_restart(tmp_path, monkeypatch):
         "resume_routing:\n  telegram_en: telegram/new.pdf\n",
         encoding="utf-8",
     )
-    tw = w.TelegramWatcher(
+    tw = telegram_watcher.TelegramWatcher(
         1,
         "h",
         tmp_path / "s",
@@ -666,10 +702,12 @@ def test_new_channels_picked_up_without_restart(tmp_path, monkeypatch):
         pass
 
     monkeypatch.setattr(tw, "_subscribe", fake_subscribe)
-    monkeypatch.setattr(w.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(telegram_watcher.asyncio, "sleep", no_sleep)
     asyncio.run(tw._watch_settings())
     assert subscribed == [["old", "new_one"]] and tw.keywords == ["go"]
-    assert tw.parameters["resume_routing"] == {"telegram_en": "telegram/new.pdf"}
+    assert tw.parameters["resume_routing"] == {
+        "telegram_en": "telegram/new.pdf"
+    }
 
 
 def test_watch_settings_refreshes_llm_vacancy_filter_without_restart(
@@ -679,7 +717,7 @@ def test_watch_settings_refreshes_llm_vacancy_filter_without_restart(
         "telegram:\n  llm_vacancy_filter: true\n",
         encoding="utf-8",
     )
-    watcher = w.TelegramWatcher(
+    watcher = telegram_watcher.TelegramWatcher(
         1,
         "h",
         tmp_path / "s",
@@ -700,7 +738,7 @@ def test_watch_settings_refreshes_llm_vacancy_filter_without_restart(
     async def no_sleep(_):
         pass
 
-    monkeypatch.setattr(w.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(telegram_watcher.asyncio, "sleep", no_sleep)
     asyncio.run(watcher._watch_settings())
 
     assert watcher.parameters["telegram"]["llm_vacancy_filter"] is True
@@ -713,7 +751,7 @@ def test_watch_settings_keeps_llm_filter_when_preference_is_missing(
         "telegram: {}\n",
         encoding="utf-8",
     )
-    watcher = w.TelegramWatcher(
+    watcher = telegram_watcher.TelegramWatcher(
         1,
         "h",
         tmp_path / "s",
@@ -734,7 +772,7 @@ def test_watch_settings_keeps_llm_filter_when_preference_is_missing(
     async def no_sleep(_):
         pass
 
-    monkeypatch.setattr(w.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(telegram_watcher.asyncio, "sleep", no_sleep)
     asyncio.run(watcher._watch_settings())
 
     assert watcher.parameters["telegram"]["llm_vacancy_filter"] is True
@@ -752,20 +790,25 @@ def test_llm_check_post_picks_apply_email_by_rule(monkeypatch):
             return SimpleNamespace(content=next(answers))
 
     monkeypatch.setattr(
-        "src.job_sources.llm_provider.get_chat_llm",
+        "backend.ai.provider.get_chat_llm",
         lambda *a, **kw: _FakeLLM(),
     )
     text = "Python Dev. Контакты: hr@acme.io\nРазмещение вакансий: ads@ch.ru"
     emails = ["ads@ch.ru", "hr@acme.io"]
-    assert w._llm_check_post(text, "key", emails) == (True, "hr@acme.io")
+    assert post_filter.check_post_with_llm(text, "key", emails) == (
+        True,
+        "hr@acme.io",
+    )
     footer_only = "Python Dev\nРазмещение вакансий: ads@ch.ru"
-    assert w._llm_check_post(footer_only, "key", ["ads@ch.ru"]) == (True, "")
-    assert w._llm_check_post(text, "key", emails) == (False, "")
+    assert post_filter.check_post_with_llm(
+        footer_only, "key", ["ads@ch.ru"]
+    ) == (True, "")
+    assert post_filter.check_post_with_llm(text, "key", emails) == (False, "")
     assert "ДА или НЕТ" in prompts[0]
 
 
 def _llm_watcher(tmp, telegram):
-    watcher = w.TelegramWatcher(
+    watcher = telegram_watcher.TelegramWatcher(
         1,
         "h",
         Path(tmp) / "s",
@@ -787,8 +830,8 @@ def test_verified_post_saves_only_apply_email_to_base(monkeypatch):
     """Проверенная вакансия: email для отклика — сразу в Базу (как адреса
     с сайтов компаний), @username — только после отправки из приложения."""
     monkeypatch.setattr(
-        w,
-        "_llm_check_post",
+        telegram_watcher,
+        "check_post_with_llm",
         lambda *args: (True, True, True, "hr@acme.io"),
     )
     with tempfile.TemporaryDirectory() as tmp:
@@ -807,7 +850,9 @@ def test_verified_post_saves_only_apply_email_to_base(monkeypatch):
 def test_unverified_post_is_forwarded_without_auto_send_or_base(monkeypatch):
     """ИИ недоступен: пост не теряется (пересылается с пометкой), но
     ничего автоматического — ни автоотправки, ни Базы, ни вердикта каналу."""
-    monkeypatch.setattr(w, "_llm_check_post", lambda *a: None)
+    monkeypatch.setattr(
+        telegram_watcher, "check_post_with_llm", lambda *a: None
+    )
     with tempfile.TemporaryDirectory() as tmp:
         watcher = _llm_watcher(tmp, {"auto_message": True})
         asyncio.run(
@@ -815,14 +860,16 @@ def test_unverified_post_is_forwarded_without_auto_send_or_base(monkeypatch):
                 _event("Python Dev в Acme: hr@acme.io, пишите @anna_hr")
             )
         )
-        assert w.pending_telegram_sends_count(Path(tmp)) == 0
+        assert send_queue.pending_telegram_sends_count(Path(tmp)) == 0
         assert ContactBook(Path(tmp)).all() == {}
         assert watcher.client.forwarded == [("me", 5)]
         assert "⚠️ не проверено ИИ" in watcher.client.sent[0][1]
 
 
 def test_automatic_send_is_visible_as_queued_then_sent(monkeypatch, tmp_path):
-    monkeypatch.setattr(w, "_llm_check_post", lambda *args: (True, ""))
+    monkeypatch.setattr(
+        telegram_watcher, "check_post_with_llm", lambda *args: (True, "")
+    )
     watcher = _llm_watcher(
         str(tmp_path),
         {
@@ -831,22 +878,24 @@ def test_automatic_send_is_visible_as_queued_then_sent(monkeypatch, tmp_path):
             "message_delay_max_seconds": 0,
         },
     )
-    monkeypatch.setattr(watcher, "_auto_message_text", lambda *args: ("Hello HR", ""))
+    monkeypatch.setattr(
+        watcher, "_auto_message_text", lambda *args: ("Hello HR", "")
+    )
     asyncio.run(watcher._on_channel_post(_event("Python Dev, @anna_hr")))
 
-    posts = w.list_watch_posts(tmp_path)
+    posts = watch_posts.list_watch_posts(tmp_path)
     assert len(posts) == 1
     post_id, queued = next(iter(posts.items()))
     assert queued["status"] == "queued"
     assert queued["contacts"] == [{"kind": "telegram", "value": "anna_hr"}]
-    assert queued["send_id"] in w.pending_telegram_sends(tmp_path)
+    assert queued["send_id"] in send_queue.pending_telegram_sends(tmp_path)
 
     sent = []
-    w.flush_pending_telegram_sends(
+    send_queue.flush_pending_telegram_sends(
         lambda contact, text: sent.append((contact, text)), tmp_path, None
     )
     assert sent == [("anna_hr", "Hello HR")]
-    done = w.get_watch_post(tmp_path, post_id)
+    done = watch_posts.get_watch_post(tmp_path, post_id)
     assert done["status"] == "sent"
     assert done["sent_at"]
 
@@ -854,15 +903,21 @@ def test_automatic_send_is_visible_as_queued_then_sent(monkeypatch, tmp_path):
 def test_automatic_send_uses_explicit_recipient_among_other_mentions(
     monkeypatch, tmp_path
 ):
-    monkeypatch.setattr(w, "_llm_check_post", lambda *args: (True, ""))
+    monkeypatch.setattr(
+        telegram_watcher, "check_post_with_llm", lambda *args: (True, "")
+    )
     watcher = _llm_watcher(str(tmp_path), {"auto_message": True})
-    monkeypatch.setattr(watcher, "_auto_message_text", lambda *args: ("Hello HR", ""))
+    monkeypatch.setattr(
+        watcher, "_auto_message_text", lambda *args: ("Hello HR", "")
+    )
     asyncio.run(
         watcher._on_channel_post(
-            _event("Python developer\nПубликация @other_jobs\nСвязь: @nextbit_hr")
+            _event(
+                "Python developer\nПубликация @other_jobs\nСвязь: @nextbit_hr"
+            )
         )
     )
-    [post] = w.list_watch_posts(tmp_path).values()
+    [post] = watch_posts.list_watch_posts(tmp_path).values()
     assert post["status"] == "queued"
     assert post["contact"] == "nextbit_hr"
     assert post["recipient_options"] == [
@@ -873,15 +928,19 @@ def test_automatic_send_uses_explicit_recipient_among_other_mentions(
 def test_automatic_send_does_not_guess_between_two_unnamed_contacts(
     monkeypatch, tmp_path
 ):
-    monkeypatch.setattr(w, "_llm_check_post", lambda *args: (True, ""))
+    monkeypatch.setattr(
+        telegram_watcher, "check_post_with_llm", lambda *args: (True, "")
+    )
     watcher = _llm_watcher(str(tmp_path), {"auto_message": True})
     asyncio.run(
-        watcher._on_channel_post(_event("Python developer, @first_hr, @second_hr"))
+        watcher._on_channel_post(
+            _event("Python developer, @first_hr, @second_hr")
+        )
     )
-    [post] = w.list_watch_posts(tmp_path).values()
+    [post] = watch_posts.list_watch_posts(tmp_path).values()
     assert post.get("status", "new") == "new"
     assert post["recipient_options"] == []
-    assert w.pending_telegram_sends_count(tmp_path) == 0
+    assert send_queue.pending_telegram_sends_count(tmp_path) == 0
 
 
 def test_failed_auto_send_needs_review_instead_of_false_sent(tmp_path):
@@ -893,21 +952,29 @@ def test_failed_auto_send_needs_review_instead_of_false_sent(tmp_path):
         "contacts": [{"kind": "telegram", "value": "anna_hr"}],
         "status": "queued",
     }
-    post_id = w.save_watch_post(tmp_path, post)
-    w.queue_telegram_send(tmp_path, "anna_hr", "Hello", post["link"], 0, 0, post=post)
+    post_id = watch_posts.save_watch_post(tmp_path, post)
+    send_queue.queue_telegram_send(
+        tmp_path, "anna_hr", "Hello", post["link"], 0, 0, post=post
+    )
 
     def fail_send(contact, text):
         raise TimeoutError("No acknowledgement")
 
-    w.flush_pending_telegram_sends(fail_send, tmp_path, None)
-    assert w.get_watch_post(tmp_path, post_id)["status"] == "send_unknown"
-    assert TelegramConversations(tmp_path / "telegram_conversations.json").all() == []
+    send_queue.flush_pending_telegram_sends(fail_send, tmp_path, None)
+    assert (
+        watch_posts.get_watch_post(tmp_path, post_id)["status"]
+        == "send_unknown"
+    )
+    assert (
+        TelegramConversations(tmp_path / "telegram_conversations.json").all()
+        == []
+    )
 
 
 def test_channel_deletion_removes_matching_parser_post_only(tmp_path):
     watcher = _llm_watcher(str(tmp_path), {})
     watcher._channel_names_by_chat_id = {-1001: "geekjobs"}
-    removed = w.save_watch_post(
+    removed = watch_posts.save_watch_post(
         tmp_path,
         {
             "channel": "geekjobs",
@@ -915,7 +982,7 @@ def test_channel_deletion_removes_matching_parser_post_only(tmp_path):
             "text": "Python",
         },
     )
-    kept = w.save_watch_post(
+    kept = watch_posts.save_watch_post(
         tmp_path,
         {
             "channel": "geekjobs",
@@ -925,18 +992,30 @@ def test_channel_deletion_removes_matching_parser_post_only(tmp_path):
     )
 
     asyncio.run(
-        watcher._on_channel_deleted(SimpleNamespace(chat_id=-1001, deleted_ids=[5]))
+        watcher._on_channel_deleted(
+            SimpleNamespace(chat_id=-1001, deleted_ids=[5])
+        )
     )
 
-    assert w.get_watch_post(tmp_path, removed)["status"] == "source_deleted"
-    assert w.get_watch_post(tmp_path, kept).get("status", "new") == "new"
+    assert (
+        watch_posts.get_watch_post(tmp_path, removed)["status"]
+        == "source_deleted"
+    )
+    assert (
+        watch_posts.get_watch_post(tmp_path, kept).get("status", "new")
+        == "new"
+    )
 
 
-@pytest.mark.parametrize("stored_channel", ["@geekjobs", "https://t.me/geekjobs"])
-def test_channel_deletion_matches_legacy_channel_formats(tmp_path, stored_channel):
+@pytest.mark.parametrize(
+    "stored_channel", ["@geekjobs", "https://t.me/geekjobs"]
+)
+def test_channel_deletion_matches_legacy_channel_formats(
+    tmp_path, stored_channel
+):
     watcher = _llm_watcher(str(tmp_path), {})
     watcher._channel_names_by_chat_id = {-1001: "geekjobs"}
-    post_id = w.save_watch_post(
+    post_id = watch_posts.save_watch_post(
         tmp_path,
         {
             "channel": stored_channel,
@@ -946,14 +1025,19 @@ def test_channel_deletion_matches_legacy_channel_formats(tmp_path, stored_channe
     )
 
     asyncio.run(
-        watcher._on_channel_deleted(SimpleNamespace(chat_id=-1001, deleted_ids=[5]))
+        watcher._on_channel_deleted(
+            SimpleNamespace(chat_id=-1001, deleted_ids=[5])
+        )
     )
-    assert w.get_watch_post(tmp_path, post_id)["status"] == "source_deleted"
+    assert (
+        watch_posts.get_watch_post(tmp_path, post_id)["status"]
+        == "source_deleted"
+    )
 
 
 def test_reconnect_deletion_matches_legacy_url_channel(tmp_path):
     watcher = _llm_watcher(str(tmp_path), {})
-    post_id = w.save_watch_post(
+    post_id = watch_posts.save_watch_post(
         tmp_path,
         {
             "channel": "https://t.me/geekjobs",
@@ -968,14 +1052,17 @@ def test_reconnect_deletion_matches_legacy_url_channel(tmp_path):
 
     watcher.client = OnlineClient()
     asyncio.run(watcher._reconcile_channel_deletions("entity", "geekjobs"))
-    assert w.get_watch_post(tmp_path, post_id)["status"] == "source_deleted"
+    assert (
+        watch_posts.get_watch_post(tmp_path, post_id)["status"]
+        == "source_deleted"
+    )
 
 
 def test_reconnect_reconciles_deletions_without_erasing_on_network_error(
     tmp_path,
 ):
     watcher = _llm_watcher(str(tmp_path), {})
-    removed = w.save_watch_post(
+    removed = watch_posts.save_watch_post(
         tmp_path,
         {
             "channel": "geekjobs",
@@ -983,7 +1070,7 @@ def test_reconnect_reconciles_deletions_without_erasing_on_network_error(
             "text": "Python",
         },
     )
-    kept = w.save_watch_post(
+    kept = watch_posts.save_watch_post(
         tmp_path,
         {
             "channel": "geekjobs",
@@ -998,7 +1085,10 @@ def test_reconnect_reconciles_deletions_without_erasing_on_network_error(
 
     watcher.client = OfflineClient()
     asyncio.run(watcher._reconcile_channel_deletions("entity", "geekjobs"))
-    assert w.get_watch_post(tmp_path, removed).get("status", "new") == "new"
+    assert (
+        watch_posts.get_watch_post(tmp_path, removed).get("status", "new")
+        == "new"
+    )
 
     class OnlineClient:
         async def get_messages(self, entity, ids):
@@ -1006,20 +1096,26 @@ def test_reconnect_reconciles_deletions_without_erasing_on_network_error(
 
     watcher.client = OnlineClient()
     asyncio.run(watcher._reconcile_channel_deletions("entity", "geekjobs"))
-    assert w.get_watch_post(tmp_path, removed)["status"] == "source_deleted"
-    assert w.get_watch_post(tmp_path, kept).get("status", "new") == "new"
+    assert (
+        watch_posts.get_watch_post(tmp_path, removed)["status"]
+        == "source_deleted"
+    )
+    assert (
+        watch_posts.get_watch_post(tmp_path, kept).get("status", "new")
+        == "new"
+    )
 
 
 def test_buttons_mark_contacts_already_written_or_queued():
     from datetime import datetime
 
-    from src.direct.campaign import CampaignStore
+    from backend.outreach.campaign import CampaignStore
 
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
-        TelegramConversations(out / "telegram_conversations.json").record_outbound(
-            "anna_hr", "Здравствуйте"
-        )
+        TelegramConversations(
+            out / "telegram_conversations.json"
+        ).record_outbound("anna_hr", "Здравствуйте")
         CampaignStore(out).create(
             "all", [{"key": "acme", "email": "hr@acme.io", "company": "Acme"}]
         )
@@ -1027,7 +1123,7 @@ def test_buttons_mark_contacts_already_written_or_queued():
             {"kind": "telegram", "value": "Anna_HR"},
             {"kind": "email", "value": "HR@acme.io"},
         ]
-        notes = w.contact_notes(out, contacts)
+        notes = telegram_watcher.contact_notes(out, contacts)
     written = f"писали {datetime.now().astimezone():%d.%m}"
     assert notes == {"anna_hr": written, "hr@acme.io": "в очереди рассылки"}
 
@@ -1038,26 +1134,28 @@ def test_pending_telegram_sends_queue_and_flush():
     и мы в рабочих часах, остальное остаётся в очереди."""
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
-        w.queue_telegram_send(out, "hr_user", "текст письма", "https://t.me/c/1", 0, 0)
-        assert w.pending_telegram_sends_count(out) == 1
+        send_queue.queue_telegram_send(
+            out, "hr_user", "текст письма", "https://t.me/c/1", 0, 0
+        )
+        assert send_queue.pending_telegram_sends_count(out) == 1
 
         sent = []
         # Заведомо не текущий час — ничего не уходит, запись остаётся.
         from datetime import datetime
 
         off_hour = (datetime.now().astimezone().hour + 12) % 24
-        w.flush_pending_telegram_sends(
+        send_queue.flush_pending_telegram_sends(
             lambda contact, text: sent.append((contact, text)),
             out,
             (off_hour, off_hour + 1),
         )
         assert sent == []
-        assert w.pending_telegram_sends_count(out) == 1
+        assert send_queue.pending_telegram_sends_count(out) == 1
 
         # Без ограничения часов и с нулевой задержкой — отправляется и
         # удаляется из очереди.
         remembered = []
-        w.flush_pending_telegram_sends(
+        send_queue.flush_pending_telegram_sends(
             lambda contact, text: sent.append((contact, text)),
             out,
             None,
@@ -1073,7 +1171,7 @@ def test_pending_telegram_send_attaches_resume_file_after_text():
     без resume_path файл не отправляется."""
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
-        w.queue_telegram_send(
+        send_queue.queue_telegram_send(
             out,
             "hr_user",
             "текст письма",
@@ -1083,26 +1181,30 @@ def test_pending_telegram_send_attaches_resume_file_after_text():
             resume_path="/tmp/resume.pdf",
         )
         sent_files = []
-        w.flush_pending_telegram_sends(
+        send_queue.flush_pending_telegram_sends(
             lambda contact, text: None,
             out,
             None,
-            send_file_fn=lambda contact, path: sent_files.append((contact, path)),
+            send_file_fn=lambda contact, path: sent_files.append(
+                (contact, path)
+            ),
         )
         assert sent_files == [("hr_user", "/tmp/resume.pdf")]
 
         # Без resume_path (обычное сообщение) — файл не пытаемся слать.
-        w.queue_telegram_send(
+        send_queue.queue_telegram_send(
             out, "other_user", "другой текст", "https://t.me/c/2", 0, 0
         )
-        w.flush_pending_telegram_sends(
+        send_queue.flush_pending_telegram_sends(
             lambda contact, text: None,
             out,
             None,
-            send_file_fn=lambda contact, path: sent_files.append((contact, path)),
+            send_file_fn=lambda contact, path: sent_files.append(
+                (contact, path)
+            ),
         )
         assert sent_files == [("hr_user", "/tmp/resume.pdf")]
-        assert w.pending_telegram_sends_count(out) == 0
+        assert send_queue.pending_telegram_sends_count(out) == 0
 
 
 def test_auto_queue_skips_contact_already_messaged_before_flush(tmp_path):
@@ -1113,17 +1215,22 @@ def test_auto_queue_skips_contact_already_messaged_before_flush(tmp_path):
         "text": "Developer @anna_hr",
         "contacts": [{"kind": "telegram", "value": "anna_hr"}],
     }
-    post_id = w.save_watch_post(tmp_path, post)
-    w.queue_telegram_send(tmp_path, "anna_hr", "Hello", post["link"], 0, 0)
-    TelegramConversations(tmp_path / "telegram_conversations.json").record_outbound(
-        "anna_hr", "Already sent"
+    post_id = watch_posts.save_watch_post(tmp_path, post)
+    send_queue.queue_telegram_send(
+        tmp_path, "anna_hr", "Hello", post["link"], 0, 0
     )
+    TelegramConversations(
+        tmp_path / "telegram_conversations.json"
+    ).record_outbound("anna_hr", "Already sent")
     sent = []
-    w.flush_pending_telegram_sends(
+    send_queue.flush_pending_telegram_sends(
         lambda contact, text: sent.append((contact, text)), tmp_path, None
     )
     assert sent == []
-    assert w.get_watch_post(tmp_path, post_id)["status"] == "skipped_contacted"
+    assert (
+        watch_posts.get_watch_post(tmp_path, post_id)["status"]
+        == "skipped_contacted"
+    )
 
 
 def test_call_runs_sync_style_client_method_inside_gateway_loop():
@@ -1136,7 +1243,7 @@ def test_call_runs_sync_style_client_method_inside_gateway_loop():
 
     from telethon import helpers
 
-    from src.job_sources.telegram.watcher import TelegramWatcher
+    from backend.outreach.telegram_watcher import TelegramWatcher
 
     class FakeClient:
         async def _get(self, name):
@@ -1173,7 +1280,7 @@ def test_poll_missed_posts_picks_up_posts_live_updates_lost():
                     yield message
 
     with tempfile.TemporaryDirectory() as tmp:
-        watcher = w.TelegramWatcher(
+        watcher = telegram_watcher.TelegramWatcher(
             1,
             "h",
             Path(tmp) / "s",
@@ -1191,15 +1298,21 @@ def test_poll_missed_posts_picks_up_posts_live_updates_lost():
         watcher.client = _HistoryClient(history=history)
         # Первый обход только ставит отметку — историю досматривает backfill.
         asyncio.run(watcher._poll_missed_posts(object(), "p_rabota"))
-        assert w._load_last_post_ids(Path(tmp)) == {"p_rabota": 1853}
+        assert channel_progress.load_last_post_ids(Path(tmp)) == {
+            "p_rabota": 1853
+        }
 
         history += [
-            SimpleNamespace(message="KVINT: Python Backend Developer", id=1854),
+            SimpleNamespace(
+                message="KVINT: Python Backend Developer", id=1854
+            ),
             SimpleNamespace(message="QSOFT: Python-разработчик", id=1856),
         ]
         asyncio.run(watcher._poll_missed_posts(object(), "p_rabota"))
         assert watcher.client.forwarded == [("me", 1854), ("me", 1856)]
-        assert w._load_last_post_ids(Path(tmp)) == {"p_rabota": 1856}
+        assert channel_progress.load_last_post_ids(Path(tmp)) == {
+            "p_rabota": 1856
+        }
 
         asyncio.run(watcher._poll_missed_posts(object(), "p_rabota"))
         assert watcher.client.forwarded == [("me", 1854), ("me", 1856)]
@@ -1215,7 +1328,7 @@ def test_reposted_vacancy_is_not_delivered_again_after_restart():
             "dataFolder": Path(tmp),
             "telegram": {"llm_vacancy_filter": False},
         }
-        make = lambda: w.TelegramWatcher(  # noqa: E731
+        make = lambda: telegram_watcher.TelegramWatcher(  # noqa: E731
             1,
             "h",
             Path(tmp) / "s",
@@ -1227,21 +1340,31 @@ def test_reposted_vacancy_is_not_delivered_again_after_restart():
         )
         first = make()
         first.client = _FakeClient()
-        asyncio.run(first._handle_post("p_rabota", SimpleNamespace(message=post, id=1)))
+        asyncio.run(
+            first._handle_post("p_rabota", SimpleNamespace(message=post, id=1))
+        )
         assert first.client.forwarded == [("me", 1)]
 
         restarted = make()  # новый процесс: память пуста
         restarted.client = _FakeClient()
         restarted._seed_seen()
         asyncio.run(
-            restarted._handle_post("job_python", SimpleNamespace(message=post, id=7))
+            restarted._handle_post(
+                "job_python", SimpleNamespace(message=post, id=7)
+            )
         )
         assert restarted.client.forwarded == []
-        other = "Python-разработчик, другая компания. hr@acme.ru\n" + "иное " * 20
-        asyncio.run(
-            restarted._handle_post("job_python", SimpleNamespace(message=other, id=8))
+        other = (
+            "Python-разработчик, другая компания. hr@acme.ru\n" + "иное " * 20
         )
-        assert restarted.client.forwarded == [("me", 8)]  # та же почта, другая вакансия
+        asyncio.run(
+            restarted._handle_post(
+                "job_python", SimpleNamespace(message=other, id=8)
+            )
+        )
+        assert restarted.client.forwarded == [
+            ("me", 8)
+        ]  # та же почта, другая вакансия
 
 
 def test_llm_check_post_accepts_format_without_label(monkeypatch):
@@ -1249,11 +1372,13 @@ def test_llm_check_post_accepts_format_without_label(monkeypatch):
     from unittest.mock import MagicMock
 
     llm = MagicMock()
-    llm.invoke.return_value = SimpleNamespace(content="VACANCY: ДА\nROLE: ДА\nremote")
-    monkeypatch.setattr(
-        "src.job_sources.llm_provider.get_chat_llm", lambda *a, **k: llm
+    llm.invoke.return_value = SimpleNamespace(
+        content="VACANCY: ДА\nROLE: ДА\nremote"
     )
-    verdict = w._llm_check_post(
+    monkeypatch.setattr(
+        "backend.ai.provider.get_chat_llm", lambda *a, **k: llm
+    )
+    verdict = post_filter.check_post_with_llm(
         "Python разработчик, hr@acme.ru",
         "key",
         ["hr@acme.ru"],
@@ -1262,3 +1387,119 @@ def test_llm_check_post_accepts_format_without_label(monkeypatch):
         ["remote"],
     )
     assert verdict == (True, True, True, "hr@acme.ru")
+
+
+def test_watcher_follows_settings_changed_on_the_fly(tmp_path, monkeypatch):
+    """Очищенные часы и слова, уровни и чёрный список доходят до
+    работающего парсера без перезапуска."""
+    (tmp_path / "work_preferences.yaml").write_text(
+        "positions: ['Django developer']\nlevels: ['junior']\n"
+        "company_blacklist: ['Acme']\ntelegram:\n  watch_keywords: []\n",
+        encoding="utf-8",
+    )
+    watcher = _llm_watcher(
+        str(tmp_path), {"active_hours_start": 9, "active_hours_end": 21}
+    )
+    watcher.parameters["dataFolder"] = tmp_path
+    connected = iter([True, False])
+    watcher.client = SimpleNamespace(is_connected=lambda: next(connected))
+    watcher.channels = []
+
+    async def no_sleep(_):
+        pass
+
+    monkeypatch.setattr(telegram_watcher.asyncio, "sleep", no_sleep)
+    asyncio.run(watcher._watch_settings())
+    assert watcher.keywords == ["django"]
+    assert watcher.parameters["levels"] == ["junior"]
+    assert watcher.parameters["company_blacklist"] == ["Acme"]
+    assert watcher.parameters["telegram"]["active_hours_start"] is None
+
+
+def test_watcher_respects_company_blacklist(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        telegram_watcher, "check_post_with_llm", lambda *args: (True, "")
+    )
+    watcher = _llm_watcher(str(tmp_path), {"auto_message": True})
+    watcher.parameters["company_blacklist"] = ["Acme"]
+    asyncio.run(watcher._on_channel_post(_event("Python в Acme, @anna_hr")))
+    assert watch_posts.list_watch_posts(tmp_path) == {}
+
+
+def test_auto_message_uses_template_when_ai_greeting_is_off(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        telegram_watcher,
+        "generate_first_message",
+        lambda *args: pytest.fail("ИИ-приветствие выключено"),
+    )
+    monkeypatch.setattr(
+        telegram_watcher, "resolve_resume", lambda *args: tmp_path / "r.pdf"
+    )
+    watcher = _llm_watcher(
+        str(tmp_path),
+        {
+            "smart_greeting": False,
+            "intro_message_template": "{role}: {link} {лишняя}",
+        },
+    )
+    assert watcher._auto_message_text("Dev", "Python", "t.me/1") == (
+        "Dev: t.me/1 {лишняя}",
+        str(tmp_path / "r.pdf"),
+    )
+
+
+def test_hours_window_may_cross_midnight():
+    from backend.platforms.common.apply_pacing import in_hours
+
+    assert [h for h in range(24) if in_hours(h, 22, 2)] == [0, 1, 22, 23]
+    assert [h for h in range(24) if in_hours(h, 9, 11)] == [9, 10]
+
+
+def test_hours_hold_auto_messages_but_not_ones_scheduled_by_hand(tmp_path):
+    from datetime import datetime, timedelta
+
+    now = datetime.now().astimezone()
+    asleep = ((now.hour + 2) % 24, (now.hour + 3) % 24)
+    send_queue.queue_telegram_send(tmp_path, "auto_hr", "a", "l1", 0, 0)
+    send_queue.queue_telegram_send(
+        tmp_path,
+        "manual_hr",
+        "m",
+        "l2",
+        0,
+        0,
+        send_at=now - timedelta(minutes=1),
+    )
+    sent = []
+    send_queue.flush_pending_telegram_sends(
+        lambda contact, text: sent.append(contact), tmp_path, asleep
+    )
+    assert sent == ["manual_hr"]
+    send_queue.flush_pending_telegram_sends(
+        lambda contact, text: sent.append(contact), tmp_path, None
+    )
+    assert sent == ["manual_hr", "auto_hr"]
+
+
+def test_post_waits_for_the_ai_when_a_format_is_chosen(monkeypatch):
+    """Формат выбран, ИИ молчит: раньше пост терялся навсегда."""
+    answers = [None, None, (True, True, True, "hr@acme.io")]
+    monkeypatch.setattr(
+        telegram_watcher, "check_post_with_llm", lambda *a: answers.pop(0)
+    )
+    monkeypatch.setattr(telegram_watcher, "RECHECK_SECONDS", 0)
+    with tempfile.TemporaryDirectory() as tmp:
+        watcher = _llm_watcher(tmp, {})
+        monkeypatch.setattr(
+            telegram_watcher, "work_formats", lambda p: ["remote"]
+        )
+
+        async def run():
+            await watcher._on_channel_post(_event("Python Dev: hr@acme.io"))
+            while watcher._rechecks:
+                await asyncio.sleep(0.01)
+
+        asyncio.run(run())
+        assert not answers and len(ContactBook(Path(tmp)).all()) == 1

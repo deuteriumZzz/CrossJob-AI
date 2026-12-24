@@ -1,0 +1,472 @@
+import contextvars
+import threading
+from typing import Any, Optional
+
+from langchain_core.language_models import BaseChatModel
+from langchain_core.runnables import Runnable
+from langchain_core.runnables.fallbacks import RunnableWithFallbacks
+from pydantic import SecretStr
+
+from backend.ai import provider_chain
+from backend.ai.usage import (
+    UsageCallback,
+    get_output_folder,
+    provider_in_cooldown,
+)
+from backend.core.config import LLM_API_URL, LLM_MODEL, LLM_MODEL_TYPE
+
+_shared_chain: tuple[str, ...] = ()
+_shared_keys: dict[str, str] = {}
+_shared_models: dict[str, str] = {}
+
+
+def set_shared_chain(state: dict) -> None:
+    """Use the HH chain without copying its credentials to legacy settings."""
+    global _shared_chain, _shared_keys, _shared_models
+    keys = state.get("keys") or {}
+    _shared_chain = tuple(
+        dict.fromkeys(
+            p
+            for p in (state.get("chain") or [])
+            if provider_chain.known(p) and keys.get(p)
+        )
+    )
+    _shared_keys = {p: keys[p] for p in _shared_chain}
+    _shared_models = {p: provider_chain.network(p)[1] for p in _shared_chain}
+
+
+def shared_primary_key() -> str:
+    return _shared_keys.get(_shared_chain[0], "") if _shared_chain else ""
+
+
+_provider_override: Optional[str] = None
+_model_override: Optional[str] = None
+_base_url_override: Optional[str] = None
+_fallback_keys: dict = {}
+_fallback_mode: str = "auto"  # "auto" | "free" | "paid"
+_fallback_enabled: bool = True
+# Порядок запасных провайдеров (Настройки → ИИ → «Запасные»): названные
+# идут первыми в этом порядке, остальные с ключами — после, как раньше.
+_fallback_order: list = []
+# Без явного таймаута зависший (не ответивший, но и не упавший с
+# ошибкой) провайдер блокирует поток навсегда: .with_fallbacks()
+# переключает на следующего провайдера только по исключению, а
+# бесконечное ожидание исключением не является.
+_LLM_REQUEST_TIMEOUT: float = 60
+LLM_CALL_DEADLINE_SECONDS: float = 180
+
+NVIDIA_URL = "https://integrate.api.nvidia.com/v1"
+# Одна модель на сеть — та же, что в цепочке (provider_chain.PROVIDERS).
+# free — есть бесплатный тариф: такие сети в запасных идут первыми.
+PROVIDER_MODELS: dict = {
+    name: [{"id": model, "free": free, "recommended": True}]
+    for name, model, free in (
+        *(
+            (name, model, name in ("gemini", "groq"))
+            for name, (_, model) in provider_chain.PROVIDERS.items()
+        ),
+        ("nvidia", "meta/llama-3.3-70b-instruct", True),
+    )
+}
+
+
+def set_provider_override(
+    provider: Optional[str],
+    model: Optional[str] = None,
+    base_url: Optional[str] = None,
+) -> None:
+    """Переопределяет провайдера/модель LLM на весь процесс — вызывается
+    один раз при старте (main()/AppContext.reload_config) из блока
+    llm: в work_preferences.yaml (дашборд: иконки провайдера в
+    настройках), тем же приёмом, что _output_folder в llm_usage.py.
+    provider=None сбрасывает override — возврат к
+    config.LLM_MODEL_TYPE по умолчанию."""
+    global _provider_override, _model_override, _base_url_override
+    _provider_override = provider
+    _model_override = model
+    _base_url_override = base_url
+
+
+def set_fallback_keys(keys: Optional[dict]) -> None:
+    """Ключи остальных настроенных провайдеров (secrets.yaml:
+    llm_api_keys.<provider>), кроме активного — вызывается один раз
+    при старте вместе с set_provider_override(), тем же приёмом.
+    get_chat_llm() оборачивает основную модель в них через
+    .with_fallbacks(): 429/insufficient_quota от одного провайдера
+    не блокирует прогон на минуты ретраями, а сразу уходит на
+    следующий настроенный ключ. См. set_fallback_mode() — бесплатная
+    и платная цепочки не смешиваются, а выбираются отдельно."""
+    global _fallback_keys
+    _fallback_keys = dict(keys or {})
+
+
+def set_fallback_mode(mode: Optional[str]) -> None:
+    """ "free" — в фолбэк идут только бесплатные модели настроенных
+    провайдеров (переключение никогда не начнёт неожиданно тратить
+    деньги); "paid" — только платные; "auto" (по умолчанию) — все
+    настроенные провайдеры, бесплатные впереди платных. Задаётся
+    через llm.mode в work_preferences.yaml (дашборд — рядом с
+    выбором провайдера), тем же приёмом, что set_provider_override()."""
+    global _fallback_mode
+    _fallback_mode = mode or "auto"
+
+
+def set_fallback_enabled(enabled: Optional[bool]) -> None:
+    """False — использовать строго один выбранный провайдер, без
+    переключения на другие ключи из secrets.yaml при ошибке/лимите
+    (то, что ключа у другого провайдера вовсе нет, и так само по
+    себе исключает его из цепочки — этот флаг про другой случай:
+    пользователь явно не хочет уходить с выбранного провайдера, даже
+    если ключ другого настроен). По умолчанию True — прежнее
+    поведение. Задаётся через llm.fallback_enabled в
+    work_preferences.yaml (дашборд — рядом с выбором провайдера)."""
+    global _fallback_enabled
+    _fallback_enabled = True if enabled is None else bool(enabled)
+
+
+def set_fallback_order(order: Optional[list]) -> None:
+    """Порядок запасных провайдеров; пусто — порядок по режиму (как раньше)."""
+    global _fallback_order
+    _fallback_order = [str(p) for p in (order or [])]
+
+
+def _recommended_model(provider: str) -> Optional[dict]:
+    models = PROVIDER_MODELS.get(provider) or []
+    return next((m for m in models if m.get("recommended")), None) or (
+        models[0] if models else None
+    )
+
+
+def _default_model_id(provider: str) -> str:
+    """Всегда возвращает id модели — тонкая обёртка над
+    _recommended_model() для мест, которым нужна именно строка, а не
+    Optional[dict] (пустая строка недостижима на практике: у каждого
+    провайдера в PROVIDER_MODELS есть непустой список моделей, но mypy
+    этого не знает статически)."""
+    model = _recommended_model(provider)
+    return model["id"] if model else ""
+
+
+def _build_llm(
+    provider: str,
+    api_key: str,
+    model: Optional[str],
+    base_url: Optional[str],
+    temperature: float,
+) -> tuple[BaseChatModel, str]:
+    """Провайдер-специфичное создание chat-модели — вынесено из
+    get_chat_llm(), чтобы одна и та же логика строила и основную
+    модель, и каждый фолбэк в _build_fallback_llms(). Модель по
+    умолчанию берётся из PROVIDER_MODELS (_recommended_model), а не
+    захардкожена по месту — иначе дефолт и таблица PROVIDER_MODELS
+    расходятся при обновлении одного без другого (так уже было с
+    gemini-2.5-flash, снятым с публичного доступа — см. комментарий
+    там). max_retries=0 — подтверждено живым прогоном: SDK-клиенты
+    сами ретраят 429 с backoff по 10-30с ПЕРЕД тем, как исключение
+    дойдёт до .with_fallbacks(), из-за чего переключение на другого
+    провайдера ждало минуты вместо секунд."""
+    chosen = provider_chain.chosen(provider)
+    if provider == "groq" and not chosen:
+        from langchain_groq import ChatGroq
+
+        resolved_model = model or _default_model_id(provider)
+        return (
+            ChatGroq(  # type: ignore[call-arg]
+                model=resolved_model,
+                api_key=SecretStr(api_key),
+                temperature=temperature,
+                max_retries=0,
+                timeout=_LLM_REQUEST_TIMEOUT,
+            ),
+            resolved_model,
+        )
+    if provider == "gemini" and not chosen:
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        resolved_model = model or _default_model_id(provider)
+        return (
+            ChatGoogleGenerativeAI(
+                model=resolved_model,
+                google_api_key=SecretStr(api_key),
+                temperature=temperature,
+                max_retries=0,
+                timeout=_LLM_REQUEST_TIMEOUT,
+                # gRPC-транспорт по умолчанию вешается намертво (>60 с даже
+                # на «ответь одним словом», timeout его не прерывает) —
+                # 2026-11-01 ели весь общий дедлайн вызова; REST отвечает
+                # сразу, на тех же моделях и ключе.
+                transport="rest",
+            ),
+            resolved_model,
+        )
+    from backend.ai.compat_chat import CompatChat
+
+    if not provider_chain.known(provider) and provider != "nvidia":
+        provider = "openai"
+    resolved_model = model or _default_model_id(provider)
+    url, own_model = (
+        (NVIDIA_URL, "")
+        if provider == "nvidia"
+        else provider_chain.network(provider)
+    )
+    # Особенности запроса относятся к модели цепочки, а не к сети вообще.
+    options = (
+        provider_chain.options(provider) if resolved_model == own_model else {}
+    )
+    return (
+        CompatChat(
+            model=resolved_model,
+            api_key=SecretStr(api_key),
+            base_url=base_url or url,
+            temperature=(
+                None if options.get("temperature") is False else temperature
+            ),
+            extra_body=options.get("extra") or None,
+            structured_method=options.get("method"),
+            max_retries=0,
+            timeout=_LLM_REQUEST_TIMEOUT,
+        ),
+        resolved_model,
+    )
+
+
+def _fallback_models(provider: str) -> list[dict]:
+    """Модели провайдера, отфильтрованные под _fallback_mode — в
+    "auto" бесплатные впереди платных (внутри провайдера), не только
+    между провайдерами. Раньше фолбэк брал ровно одну (recommended)
+    модель на провайдера — при 429 конкретно на неё (лимиты у Groq
+    считаются per-model, не per-account, см. TPM-ошибку на
+    openai/gpt-oss-120b) цепочка сразу прыгала на другого провайдера,
+    хотя у того же провайдера были ещё свободные бесплатные модели."""
+    models = PROVIDER_MODELS.get(provider) or []
+    if _fallback_mode == "free":
+        return [m for m in models if m.get("free")]
+    if _fallback_mode == "paid":
+        return [m for m in models if not m.get("free")]
+    return sorted(models, key=lambda m: not m.get("free", False))
+
+
+def _build_fallback_llms(
+    exclude_provider: str, temperature: float
+) -> list[BaseChatModel]:
+    if _shared_chain:
+        fallbacks = []
+        for provider in _shared_chain:
+            if provider == exclude_provider:
+                continue
+            try:
+                llm, resolved_model = _build_llm(
+                    provider,
+                    _shared_keys[provider],
+                    _shared_models[provider],
+                    None,
+                    temperature,
+                )
+            except Exception:
+                continue
+            output_folder = get_output_folder()
+            if output_folder is not None:
+                llm.callbacks = [
+                    UsageCallback(output_folder, provider, resolved_model)
+                ]
+            fallbacks.append(llm)
+        return fallbacks
+    if not _fallback_enabled:
+        return []
+    others = [p for p in _fallback_keys if p != exclude_provider]
+    others = [p for p in others if _fallback_models(p)]
+
+    if _fallback_mode == "auto":
+        others.sort(
+            key=lambda p: not (_recommended_model(p) or {}).get("free", False)
+        )
+    if _fallback_order:
+        # sort стабильный: не названные в списке сохраняют порядок режима.
+        rank = {p: i for i, p in enumerate(_fallback_order)}
+        others.sort(key=lambda p: rank.get(p, len(rank)))
+
+    fallbacks = []
+    for provider in others:
+        api_key = _fallback_keys.get(provider)
+        if not api_key:
+            continue
+        for model_entry in _fallback_models(provider):
+            try:
+                llm, resolved_model = _build_llm(
+                    provider, api_key, model_entry["id"], None, temperature
+                )
+            except Exception:
+                continue
+            output_folder = get_output_folder()
+            if output_folder is not None:
+                llm.callbacks = [
+                    UsageCallback(output_folder, provider, resolved_model)
+                ]
+            fallbacks.append(llm)
+    return fallbacks
+
+
+class _ChatModelWithFallbacks(RunnableWithFallbacks):
+    """RunnableWithFallbacks.__getattr__ (общий Runnable-прокси)
+    падает на Python 3.9 при вызове with_structured_output()
+    (job_fit.py:score_job_fit): typing.get_type_hints() внутри
+    _returns_runnable() не резолвит синтаксис "X | Y" в тайп-хинтах
+    свежего langchain-core на 3.9 — подтверждено живым падением
+    (TypeError: unsupported operand type(s) for |). with_structured_
+    output переопределён здесь вручную в обход этой генерик-проверки:
+    применяет её к основной модели и к каждому фолбэку, оборачивая
+    результат в новый экземпляр того же класса."""
+
+    def invoke(self, input, config=None, **kwargs):
+        """Общий срок на весь вызов со всеми фолбэками. timeout=60 у
+        клиентов — на одно сетевое чтение, а не на запрос: 1.11 ход
+        Один вызов висел 25+ минут, пока Groq/OpenAI/Gemini
+        отказывали, и остальные площадки ждали.
+        ponytail: зависший поток не убить — он доживает в фоне (daemon),
+        вызывающий код получает TimeoutError и идёт дальше."""
+        box: dict = {}
+        context = contextvars.copy_context()
+
+        def run() -> None:
+            try:
+                box["value"] = context.run(
+                    super_invoke, input, config, **kwargs
+                )
+            except BaseException as error:
+                box["error"] = error
+
+        super_invoke = super().invoke
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        thread.join(LLM_CALL_DEADLINE_SECONDS)
+        if thread.is_alive():
+            raise TimeoutError(
+                f"ИИ не ответил за {LLM_CALL_DEADLINE_SECONDS:.0f} с "
+                "(все провайдеры)"
+            )
+        if "error" in box:
+            raise box["error"]
+        return box["value"]
+
+    def with_structured_output(self, *args, **kwargs):
+        return _ChatModelWithFallbacks(
+            runnable=self.runnable.with_structured_output(*args, **kwargs),
+            fallbacks=[
+                f.with_structured_output(*args, **kwargs)
+                for f in self.fallbacks
+            ],
+            exceptions_to_handle=self.exceptions_to_handle,
+            exception_key=self.exception_key,
+        )
+
+
+def get_active_provider() -> str:
+    """Провайдер, который реально используется сейчас — тот же
+    приоритет, что get_chat_llm() применяет к своему provider-
+    аргументу, без явного per-call override. Используется для
+    выбора, каким сохранённым ключом (llm_api_keys.<provider> в
+    secrets.yaml) резолвить llm_api_key при старте/reload."""
+    return (
+        (_shared_chain[0] if _shared_chain else None)
+        or _provider_override
+        or LLM_MODEL_TYPE
+    )
+
+
+def _provider_of(llm: Any) -> str:
+    """Провайдер модели по UsageCallback (его вешает get_chat_llm);
+    пусто — неизвестен (например, без папки результатов в тестах)."""
+    for callback in getattr(llm, "callbacks", None) or []:
+        provider = getattr(callback, "provider", "")
+        if provider:
+            return str(provider)
+    return ""
+
+
+def _prefer_available(llm: Any, fallbacks: list[Any]) -> tuple[Any, list[Any]]:
+    """Если основной провайдер недавно отказал по лимиту (пауза в
+    llm_usage), первым ставим запасного, чей провайдер не на паузе, а
+    основной уходит в конец цепочки: вызовы не упираются каждый раз в тот
+    же 429. Провайдера не опознали или запасных нет — без изменений."""
+    primary = _provider_of(llm)
+    if not (primary and fallbacks and provider_in_cooldown(primary)):
+        return llm, fallbacks
+    for index, candidate in enumerate(fallbacks):
+        provider = _provider_of(candidate)
+        if provider and not provider_in_cooldown(provider):
+            rest = fallbacks[:index] + fallbacks[index + 1 :]
+            return candidate, rest + [llm]
+    return llm, fallbacks
+
+
+def get_chat_llm(
+    api_key: str,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    temperature: float = 0,
+    base_url: Optional[str] = None,
+) -> Runnable:
+    """Единая точка создания chat-LLM вместо ChatOpenAI(...),
+    захардкоженного в 8 разных местах. Провайдер/модель/base_url:
+    явный аргумент > set_provider_override() (дашборд) >
+    config.LLM_MODEL_TYPE/LLM_MODEL/LLM_API_URL (дефолт из файла).
+    Модель/base_url из config.py используются только когда
+    итоговый провайдер совпадает с config.LLM_MODEL_TYPE — иначе
+    переключение провайдера без явной модели протекало бы моделью
+    другого провайдера (например gpt-4o-mini в запрос к Groq).
+    Импорты провайдер-специфичных пакетов — внутри веток, чтобы
+    пользователь ставил только то, чем реально пользуется (см.
+    requirements.txt/GUIDE.md)."""
+    resolved_provider = (
+        provider
+        or (_shared_chain[0] if _shared_chain else None)
+        or _provider_override
+        or LLM_MODEL_TYPE
+    )
+    is_config_default = resolved_provider == LLM_MODEL_TYPE
+    if model is None:
+        model = (
+            _shared_models.get(resolved_provider)
+            or (None if _shared_chain else _model_override)
+            or (LLM_MODEL if is_config_default and not _shared_chain else None)
+        )
+    if base_url is None and not _shared_chain:
+        base_url = _base_url_override or (
+            LLM_API_URL or None if is_config_default else None
+        )
+    if resolved_provider not in PROVIDER_MODELS and not provider_chain.known(
+        resolved_provider
+    ):
+        resolved_provider = "openai"
+    provider = resolved_provider
+    try:
+        llm, resolved_model = _build_llm(
+            provider, api_key, model, base_url, temperature
+        )
+    except Exception:
+        # Основной провайдер выбран, но его сборка падает ещё до
+        # первого запроса (например не установлен langchain-groq) —
+        # такое исключение летит мимо RunnableWithFallbacks (она
+        # оборачивает только invoke, не конструирование) и раньше
+        # ронял весь прогон источника, даже когда рабочие фолбэки
+        # были настроены. _build_fallback_llms() уже собирает
+        # фолбэки безопасно (глотает ошибку каждого кандидата) —
+        # переиспользуем её и берём первый рабочий как основную
+        # модель вместо недоступного провайдера.
+        fallbacks = _build_fallback_llms(provider, temperature)
+        if not fallbacks:
+            raise
+        llm = fallbacks.pop(0)
+    else:
+        output_folder = get_output_folder()
+        if output_folder is not None:
+            llm.callbacks = [
+                UsageCallback(output_folder, provider, resolved_model)
+            ]
+        fallbacks = _build_fallback_llms(provider, temperature)
+
+    llm, fallbacks = _prefer_available(llm, fallbacks)
+    result: Runnable = llm
+    if fallbacks:
+        result = _ChatModelWithFallbacks(runnable=llm, fallbacks=fallbacks)
+    return result

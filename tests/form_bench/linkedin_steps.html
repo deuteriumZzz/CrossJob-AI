@@ -1,0 +1,33 @@
+<!doctype html><meta charset="utf-8"><title>Easy Apply</title>
+<!-- Разметка живых форм Easy Apply (24.12.2026): хэш-классы, вопросы в <p>,
+     вопрос повторён в aria-label каждого варианта, <label> пустые. -->
+<input placeholder="Search"><!-- поле страницы вне окна: агент его не трогает -->
+<dialog open data-testid="dialog"><h2>Apply to Acme</h2><div id="step"></div>
+<button id="next">Next</button></dialog>
+<script>
+const err = id => `<p id="error-message-${id}" style="color:rgb(200,20,30)"></p>`;
+const text = (id, q, max) => `<div><p>${q}</p><div><input id="${id}" ${max ? 'maxlength="' + max + '"' : ''}></div>${err(id)}</div>`;
+const choice = (id, q, type, opts) => `<div><p>${q}</p><fieldset role="${type === 'radio' ? 'radiogroup' : 'group'}">${opts.map((o, k) =>
+  `<div><div><input type="${type}" id="${id}${k}" name="${type === 'radio' ? id : id + k}" aria-label="${q.replace('*', '')}"><label for="${id}${k}"></label></div><div><p>${o}</p></div></div>`).join('')}</fieldset>${err(id)}</div>`;
+const val = id => document.getElementById(id).value, on = id => [...document.querySelectorAll(`[id^="${id}"]`)].some(e => e.checked);
+const fail = (id, t) => { document.getElementById('error-message-' + id).textContent = t; return !!t; };
+const steps = [
+  { html: `<h3>Contact info</h3><div><label for="cc">Phone country code</label><select id="cc"><option>Indonesia (+62)</option>${Array.from({ length: 60 }, (_, k) => `<option>Land${k} (+${900 + k})</option>`).join('')}<option value="ru">Russia (+7)</option></select></div>
+     <div><label for="mail">Email address*</label><select id="mail"><option>me@example.com</option></select></div>` },
+  { html: `<h3>Additional Questions</h3>` + text('py', 'How many years of experience do you have with Python?*', 20)
+      + choice('hyb', 'Do you not mind a hybrid model? No is fine*', 'radio', ['Yes', 'No'])
+      + choice('src', 'Where did you hear about us?*', 'checkbox', ['Company website', 'LinkedIn post', 'Other'])
+      + text('notice', 'Notice period in days*'),
+    check: () => [fail('py', /^\d+$/.test(val('py')) ? '' : 'Enter a whole number'), fail('hyb', on('hyb') ? '' : 'This field is required'),
+      fail('src', on('src') ? '' : 'This field is required'), fail('notice', /^\d+$/.test(val('notice')) ? '' : 'Invalid input: enter a number')].some(Boolean) },
+  { html: `<h3>Personal data</h3><div><p>Personal data consent*</p><div><input type="checkbox" id="ok0"><label for="ok0"></label></div><div><span>I have read the Privacy Notice and consent to the processing of my data.</span></div>${err('ok')}</div>`,
+    check: () => fail('ok', on('ok') ? '' : 'This field is required') },
+  { html: `<h3>Review your application</h3>` },
+];
+let at = 0; const next = document.getElementById('next');
+const show = () => { document.getElementById('step').innerHTML = steps[at].html; next.textContent = at === steps.length - 1 ? 'Submit application' : 'Next'; };
+next.onclick = () => { if (at === steps.length - 1) { document.body.dataset.sent = 1; document.getElementById('step').innerHTML = '<p>Your application was sent to Acme!</p>'; return; }
+  if (steps[at].check && steps[at].check()) return; if (document.getElementById('hyb1')) document.body.dataset.hybrid = on('hyb1') ? 'No' : 'Yes';
+  at++; show(); };
+show();
+</script>

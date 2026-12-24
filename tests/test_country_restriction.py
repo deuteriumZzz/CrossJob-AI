@@ -1,13 +1,9 @@
-from src.job import Job
-from src.job_sources.blacklist_filter import passes_blacklists
+from backend.jobs.blacklist import passes_blacklists
+from backend.jobs.job import Job
 
 
 def job(**kw):
     return Job(role="Python Developer", company="X", **kw)
-
-
-
-
 
 
 def test_text_only_phrase_blocked():

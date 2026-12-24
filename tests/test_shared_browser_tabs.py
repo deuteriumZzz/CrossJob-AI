@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from src.utils import shared_browser as sb
+from backend.browser import shared as sb
 
 
 class _Switch:

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CrossJob</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Caveat:wght@600;700&family=PT+Mono&family=Playfair+Display:wght@700;900&family=PT+Serif:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/habr.css">
+<link rel="stylesheet" href="css/habr-stage.css">
+<link rel="stylesheet" href="css/linkedin.css">
+<link rel="stylesheet" href="css/sites.css">
+<link rel="stylesheet" href="css/avito.css">
+<link rel="stylesheet" href="css/geekjob.css">
+<link rel="stylesheet" href="css/getmatch.css">
+<link rel="stylesheet" href="css/headhunter-stage.css">
+<link rel="stylesheet" href="css/doing.css">
+<link rel="stylesheet" href="css/cycle.css">
+<link rel="stylesheet" href="css/applications.css">
+<link rel="stylesheet" href="css/companies.css">
+<link rel="stylesheet" href="css/agents.css">
+<link rel="stylesheet" href="css/telegram.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/settings-tabs.css">
+<link rel="stylesheet" href="css/first-run.css">
+<link rel="stylesheet" href="css/platform-login.css">
+<link rel="stylesheet" href="css/settings-fields.css">
+<link rel="stylesheet" href="css/light.css">
+<!-- модули сразу, а не цепочкой импортов: список сверяет tests/test_frontend_files.py -->
+<link rel="modulepreload" href="js/applications/kase-settings.js">
+<link rel="modulepreload" href="js/applications/activity.js">
+<link rel="modulepreload" href="js/applications/agent-branches.js">
+<link rel="modulepreload" href="js/applications/agent-feed.js">
+<link rel="modulepreload" href="js/applications/analytics.js">
+<link rel="modulepreload" href="js/applications/buddy.js">
+<link rel="modulepreload" href="js/applications/chat-data.js">
+<link rel="modulepreload" href="js/applications/chat-list.js">
+<link rel="modulepreload" href="js/applications/chat-pane.js">
+<link rel="modulepreload" href="js/applications/common.js">
+<link rel="modulepreload" href="js/applications/detail.js">
+<link rel="modulepreload" href="js/applications/events.js">
+<link rel="modulepreload" href="js/applications/home-promo.js">
+<link rel="modulepreload" href="js/applications/linkedin-agent.js">
+<link rel="modulepreload" href="js/applications/loading.js">
+<link rel="modulepreload" href="js/applications/main.js">
+<link rel="modulepreload" href="js/applications/platform-menu.js">
+<link rel="modulepreload" href="js/applications/popover.js">
+<link rel="modulepreload" href="js/applications/shell.js">
+<link rel="modulepreload" href="js/applications/toast.js">
+<link rel="modulepreload" href="js/settings/actions.js">
+<link rel="modulepreload" href="js/settings/api.js">
+<link rel="modulepreload" href="js/settings/constants.js">
+<link rel="modulepreload" href="js/settings/controls.js">
+<link rel="modulepreload" href="js/settings/drawers/controls.js">
+<link rel="modulepreload" href="js/settings/drawers/index.js">
+<link rel="modulepreload" href="js/settings/drawers/profile.js">
+<link rel="modulepreload" href="js/settings/events.js">
+<link rel="modulepreload" href="js/settings/general/ai.js">
+<link rel="modulepreload" href="js/settings/general/ai-drawer.js">
+<link rel="modulepreload" href="js/settings/general/nets.js">
+<link rel="modulepreload" href="js/settings/general/cycle.js">
+<link rel="modulepreload" href="js/settings/general/index.js">
+<link rel="modulepreload" href="js/settings/general/letters.js">
+<link rel="modulepreload" href="js/settings/general/limits.js">
+<link rel="modulepreload" href="js/settings/general/search.js">
+<link rel="modulepreload" href="js/settings/helpers.js">
+<link rel="modulepreload" href="js/settings/icons.js">
+<link rel="modulepreload" href="js/settings/loading.js">
+<link rel="modulepreload" href="js/settings/main.js">
+<link rel="modulepreload" href="js/settings/mutations.js">
+<link rel="modulepreload" href="js/settings/nearby.js">
+<link rel="modulepreload" href="js/settings/palette.js">
+<link rel="modulepreload" href="js/settings/platform-catalog.js">
+<link rel="modulepreload" href="js/settings/platform-gate.js">
+<link rel="modulepreload" href="js/settings/query-counts.js">
+<link rel="modulepreload" href="js/settings/render.js">
+<link rel="modulepreload" href="js/settings/resumes.js">
+<link rel="modulepreload" href="js/settings/saving.js">
+<link rel="modulepreload" href="js/settings/search-index.js">
+<link rel="modulepreload" href="js/settings/state.js">
+<link rel="modulepreload" href="js/settings/suggestions.js">
+<link rel="modulepreload" href="js/settings/tabs/headhunter.js">
+<link rel="modulepreload" href="js/settings/tabs/index.js">
+<link rel="modulepreload" href="js/settings/tabs/platforms.js">
+<link rel="modulepreload" href="js/settings/tabs/telegram.js">
+<link rel="modulepreload" href="js/settings/telegram-login.js">
+</head>
+<body>
+<div class="phone">
+ <main>
+  <section class="scr" id="home" aria-label="Главная" hidden></section>  <section class="scr" id="stats" aria-label="Общение" hidden></section>
+  <section class="scr" id="set" aria-label="Настройки" hidden></section>
+  <section class="scr" id="co" aria-label="Компании" hidden></section>
+ </main>
+ <nav id="tabs" aria-label="Разделы"></nav>
+ <div id="layer"></div>
+ <div id="toasts" aria-live="polite"></div>
+ <div id="saved" role="status"><svg class="i" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Сохранено</div>
+</div>
+<script src="js/core/defaults.js"></script>
+<script src="js/core/brand-icons.js"></script>
+<script src="js/home/doing.js"></script>
+<script src="js/home/stages/headhunter.js"></script>
+<script src="js/home/stages/habr.js"></script>
+<script src="js/home/platform-card.js"></script>
+<script src="js/home/cards/habr.js"></script>
+<script src="js/home/stages/linkedin.js"></script>
+<script src="js/home/cards/linkedin.js"></script>
+<script src="js/home/stages/sites.js"></script>
+<script src="js/home/cards/sites.js"></script>
+<script src="js/home/stages/avito.js"></script>
+<script src="js/home/cards/avito.js"></script>
+<script src="js/home/stages/geekjob.js"></script>
+<script src="js/home/cards/geekjob.js"></script>
+<script src="js/home/stages/getmatch.js"></script>
+<script src="js/home/cards/getmatch.js"></script>
+<script src="js/core/dom.js"></script>
+<script src="js/core/icons.js"></script>
+<script src="js/core/state.js"></script>
+<script src="js/core/controls.js"></script>
+<script src="js/core/navigation.js"></script>
+<script src="js/core/layers.js"></script>
+<script src="js/home/home.js"></script>
+<script src="js/home/why-skipped.js"></script>
+<script src="js/home/stories.js"></script>
+<script src="js/onboarding/headhunter-login.js"></script>
+<script src="js/core/events.js"></script>
+<script src="js/core/start.js"></script>
+<script src="js/home/dock.js"></script>
+<script src="js/onboarding/platform-login.js"></script>
+<script src="js/headhunter/agent.js"></script>
+<script src="js/settings-sheets/backups.js"></script>
+<script src="js/telegram/posts.js"></script>
+<script src="js/telegram/letter.js"></script>
+<script src="js/telegram/channels.js"></script>
+<script src="js/headhunter/resume-review.js"></script>
+<script src="js/headhunter/schedule.js"></script>
+<script src="js/home/offers.js"></script>
+<script src="js/headhunter/skipped.js"></script>
+<script src="js/telegram/settings.js"></script>
+<script src="js/headhunter/chats.js"></script>
+<script src="js/core/side-menu.js"></script>
+<script src="js/headhunter/queries.js"></script>
+<script src="js/core/connect.js"></script>
+<script src="js/companies/companies.js"></script>
+<script src="js/companies/mail-login.js"></script>
+<script src="js/home/cycle.js"></script>
+<script src="js/onboarding/first-run.js"></script>
+<script type="module" src="js/applications/main.js"></script>
+<script type="module" src="js/settings/main.js"></script>
+</body>
+</html>

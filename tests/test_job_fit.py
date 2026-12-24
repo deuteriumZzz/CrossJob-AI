@@ -1,4 +1,4 @@
-from src.job_sources.job_fit import FitAssessment, classify_fit
+from backend.jobs.fit_scoring import FitAssessment, classify_fit
 
 
 def test_classify_fit_below_min_score_is_skip():
@@ -26,12 +26,3 @@ def test_fit_assessment_rejects_out_of_range_score():
         assert False, "expected a validation error"
     except Exception:
         pass
-
-
-if __name__ == "__main__":
-    test_classify_fit_below_min_score_is_skip()
-    test_classify_fit_between_min_and_good_is_weak()
-    test_classify_fit_at_or_above_good_score_is_good()
-    test_fit_assessment_defaults_to_empty_gaps()
-    test_fit_assessment_rejects_out_of_range_score()
-    print("All tests passed.")

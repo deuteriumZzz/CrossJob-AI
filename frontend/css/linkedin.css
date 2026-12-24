@@ -1,0 +1,79 @@
+/* LinkedIn: тема площадки и карточка-заглушка «Ночная башня».
+   Подключается после habr.css / habr-laser.css; перебивает высоту карточки
+   и задаёт синие токены темы, чтобы интерфейс менялся вместе с переключателем. */
+
+html[data-src=linkedin][data-theme=dark]{
+  --bg-0:#07111d;--bg-1:#0a1726;--page:#040a12;
+  --s1:#0d1c2e;--s2:#122740;--s3:#183656;
+  --hair:rgba(110,180,255,.13);--strong:rgba(110,180,255,.22);
+  --t1:#E7F2FF;--t2:#8FA9C6;--t3:#5E7897;
+  --red:#2F8FFF;--red-h:#54A6FF;--red-dim:rgba(47,143,255,.14);--red-glow:rgba(47,143,255,.42);
+  --queue:#FFC857;--queue-dim:rgba(255,200,87,.08);--queue-bd:rgba(255,200,87,.32);
+  --glass:rgba(8,18,31,.64);--glass-bd:rgba(120,190,255,.16);--gloss:rgba(170,220,255,.08);
+  color-scheme:dark;
+}
+html[data-src=linkedin][data-theme=dark] .swb[data-src=linkedin].on{
+  background:#0F3154;color:#E8F5FF;
+  box-shadow:0 0 0 1px rgba(92,186,255,.55),0 4px 16px rgba(46,139,255,.28);
+}
+html[data-src=linkedin][data-theme=dark] .swb[data-src=linkedin].on .swi{color:#7CC8FF}
+
+/* ---------- карточка-сцена ---------- */
+.linkedin-card{
+  position:relative;width:100%;height:338px;border-radius:26px;overflow:hidden;
+  background:#050a0d;cursor:pointer;isolation:isolate;outline:none;
+  font-family:var(--f);-webkit-tap-highlight-color:transparent;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 16px 40px rgba(0,0,0,.45);
+  animation:liCardIn .5s var(--spring);
+}
+@keyframes liCardIn{from{opacity:0;transform:translateY(10px) scale(.986)}}
+
+.li-stage{position:absolute;inset:0;display:block;outline:none}
+.li-stage:focus-visible{box-shadow:inset 0 0 0 2px var(--red);border-radius:26px}
+.li-tower-root{position:absolute;inset:0}
+.li-tower-root .li-svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.li-fallback{position:absolute;inset:0;display:grid;place-items:center;color:#8FA9C6;font:600 13px var(--f)}
+
+/* шапка — оверлей на сцене */
+.li-head{
+  position:absolute;z-index:2;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:flex-start;
+  gap:12px;padding:10px 14px 18px;pointer-events:none;
+  background:linear-gradient(rgba(4,10,18,.72),rgba(4,10,18,0));
+}
+.li-title{min-width:0}
+.li-title h2{font:700 15px/1.15 var(--f);color:#F1F9FF;letter-spacing:-.01em;text-shadow:0 2px 12px rgba(0,0,0,.85),0 0 3px rgba(0,0,0,.7)}
+.li-title p{margin-top:1px;font-size:10.5px;color:#A6C8E6;line-height:1.25;letter-spacing:.005em;text-shadow:0 1px 10px rgba(0,0,0,.85)}
+.li-stats{text-align:right;flex:none}
+.li-stats b{display:block;font:700 13px/1.25 var(--f);color:#F1F9FF;letter-spacing:-.005em;text-shadow:0 2px 12px rgba(0,0,0,.9),0 0 3px rgba(0,0,0,.7)}
+.li-stats small{display:block;margin-top:2px;font-size:10px;color:#9CBCDF;text-shadow:0 1px 8px rgba(0,0,0,.85)}
+
+.li-cut{
+  position:absolute;z-index:2;left:12px;bottom:10px;padding:4px 8px;border-radius:9px;pointer-events:none;
+  background:rgba(5,14,24,.72);border:1px solid rgba(126,190,255,.2);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+  font:500 10px/1.2 var(--f);color:rgba(214,232,250,.68);text-shadow:none;
+}
+.li-cut b{font-family:var(--fm);font-size:10.5px;color:#d8ecff}
+
+/* причина отказа — всплывающая плашка над сценой */
+.li-why{
+  position:absolute;left:50%;top:40%;translate:-50% -100%;max-width:190px;padding:6px 10px;border-radius:12px;
+  background:rgba(26,10,12,.84);border:1px solid rgba(255,70,82,.5);color:#ffb8bd;
+  font:500 11px/1.3 var(--f);text-align:center;white-space:normal;
+  box-shadow:0 8px 20px rgba(0,0,0,.4);
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  animation:whyUp 1.7s var(--ease) forwards;
+}
+
+@media (max-width:620px){
+  .linkedin-card .li-subtail{display:none}
+}
+@media (min-width:1024px){
+  .linkedin-card{height:440px}
+  .li-head{padding:12px 16px 22px}
+  .li-title h2{font-size:16px}
+  .li-title p{font-size:11px}
+  .li-stats b{font-size:14px}
+  .li-stats small{font-size:10.5px}
+  .li-cut{left:14px;bottom:12px;padding:5px 9px;font-size:10.5px}
+}

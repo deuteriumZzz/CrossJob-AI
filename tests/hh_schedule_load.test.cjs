@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-const source = fs.readFileSync(path.join(__dirname, '../ui-next/live.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../frontend/js/headhunter/schedule.js'), 'utf8');
 function section(start, end) {
   const first = source.indexOf(start);
   const last = source.indexOf(end, first);
@@ -14,7 +14,7 @@ function section(start, end) {
   return source.slice(first, last);
 }
 const nativeCode = section('const HH_NATIVE_FILTERS =', '\n];') + '\n];\n';
-const loadCode = section('async function schLoad()', 'async function schSync()');
+const loadCode = section('async function schLoad()', '\n}\n') + '\n}\n';
 
 test('HH server settings restore only keys absent from local storage', async () => {
   const context = {
@@ -22,7 +22,6 @@ test('HH server settings restore only keys absent from local storage', async () 
     LETTER_KEYS: [],
     localStorage: { getItem: () => JSON.stringify({ city: ['local'] }) },
     hhApi: async () => ({ params: { city: ['server'], salary: 120000, only_with_salary: true, careful: true, period: 7, top_lat: 0, premium: true } }),
-    schPayload: () => ({}),
   };
   vm.createContext(context);
   vm.runInContext(nativeCode + loadCode + '\nglobalThis.load = schLoad;', context);

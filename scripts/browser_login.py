@@ -3,14 +3,21 @@
 import argparse
 from pathlib import Path
 
-from src.job_sources.avito.browser import init_avito_browser
-from src.job_sources.linkedin.browser import init_linkedin_browser
+from backend.platforms.avito.browser import init_avito_browser
+from backend.platforms.linkedin.browser import init_linkedin_browser
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Войти вручную в профиль площадки")
+    parser = argparse.ArgumentParser(
+        description="Войти вручную в профиль площадки"
+    )
     parser.add_argument("platform", choices=("linkedin", "avito"))
-    parser.add_argument("--output-dir", required=True, type=Path, help="Папка output приложения")
+    parser.add_argument(
+        "--output-dir",
+        required=True,
+        type=Path,
+        help="Папка output приложения",
+    )
     args = parser.parse_args()
     if args.platform == "linkedin":
         launch = init_linkedin_browser
@@ -23,7 +30,9 @@ def main() -> None:
     driver = launch(profile, headless=False)
     try:
         driver.get(url)
-        input("Войдите в аккаунт в открытом окне и нажмите Enter здесь после входа. ")
+        input(
+            "Войдите в аккаунт в открытом окне и нажмите Enter здесь после входа. "
+        )
     finally:
         driver.quit()
 

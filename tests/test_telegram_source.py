@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from src.job_sources.telegram.source import TelegramSource
+from backend.platforms.telegram.source import TelegramSource
 
 
 @dataclass
@@ -30,7 +30,9 @@ def test_telegram_source_keeps_only_last_seven_days_by_default():
         )
     )
 
-    jobs = source.search({"positions": ["Python"], "telegram": {"channels": ["jobs"]}})
+    jobs = source.search(
+        {"positions": ["Python"], "telegram": {"channels": ["jobs"]}}
+    )
 
     assert [job.external_id for job in jobs] == ["jobs_1"]
 

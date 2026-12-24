@@ -1,0 +1,102 @@
+/* HH «Конвейер резюме»: компактные оверлеи поверх нового SVG в карточке #scene.
+   Размеры и радиус карточки остаются прежними (.scene: 338px / 440px, 26px),
+   меняются только плашки поверх сцены — как у остальных площадок. */
+
+#scene > svg.cv-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ── конверт «Ответ» ─────────────────────────────────────────────────────── */
+.cv-env[hidden] { display: none; }
+.cv-env {
+  position: absolute;
+  right: 12px;
+  top: 46px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(48, 212, 108, .16);
+  border: 1px solid rgba(48, 212, 108, .55);
+  color: #d6ffe4;
+  font: 600 11px/1 var(--f);
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 0 18px rgba(48, 212, 108, .25);
+  animation: cvEnv 1.8s ease-in-out infinite;
+}
+@keyframes cvEnv { 50% { box-shadow: 0 0 26px rgba(48, 212, 108, .45); transform: translateY(-1px); } }
+
+@media (max-width: 720px) {
+  .cv-env { right: 8px; top: 36px; padding: 5px 8px; font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-env { animation: none; }
+}
+
+/* ── приборы цеха: табло, лампа, пульт, бирка (js/home/stages/headhunter.js → .cv-hud) ──── */
+#scene { cursor: pointer; }
+#scene:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+#scene > svg.cv-hud {
+  position: absolute; inset: 0; z-index: 2;
+  width: 100%; height: 100%; display: block;
+  pointer-events: none; overflow: visible;
+}
+.cv-hud text { pointer-events: none; }
+
+/* табло */
+.cvh-cap { font: 400 10.5px var(--fm-pt, 'PT Mono'), monospace; letter-spacing: 2.4px; fill: #7f869b; }
+.cvh-dig { font: 700 42px 'JetBrains Mono', monospace; white-space: pre; }
+.cvh-ghost { fill: #ff6a3d; opacity: .07; }
+.cvh-lit { fill: #ff7a45; filter: drop-shadow(0 0 5px rgba(255, 106, 61, .75)); transition: opacity .4s; }
+.cvh-lim { fill: #ff9b70; fill-opacity: .62; }
+.cvh-marq { font: 400 14px 'PT Mono', monospace; white-space: pre; fill: #8af5bd; filter: drop-shadow(0 0 3px rgba(80, 240, 160, .55)); }
+.cvh-marq.is-dim { fill: #9fb3aa; filter: none; }
+.cvh-marq.is-warn { fill: #ffc15a; filter: drop-shadow(0 0 3px rgba(255, 176, 32, .6)); }
+.cvh-case { transition: stroke .25s; }
+
+/* сигнальная лампа: зелёная — работает, янтарная — пауза/сон/лимит, красная — капча */
+.cvh-lamp { fill: #5b4a2a; transition: fill .3s; }
+.cvh-glow { fill: #ffb020; opacity: 0; transition: opacity .3s, fill .3s; }
+#scene[data-cv-state="run"] .cvh-lamp { fill: #46e687; }
+#scene[data-cv-state="run"] .cvh-glow { fill: #46e687; opacity: .35; animation: cvhPulse 1.6s ease-in-out infinite; }
+#scene[data-cv-state="pause"] .cvh-lamp { fill: #e5a024; }
+#scene[data-cv-state="pause"] .cvh-glow { opacity: .18; }
+#scene[data-cv-state="night"] .cvh-lamp { fill: #a87a22; }
+#scene[data-cv-state="night"] .cvh-glow { opacity: .12; animation: cvhPulse 4.5s ease-in-out infinite; }
+#scene[data-cv-state="limit"] .cvh-lamp { fill: #ffb020; }
+#scene[data-cv-state="limit"] .cvh-glow { opacity: .4; animation: cvhBlink 1.1s steps(1) infinite; }
+#scene[data-cv-state="wait"] .cvh-lamp { fill: #ff4b4b; }
+#scene[data-cv-state="wait"] .cvh-glow { fill: #ff4b4b; opacity: .55; animation: cvhBlink .6s steps(1) infinite; }
+@keyframes cvhPulse { 50% { opacity: .12; } }
+@keyframes cvhBlink { 50% { opacity: 0; } }
+
+/* цифры: тусклые на паузе, мигают на лимите */
+#scene[data-cv-state="pause"] .cvh-lit,
+#scene[data-cv-state="night"] .cvh-lit { opacity: .55; }
+#scene[data-cv-state="limit"] .cvh-sent { animation: cvhBlink 1.1s steps(1) infinite; }
+
+
+/* пульт: левая кнопка зелёная, пока идут отклики */
+#cv-console-buttons ellipse { transition: fill .4s; }
+#scene[data-cv-state="run"] #cv-console-buttons ellipse:first-child { fill: #5fe39a; stroke: #1f5a3c; }
+
+/* меловая бирка на мусорном баке */
+.cvh-cut { fill: #ffb3b8; }
+.cvh-tag { transform-origin: 760px 566px; transform: rotate(-5deg); transition: transform .35s cubic-bezier(.3, 1.6, .5, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cvh-tag { transition: none; }
+}
+
+/* Тлеющий пепел отсева: угольки дышат */
+.cv-ember { fill: #ff7a3a; animation: cv-ember 0.9s ease-in-out infinite alternate; }
+@keyframes cv-ember { from { fill: #7a2a18; } to { fill: #ffb347; } }
+@media (prefers-reduced-motion: reduce) { .cv-ember { animation: none; } }

@@ -1,7 +1,7 @@
 from pathlib import Path
 
-import main
-from src.direct.campaign import CampaignStore
+from backend.outreach import campaign_sender
+from backend.outreach.campaign import CampaignStore
 
 
 def test_live_item_is_gone_after_campaign_or_address_removed(tmp_path: Path):
@@ -13,8 +13,11 @@ def test_live_item_is_gone_after_campaign_or_address_removed(tmp_path: Path):
             {"key": "b", "email": "hr@b.com", "company": "B"},
         ],
     )
-    assert main._live_campaign_item(store, campaign_id, "hr@a.com")
+    assert campaign_sender._live_campaign_item(store, campaign_id, "hr@a.com")
 
     store.delete(campaign_id)
 
-    assert main._live_campaign_item(store, campaign_id, "hr@a.com") is None
+    assert (
+        campaign_sender._live_campaign_item(store, campaign_id, "hr@a.com")
+        is None
+    )

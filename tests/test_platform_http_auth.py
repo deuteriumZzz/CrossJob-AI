@@ -4,11 +4,13 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 
-from src.job_sources import platform_auth as auth
+from backend.platforms.common import auth as auth
 
 
 def _mock_client(handler):
-    return httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True)
+    return httpx.Client(
+        transport=httpx.MockTransport(handler), follow_redirects=True
+    )
 
 
 def _geekjob_handler(calls, *, bad_code=False):
@@ -18,7 +20,9 @@ def _geekjob_handler(calls, *, bad_code=False):
             return httpx.Response(
                 200,
                 text="<html>signin</html>",
-                headers={"Set-Cookie": "sid=first; Path=/; Domain=.geekjob.ru"},
+                headers={
+                    "Set-Cookie": "sid=first; Path=/; Domain=.geekjob.ru"
+                },
                 request=request,
             )
         if request.method == "POST" and request.url.path == "/json/signin":
@@ -28,7 +32,9 @@ def _geekjob_handler(calls, *, bad_code=False):
             return httpx.Response(
                 200,
                 json={"message": "ok"},
-                headers={"Set-Cookie": "sid=login; Path=/; Domain=.geekjob.ru"},
+                headers={
+                    "Set-Cookie": "sid=login; Path=/; Domain=.geekjob.ru"
+                },
                 request=request,
             )
         if request.method == "POST" and request.url.path == "/cgi/auth":
@@ -51,7 +57,18 @@ def _geekjob_handler(calls, *, bad_code=False):
                 request=request,
             )
         if request.method == "GET" and request.url.path == "/json/mycvlist":
-            return httpx.Response(200, json={"data": [{"id": "cv"}]}, request=request)
+            if bad_code:
+                return httpx.Response(
+                    200,
+                    json={
+                        "error": True,
+                        "message": "Вы не авторизованы. Вам нужно войти",
+                    },
+                    request=request,
+                )
+            return httpx.Response(
+                200, json={"data": [{"id": "cv"}]}, request=request
+            )
         return httpx.Response(404, request=request)
 
     return handler
@@ -72,16 +89,24 @@ def test_geekjob_email_code_login_persists_session(tmp_path, monkeypatch):
         state = auth.submit(tmp_path, "geekjob", {"action": "resend"})
         assert state["step"] == "code"
         assert "повторно" in state["message"]
-        state = auth.submit(tmp_path, "geekjob", {"code": "123456"})
+        assert "maxlength" not in state["fields"][0]
+        state = auth.submit(tmp_path, "geekjob", {"code": " 123 456 "})
         assert state["connected"] is True and state["step"] == "done"
     finally:
         auth.cancel(tmp_path, "geekjob")
     assert calls.count(("POST", "geekjob.ru", "/json/signin")) == 2
     assert ("POST", "geekjob.ru", "/cgi/auth") in calls
-    cookie_file = tmp_path / ".http_sessions" / "geekjob" / ".crossjob_http_cookies.json"
+    cookie_file = (
+        tmp_path / ".http_sessions" / "geekjob" / ".crossjob_http_cookies.json"
+    )
     cookies = json.loads(cookie_file.read_text(encoding="utf-8"))
-    assert any(item["name"] == "sid" and item["value"] == "auth" for item in cookies)
-    connected = {row["id"]: row["connected"] for row in auth.status(tmp_path)["platforms"]}
+    assert any(
+        item["name"] == "sid" and item["value"] == "auth" for item in cookies
+    )
+    connected = {
+        row["id"]: row["connected"]
+        for row in auth.status(tmp_path)["platforms"]
+    }
     assert connected["geekjob"] is True
 
 
@@ -93,7 +118,7 @@ def test_geekjob_wrong_code_keeps_form_active(tmp_path, monkeypatch):
     try:
         auth.start(tmp_path, "geekjob")
         auth.submit(tmp_path, "geekjob", {"email": "user@example.com"})
-        with pytest.raises(ValueError, match="Неверный код"):
+        with pytest.raises(ValueError, match="не принял код"):
             auth.submit(tmp_path, "geekjob", {"code": "123456"})
         state = auth.status(tmp_path, "geekjob")
         assert state["active"] is True and state["step"] == "code"
@@ -107,10 +132,15 @@ def _getmatch_handler(calls, *, password=False, wrong_code=False):
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append((request.method, request.url.host, request.url.path))
         if request.method == "GET" and request.url.path == "/":
-            return httpx.Response(200, text="<html>home</html>", request=request)
+            return httpx.Response(
+                200, text="<html>home</html>", request=request
+            )
         if request.method == "POST" and request.url.path == "/api/auth/otp":
             payload = json.loads(request.content)
-            assert payload == {"username": "user@example.com", "role": "candidate"}
+            assert payload == {
+                "username": "user@example.com",
+                "role": "candidate",
+            }
             otp_count["n"] += 1
             return httpx.Response(
                 200,
@@ -132,10 +162,15 @@ def _getmatch_handler(calls, *, password=False, wrong_code=False):
             return httpx.Response(
                 200,
                 json={"authorized": True},
-                headers={"Set-Cookie": "session=gm; Path=/; Domain=.getmatch.ru"},
+                headers={
+                    "Set-Cookie": "session=gm; Path=/; Domain=.getmatch.ru"
+                },
                 request=request,
             )
-        if request.method == "POST" and request.url.path == "/api/auth/authorize":
+        if (
+            request.method == "POST"
+            and request.url.path == "/api/auth/authorize"
+        ):
             payload = json.loads(request.content)
             assert payload == {
                 "login_username": "user@example.com",
@@ -143,17 +178,23 @@ def _getmatch_handler(calls, *, password=False, wrong_code=False):
                 "role": "candidate",
             }
             if wrong_code:
-                return httpx.Response(404, json={"detail": "Not Found"}, request=request)
+                return httpx.Response(
+                    404, json={"detail": "Not Found"}, request=request
+                )
             return httpx.Response(
                 200,
                 json={"authorized": True, "redirect_to": "/"},
-                headers={"Set-Cookie": "session=gm; Path=/; Domain=.getmatch.ru"},
+                headers={
+                    "Set-Cookie": "session=gm; Path=/; Domain=.getmatch.ru"
+                },
                 request=request,
             )
         if request.method == "GET" and request.url.path == "/api/auth/me":
             if "session=gm" in request.headers.get("cookie", ""):
                 return httpx.Response(200, json={"id": 1}, request=request)
-            return httpx.Response(401, json={"detail": "Login required"}, request=request)
+            return httpx.Response(
+                401, json={"detail": "Login required"}, request=request
+            )
         return httpx.Response(404, request=request)
 
     return handler
@@ -167,7 +208,9 @@ def test_getmatch_code_login_and_session(tmp_path, monkeypatch):
     try:
         state = auth.start(tmp_path, "getmatch")
         assert state["step"] == "username"
-        state = auth.submit(tmp_path, "getmatch", {"username": "user@example.com"})
+        state = auth.submit(
+            tmp_path, "getmatch", {"username": "user@example.com"}
+        )
         assert state["step"] == "code"
         state = auth.submit(tmp_path, "getmatch", {"action": "resend"})
         assert state["step"] == "code"
@@ -176,9 +219,16 @@ def test_getmatch_code_login_and_session(tmp_path, monkeypatch):
     finally:
         auth.cancel(tmp_path, "getmatch")
     assert calls.count(("POST", "getmatch.ru", "/api/auth/otp")) == 2
-    cookie_file = tmp_path / ".http_sessions" / "getmatch" / ".crossjob_http_cookies.json"
+    cookie_file = (
+        tmp_path
+        / ".http_sessions"
+        / "getmatch"
+        / ".crossjob_http_cookies.json"
+    )
     cookies = json.loads(cookie_file.read_text(encoding="utf-8"))
-    assert any(item["name"] == "session" and item["value"] == "gm" for item in cookies)
+    assert any(
+        item["name"] == "session" and item["value"] == "gm" for item in cookies
+    )
 
 
 def test_getmatch_password_branch_when_site_requires_it(tmp_path, monkeypatch):
@@ -188,7 +238,9 @@ def test_getmatch_password_branch_when_site_requires_it(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "_schedule_expiry", lambda *_: None)
     try:
         auth.start(tmp_path, "getmatch")
-        state = auth.submit(tmp_path, "getmatch", {"username": "user@example.com"})
+        state = auth.submit(
+            tmp_path, "getmatch", {"username": "user@example.com"}
+        )
         assert state["step"] == "password"
         assert state["fields"][0]["name"] == "password"
         state = auth.submit(tmp_path, "getmatch", {"password": "secret"})
@@ -205,7 +257,9 @@ def test_getmatch_wrong_code_hides_raw_not_found(tmp_path, monkeypatch):
     try:
         auth.start(tmp_path, "getmatch")
         auth.submit(tmp_path, "getmatch", {"username": "user@example.com"})
-        with pytest.raises(ValueError, match="Неверный код или аккаунт не найден"):
+        with pytest.raises(
+            ValueError, match="Неверный код или аккаунт не найден"
+        ):
             auth.submit(tmp_path, "getmatch", {"code": "1234"})
     finally:
         auth.cancel(tmp_path, "getmatch")
@@ -228,7 +282,9 @@ def _habr_handler(calls, *, captcha=False, mfa=False, bad_password=False):
             return httpx.Response(
                 200,
                 text=HABR_FORM,
-                headers={"Set-Cookie": "mid=career; Path=/; Domain=career.habr.com"},
+                headers={
+                    "Set-Cookie": "mid=career; Path=/; Domain=career.habr.com"
+                },
                 request=request,
             )
         if request.method == "POST" and request.url.host == "account.habr.com":
@@ -240,13 +296,19 @@ def _habr_handler(calls, *, captcha=False, mfa=False, bad_password=False):
             if captcha:
                 return httpx.Response(
                     200,
-                    json={"success": False, "errors": {"smart-token": "Необходимо пройти капчу"}},
+                    json={
+                        "success": False,
+                        "errors": {"smart-token": "Необходимо пройти капчу"},
+                    },
                     request=request,
                 )
             if bad_password:
                 return httpx.Response(
                     200,
-                    json={"success": False, "errors": {"password": "Неверный пароль"}},
+                    json={
+                        "success": False,
+                        "errors": {"password": "Неверный пароль"},
+                    },
                     request=request,
                 )
             return httpx.Response(
@@ -259,16 +321,25 @@ def _habr_handler(calls, *, captcha=False, mfa=False, bad_password=False):
                         else "https://career.habr.com/users/auth/tmid/callback_oauth?code=xyz"
                     ),
                 },
-                headers={"Set-Cookie": "oas=sso; Domain=.habr.com; Path=/; Secure"},
+                headers={
+                    "Set-Cookie": "oas=sso; Domain=.habr.com; Path=/; Secure"
+                },
                 request=request,
             )
         if request.method == "GET" and request.url.path == "/ru/mfa/check":
-            return httpx.Response(200, text='<form id="mfa-form-totp"></form>', request=request)
-        if request.method == "GET" and request.url.path == "/users/auth/tmid/callback_oauth":
+            return httpx.Response(
+                200, text='<form id="mfa-form-totp"></form>', request=request
+            )
+        if (
+            request.method == "GET"
+            and request.url.path == "/users/auth/tmid/callback_oauth"
+        ):
             return httpx.Response(
                 200,
                 text="ok",
-                headers={"Set-Cookie": "auth=habr; Domain=.habr.com; Path=/; Secure"},
+                headers={
+                    "Set-Cookie": "auth=habr; Domain=.habr.com; Path=/; Secure"
+                },
                 request=request,
             )
         if request.method == "GET" and request.url.path == "/":
@@ -282,7 +353,9 @@ def _habr_handler(calls, *, captcha=False, mfa=False, bad_password=False):
     return handler
 
 
-def test_habr_http_login_completes_oauth_and_saves_habr_cookies(tmp_path, monkeypatch):
+def test_habr_http_login_completes_oauth_and_saves_habr_cookies(
+    tmp_path, monkeypatch
+):
     calls = []
     client = _mock_client(_habr_handler(calls))
     monkeypatch.setattr(auth, "_new_http_client", lambda platform: client)
@@ -293,17 +366,33 @@ def test_habr_http_login_completes_oauth_and_saves_habr_cookies(tmp_path, monkey
         names = [field["name"] for field in state["fields"]]
         assert names == ["email", "password"]
         state = auth.submit(
-            tmp_path, "habr_career", {"email": "user@example.com", "password": "secret"}
+            tmp_path,
+            "habr_career",
+            {"email": "user@example.com", "password": "secret"},
         )
         assert state["connected"] is True
     finally:
         auth.cancel(tmp_path, "habr_career")
     assert ("POST", "account.habr.com", "/ru/ident/in/form-token") in calls
-    assert ("GET", "career.habr.com", "/users/auth/tmid/callback_oauth") in calls
-    cookie_file = tmp_path / ".http_sessions" / "habr_career" / ".crossjob_http_cookies.json"
+    assert (
+        "GET",
+        "career.habr.com",
+        "/users/auth/tmid/callback_oauth",
+    ) in calls
+    cookie_file = (
+        tmp_path
+        / ".http_sessions"
+        / "habr_career"
+        / ".crossjob_http_cookies.json"
+    )
     cookies = json.loads(cookie_file.read_text(encoding="utf-8"))
-    assert any(item["name"] == "auth" and item["domain"] == ".habr.com" for item in cookies)
-    assert any(item["domain"].lstrip(".") == "career.habr.com" for item in cookies)
+    assert any(
+        item["name"] == "auth" and item["domain"] == ".habr.com"
+        for item in cookies
+    )
+    assert any(
+        item["domain"].lstrip(".") == "career.habr.com" for item in cookies
+    )
 
 
 def test_habr_captcha_returns_browser_fallback_state(tmp_path, monkeypatch):
@@ -314,7 +403,9 @@ def test_habr_captcha_returns_browser_fallback_state(tmp_path, monkeypatch):
     try:
         auth.start(tmp_path, "habr_career")
         state = auth.submit(
-            tmp_path, "habr_career", {"email": "user@example.com", "password": "secret"}
+            tmp_path,
+            "habr_career",
+            {"email": "user@example.com", "password": "secret"},
         )
         assert state["active"] is True
         assert state["connected"] is False
@@ -333,7 +424,9 @@ def test_habr_mfa_returns_browser_fallback_state(tmp_path, monkeypatch):
     try:
         auth.start(tmp_path, "habr_career")
         state = auth.submit(
-            tmp_path, "habr_career", {"email": "user@example.com", "password": "secret"}
+            tmp_path,
+            "habr_career",
+            {"email": "user@example.com", "password": "secret"},
         )
         assert state["step"] == "browser_required"
         assert state["browser_fallback"] is True
@@ -350,7 +443,9 @@ def test_habr_wrong_password_keeps_form_for_retry(tmp_path, monkeypatch):
         auth.start(tmp_path, "habr_career")
         with pytest.raises(ValueError, match="Неверный пароль"):
             auth.submit(
-                tmp_path, "habr_career", {"email": "user@example.com", "password": "secret"}
+                tmp_path,
+                "habr_career",
+                {"email": "user@example.com", "password": "secret"},
             )
         state = auth.status(tmp_path, "habr_career")
         assert state["active"] is True and state["step"] == "credentials"
@@ -362,3 +457,31 @@ def test_habr_wrong_password_keeps_form_for_retry(tmp_path, monkeypatch):
 def test_http_submit_requires_active_session(tmp_path):
     with pytest.raises(ValueError, match="не активен"):
         auth.submit(tmp_path, "geekjob", {"email": "user@example.com"})
+
+
+@pytest.mark.parametrize(
+    "answer, signed_in",
+    [
+        ({"error": True, "message": "Вы не авторизованы. Войдите"}, False),
+        ({"error": True}, False),
+        ({"error": True, "message": "Добавьте резюме"}, True),
+        ({"data": []}, True),
+    ],
+)
+def test_geekjob_valid_code_survives_other_complaints(answer, signed_in):
+    """Код верный, а на странице плашка про другое или в профиле нет резюме."""
+    from backend.platforms.geekjob import auth as geekjob
+
+    def handler(request):
+        if request.url.path == "/cgi/auth":
+            return httpx.Response(
+                200, text="<div class='ui message error'>Подтвердите</div>"
+            )
+        return httpx.Response(200, json=answer)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    if signed_in:
+        geekjob.submit_login_code(client, "user@example.com", "1234567")
+    else:
+        with pytest.raises(ValueError, match="не принял код"):
+            geekjob.submit_login_code(client, "user@example.com", "1234567")

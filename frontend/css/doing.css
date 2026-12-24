@@ -1,0 +1,92 @@
+/* «Что делаю сейчас» на карточках площадок (js/home/doing.js). Слова общие, предмет у каждой
+   свой: панель цеха, гравировка, созвездие, листок на стене, окно игры, указатель.
+   Место и ширину ставит js по координатам рисунка; нажатия проходят к карточке. */
+.doing{
+  --dc:#F4F5F7;--dm:#A9B4C4;--ok:#7BE3A4;--no:#FFB3A6;
+  position:absolute;z-index:3;box-sizing:border-box;pointer-events:none;
+  display:flex;flex-direction:column;gap:2px;color:var(--dc);text-align:left;
+}
+.doing b{font:600 13px/1.3 var(--f);color:var(--dc)}
+.doing span{font:500 12px/1.35 var(--f);color:var(--dm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.doing em{font:500 12px/1.4 var(--f);color:var(--dc);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.doing[data-tone=ok] b{color:var(--ok)}
+.doing[data-tone=no] b{color:var(--no)}
+
+/* hh: световая панель на стойках под лентой */
+.doing--scene{
+  --dc:#8AF5BD;--dm:#6FBF97;--no:#FF9A9E;--ok:#8AF5BD;
+  padding:8px 12px 9px;border-radius:5px;background:#050906;border:2px solid #30344A;
+  box-shadow:0 0 0 3px #171A24,0 10px 22px rgba(0,0,0,.5);
+}
+.doing--scene::before{
+  content:"";position:absolute;inset:0;border-radius:3px;
+  background:radial-gradient(circle,transparent 45%,rgba(5,9,6,.5) 46%) 0 0/3px 3px;
+}
+.doing--scene b,.doing--scene span,.doing--scene em{font-family:'PT Mono',monospace;font-weight:400}
+.doing--scene em{color:#FFC9CB}
+
+/* Хабр: стальная плита на стене, надпись прожжена лазером */
+.doing--habrCard{
+  --dc:#B9F4F0;--dm:#7FB3B6;--ok:#9BF0C4;
+  padding:14px 20px 15px;border-radius:4px;border:1px solid #41606B;
+  background:
+    radial-gradient(circle at 9px 9px,#0B1A20 2.5px,transparent 3px),radial-gradient(circle at calc(100% - 9px) 9px,#0B1A20 2.5px,transparent 3px),
+    radial-gradient(circle at 9px calc(100% - 9px),#0B1A20 2.5px,transparent 3px),radial-gradient(circle at calc(100% - 9px) calc(100% - 9px),#0B1A20 2.5px,transparent 3px),
+    linear-gradient(160deg,#2B4650,#1B313A);
+  box-shadow:0 8px 20px rgba(0,0,0,.35);
+}
+.doing--habrCard b,.doing--habrCard span,.doing--habrCard em{font-family:var(--fm)}
+.doing--habrCard em{-webkit-line-clamp:4}
+.doing--habrCard b{text-shadow:0 0 9px rgba(120,240,235,.55)}
+
+/* LinkedIn: созвездие, звёзды стоят у строк и соединены линией */
+.doing--linkedinCard{--dc:#EAF4FF;--dm:#A9C7E6;padding-left:22px;gap:5px}
+.doing--linkedinCard::before{content:"";position:absolute;left:5px;top:8px;bottom:8px;width:1px;background:rgba(160,205,255,.4)}
+.doing--linkedinCard>*{text-shadow:0 1px 6px #0B1524,0 0 14px #0B1524}
+.doing--linkedinCard::after{
+  content:"";position:absolute;left:1px;top:3px;bottom:3px;width:9px;
+  background:radial-gradient(circle,#fff 1.6px,rgba(140,195,255,.35) 2.4px,transparent 4.5px) 0 0/9px 12px no-repeat,
+    radial-gradient(circle,#CFE5FF 1.3px,rgba(140,195,255,.3) 2px,transparent 4px) 0 100%/9px 12px no-repeat;
+}
+
+/* Avito: листок, приколотый к стене */
+.doing--avitoCard{
+  --dc:#22262E;--dm:#5B6472;--ok:#147A45;--no:#B3341F;
+  padding:17px 13px 12px;background:linear-gradient(175deg,#FFFDF6,#EFEADB);border-radius:2px;
+  transform:rotate(1.4deg);transform-origin:50% 0;box-shadow:0 7px 16px rgba(0,0,0,.42);
+}
+.doing--avitoCard::before{
+  content:"";position:absolute;left:50%;top:5px;width:9px;height:9px;margin-left:-4px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#8FEFB4,#0B9F4E 70%);box-shadow:0 2px 3px rgba(0,0,0,.4);
+}
+.doing--avitoCard span{white-space:normal}
+.doing--avitoCard em{-webkit-line-clamp:5;line-height:1.35}
+
+/* GeekJob: окно диалога из старой игры */
+.doing--geekjobCard{
+  --dc:#FFF3E0;--dm:#D9B98C;--no:#FFB08A;--ok:#A8E08E;
+  padding:10px 30px 11px 15px;background:#14161F;border:3px solid #F28A36;
+  clip-path:polygon(0 6px,6px 6px,6px 0,calc(100% - 6px) 0,calc(100% - 6px) 6px,100% 6px,100% calc(100% - 6px),calc(100% - 6px) calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,6px calc(100% - 6px),0 calc(100% - 6px));
+}
+.doing--geekjobCard b,.doing--geekjobCard span,.doing--geekjobCard em{font-family:var(--fm)}
+.doing--geekjobCard::after{
+  content:"";position:absolute;right:12px;bottom:10px;border:5px solid transparent;border-top-color:#F28A36;border-bottom:0;
+  animation:doingNext 1s steps(2,jump-none) infinite;
+}
+@keyframes doingNext{to{opacity:0}}
+
+/* GetMatch: дорожный указатель, остриё смотрит на цель */
+.doing--getmatchCard{
+  --dc:#2A2140;--dm:#5C4A2A;--ok:#1F5B36;--no:#8C2A17;
+  padding:9px 34px 10px 16px;filter:drop-shadow(0 6px 10px rgba(0,0,0,.4));
+}
+.doing--getmatchCard::before{
+  content:"";position:absolute;z-index:-1;inset:0;background:linear-gradient(180deg,#F8CC72,#E9AE4A);
+  clip-path:polygon(4px 0,calc(100% - 24px) 0,100% 50%,calc(100% - 24px) 100%,4px 100%,0 calc(100% - 4px),0 4px);
+}
+
+/* узкая карточка: рисунок обрезан, предмет встаёт понизу во всю ширину */
+.doing.is-strip{left:12px;right:12px;bottom:12px}
+.doing.is-strip em{-webkit-line-clamp:2}
+.doing--avitoCard.is-strip{transform:none}
+@media (prefers-reduced-motion:reduce){.doing::after{animation:none!important}}

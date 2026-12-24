@@ -112,7 +112,7 @@ The third way end to end: **companies land in the Base → "Outreach" writes the
 | **geekjob** | ✅ | ✅ best-effort, letter replaces geekjob's default template | ✅ 2026-09-30: login, apply, letter |
 | **Telegram channels** | ⚡ real-time Telegram parser + scheduled search | draft replies in Conversations, optional auto-messages | ✅ |
 | **LinkedIn** | ✅ remote, by country | ✅ Easy Apply, an LLM answers the screening questions | ✅ 2026-08-23 |
-| **Avito Rabota** | ✅ SMS login, "Remote only" filter | ✅ one-click apply ("Откликнуться") | ✅ 2026-09-29: a real application was sent and recorded |
+| **Avito Rabota** | ✅ SMS login, "Remote only" filter | ✅ one-click apply ("Откликнуться"), the letter goes to the employer chat | ✅ 2026-09-29: a real application was sent and recorded |
 | **🏢 Company sites** | ✅ company career pages (Greenhouse, Lever, Ashby, Workable), We Work Remotely, HN "Who is hiring" | doesn't apply — adds companies with an HR email to the Base for one-button outreach | ✅ 2026-09-24 |
 
 You connect platforms once in the settings login form or a browser window (Habr Career, GeekJob and GetMatch use site forms; Habr may open Chrome only for captcha/2FA; LinkedIn and Avito open Chrome); the session is remembered after that. Passwords are never saved. Per-platform details are in [GUIDE.md](docs/GUIDE.md) (RU).
@@ -140,21 +140,21 @@ The table above is about what the bot can do. This one is about the platforms th
 git clone https://github.com/deuteriumZzz/CrossJob-AI.git
 cd CrossJob-AI
 pip install -r requirements.txt -r requirements-desktop.txt
-python desktop_app.py
+python -m backend.desktop
 ```
 
 The dashboard in a regular browser (listens on `127.0.0.1` only):
 
 ```bash
-uvicorn src.webui.api:app
+uvicorn backend.api.app:app
 ```
 
 Without the UI — a console menu or a scheduled run:
 
 ```bash
-python main.py                    # menu
-python main.py --auto headhunter  # or geekjob / getmatch / telegram / linkedin / habr_career / avito / all
-python main.py --daemon           # built-in scheduler instead of cron
+python -m backend.cli                    # menu
+python -m backend.cli --auto headhunter  # or geekjob / getmatch / telegram / linkedin / habr_career / avito / all
+python -m backend.cli --daemon           # built-in scheduler instead of cron
 ```
 
 On first run without a `data_folder/`, it's created from the `data_folder_example/` template. Step by step — in the [full guide](docs/GUIDE.md) (RU).
@@ -170,18 +170,17 @@ Platforms connect in different ways on first use: **Habr Career, GeekJob and Get
 
 ## Dashboard
 
-Six sections, each with one job:
+Five sections, each with one job:
 
 | Section | What's there |
 |---|---|
-| **Home** | A step-by-step setup wizard — until the essentials are set (resume, LLM key, a platform); after that, one quiet "you can also connect…" line (hide it with ✕), and anything that breaks later shows up as a single line in "What to do now"; "What to do now" (drafts, new replies, interviews, paused platforms), "Your channels" — "🏢 Companies & outreach" (the whole path in one card: a single next-step button — upload a list, write the emails, review and send, stop; reviewing emails and uploading a file happen in a side panel, without leaving the page) and "✈️ Telegram parser", platform cards with a toggle and a mode |
-| **Vacancies** | Everything the bot found: status, stage, score, letter; each vacancy has "Actions" — find HR, interview prep, trainer, calendar, fill the form. Rejections are hidden by default |
-| **Conversations** | Inbox (employer replies and "Waiting for your decision") · Telegram parser (how it works, account connection, dialogs) |
-| **Companies** | Base (a table of companies and HR that handles thousands of rows, file import with the "Where to get a company list?" prompt, Excel export) · Outreach (base → emails → sending via Gmail, stats, follow-ups) |
-| **Analytics** | 7-day results, funnel, skills, salaries, offers, blacklist candidates |
-| **Settings** | Connections (every account and platform with its status, Hunter) · What I'm looking for (positions, work format, locations) · Platforms · Limits · ✈️ Telegram parser (stop words and optional AI-filter bonus) · 🏢 Company sites · Email and letters (Gmail, 🛡 mailbox protection, Hunter) · LLM provider · More (autostart, LLM spend) · My resumes · Logs |
+| **Home** | A live scene per platform: sent today, filtered out, start and stop with a click. The 24/7 mode takes the platforms in turn |
+| **Conversations** | hh and Telegram chats, employer questionnaires, drafts of replies to HR — everything that waits for your decision |
+| **Companies** | The base of companies and HR, emails and outreach via Gmail |
+| **Analytics** | The application funnel by platform and day |
+| **Settings** | Vacancy selection, letters, limits, LLM providers, resumes, and a tab for each platform |
 
-- One "▶ Start / Stop" button in the menu — search and applications on the platforms. Outreach doesn't depend on it: once you press "Start sending", emails keep going while the app is open.
+- The app sends nothing on its own. "Отклики 24/7" in the menu starts search and applications on the platforms; a platform card on the Home page runs that platform only. The chat agent is started in "Общение", the "Сайты" card on the Home page starts the email and form agents together, and "Компании" has a button for each. Chats, counters, Telegram vacancies and new companies update without it.
 - A "Now" line in the menu, visible from any page: 🔄 sending (7 of 25 today, next in ~9 min), ⏸ outreach is waiting (evening, weekend, daily limit), ⛔ stopped — with a "what to do" button. File parsing and platform checks show there too.
 - Changes are visible right away: "Base updated: +N companies", new rows are highlighted for a couple of seconds, numbers on the cards count up smoothly.
 - Settings save themselves; keys and passwords have their own button.
@@ -248,21 +247,20 @@ CrossJob uses an LLM only where it can't do without one: scoring a vacancy, writ
 
 | What the AI does | What it gets | Main rules | Prompt |
 |---|---|---|---|
-| Vacancy score, 1–10 | resume, vacancy, its salary and your expectations | 2–4 "what's missing" points; the score drops hard if the level is above yours, required skills are missing or the salary is below your expectations | [job_fit.py](src/job_sources/job_fit.py) |
-| Cover letter for an application | resume, vacancy | their main problem → 2–3 examples from the resume with numbers → honestly name one gap → why this particular company; under 250 words, in the vacancy's language, no placeholders like "[Company Name]" | [plain_cover_letter_prompt*](src/libs/resume_and_cover_builder/) |
-| First message to HR (Telegram parser buttons) | resume, vacancy text | the 2–3 main requirements and an example from the resume for each; no clichés; in the post's language | [hr_replies.py](src/job_sources/hr_replies.py) |
-| Email to a company (outreach) | resume, company, website, vacancy, HR name, "focus" from your file | greeting by name, 3 paragraphs, 150–180 words, a call at the end; Russian for Russia and the CIS, English for everyone else | [hr_replies.py](src/job_sources/hr_replies.py) |
-| Reading an HR reply | the message text | invitation / question / rejection / other — this is how replies are sorted in the Inbox | [hr_replies.py](src/job_sources/hr_replies.py) |
-| Reply in hh chat | resume, the employer's message | first decides whether a reply is needed at all (statuses and hh automation — no); if a fact is missing, says so plainly, especially about salary and experience | [reply_answerer.py](src/job_sources/reply_answerer.py) |
-| Employer questionnaire on hh | resume, vacancy, questions | picks options only from those offered, verbatim; text answers are short, first person; submitted only after your "yes" | [form_fill.py](src/job_sources/headhunter/form_fill.py) |
-| LinkedIn Easy Apply questions | resume, profile, question | short, facts only, always in English | [answerer.py](src/job_sources/linkedin/answerer.py) |
-| Reading a Telegram post | the post text | company, role, salary — only what's written; contacts are found by code, not by the AI | [post_parser.py](src/job_sources/telegram/post_parser.py) |
-| Reading a company list from text or PDF | the file text, in parts | only what's written; an email is accepted only if it's literally in the file | [importer.py](src/direct/importer.py) |
-| Interview prep and trainer | resume, vacancy, what's missing | questions with answer points from the resume; the only thing known about the company is its name — "check the company website"; answers scored 1–10 | [interview_prep.py](src/job_sources/interview_prep.py) |
-| Interview to calendar | the HR message | only an exact date and time; "sometime next week" creates no event | [interview_calendar.py](src/job_sources/interview_calendar.py) |
-| Resume audit | resume, vacancy | an honest recruiter review, an ATS check, experience rewritten with the Google XYZ formula; no numbers — a [ЗАПОЛНИТЬ] ("fill in") mark instead of invented figures | [resume_audit.py](src/job_sources/resume_audit.py) |
-| Positions to search for | resume | 2–4 titles, the way job sites phrase them | [resume_profile.py](src/job_sources/resume_profile.py) |
-| "Written by a human" check | the finished text | if AI tells remain — one rewrite keeping every fact; if it comes out 1.6× longer, the original stays | [anti_ai_rules.py](src/libs/resume_and_cover_builder/anti_ai_rules.py) |
+| Vacancy score, 1–10 | resume, vacancy, its salary and your expectations | 2–4 "what's missing" points; the score drops hard if the level is above yours, required skills are missing or the salary is below your expectations | [fit_scoring.py](backend/jobs/fit_scoring.py) |
+| Cover letter for an application | resume, vacancy | their main problem → 2–3 examples from the resume with numbers → honestly name one gap → why this particular company; under 250 words, in the vacancy's language, no placeholders like "[Company Name]" | [plain_cover_letter_prompt*](backend/resume/builder/) |
+| First message to HR (Telegram parser buttons) | resume, vacancy text | the 2–3 main requirements and an example from the resume for each; no clichés; in the post's language | [message_writer.py](backend/outreach/message_writer.py) |
+| Email to a company (outreach) | resume, company, website, vacancy, HR name, "focus" from your file | greeting by name, 3 paragraphs, 150–180 words, a call at the end; Russian for Russia and the CIS, English for everyone else | [message_writer.py](backend/outreach/message_writer.py) |
+| Reading an HR reply | the message text | invitation / question / rejection / other — this is how replies are sorted in the Inbox | [reply_classifier.py](backend/outreach/reply_classifier.py) |
+| Reply in hh chat | resume, the employer's message | first decides whether a reply is needed at all (statuses and hh automation — no); if a fact is missing, says so plainly, especially about salary and experience | [reply_answerer.py](backend/outreach/reply_answerer.py) |
+| Employer questionnaire on hh | resume, vacancy, questions | picks options only from those offered, verbatim; text answers are short, first person; submitted only after your "yes" | [forms_agent.py](backend/outreach/forms_agent.py) |
+| LinkedIn Easy Apply questions | resume, profile, question | short, facts only, always in English | [dynamic_form.py](backend/platforms/linkedin/dynamic_form.py) |
+| Reading a Telegram post | the post text | company, role, salary — only what's written; contacts are found by code, not by the AI | [post_parser.py](backend/platforms/telegram/post_parser.py) |
+| Interview prep and trainer | resume, vacancy, what's missing | questions with answer points from the resume; the only thing known about the company is its name — "check the company website"; answers scored 1–10 | [preparation.py](backend/interview/preparation.py) |
+| Interview to calendar | the HR message | only an exact date and time; "sometime next week" creates no event | [calendar.py](backend/interview/calendar.py) |
+| Resume audit | resume, vacancy | an honest recruiter review, an ATS check, experience rewritten with the Google XYZ formula; no numbers — a [ЗАПОЛНИТЬ] ("fill in") mark instead of invented figures | [resume_review.py](backend/platforms/headhunter/resume_review.py) |
+| Positions to search for | resume | 2–4 titles, the way job sites phrase them | [profile.py](backend/resume/profile.py) |
+| "Written by a human" check | the finished text | if AI tells remain — one rewrite keeping every fact; if it comes out 1.6× longer, the original stays | [anti_ai_rules.py](backend/resume/builder/anti_ai_rules.py) |
 
 **What the AI never does**
 - **Never invents facts about you.** Experience, years, numbers and skills come only from your resume. If a number is missing, it writes [ЗАПОЛНИТЬ] ("fill in") or an honest "no data".
@@ -299,16 +297,16 @@ Plus `apply_once_at_company` (never apply to the same company twice) and a share
 
 Almost everything is configured in the dashboard. If you prefer files:
 
-- **`data_folder/secrets.yaml`** — LLM keys (`llm_api_keys`, 14 providers; by default we recommend free Groq with the `openai/gpt-oss-120b` model), `telegram: {api_id, api_hash}` from [my.telegram.org](https://my.telegram.org/apps), email `email: {address, app_password}`, optional `hunter_api_key`.
+- **`data_folder/secrets.yaml`** — LLM keys (`llm_api_keys`, 14 providers; each has its model preselected; your own router such as TokenRouter is added in Settings), `telegram: {api_id, api_hash}` from [my.telegram.org](https://my.telegram.org/apps), email `email: {address, app_password}`, optional `hunter_api_key`.
 - **`data_folder/work_preferences.yaml`** — positions, work formats, locations, blacklists, filters; a block per platform (`schedule_enabled`, `interval_hours`, `auto_apply`, its own `positions`/`locations`, limits); `telegram:` (`channels`, `watch_enabled`, `watch_keywords`, `watch_stop_words`, `llm_vacancy_filter`, `role_bonus`, greeting); `headhunter.auto_bump_resume`, `headhunter.auto_reply`; `direct:` ("Company sites" and email: `schedule_enabled`, `companies`, `wwr`, `hn`, `email_daily_limit`, `warmup`, `send_from`, `send_to`, `weekdays_only`, `follow_up_days`); `excluded_remote_regions`.
-- **Resumes** — `data_folder/resume.pdf` (main), `resume_linkedin.pdf` (international platforms and English emails), extra PDFs in `data_folder/telegram/` (Telegram parser routing and the choice in outreach). Easier to upload in **Settings → My resumes**.
+- **Resumes** — `data_folder/resume.pdf` (Russian), `resume_linkedin.pdf` (English). Copies under the original file names live in `data_folder/telegram/`: that is the name HR sees. Change them in **Settings → My resumes**; it applies at once to letters, platforms, Telegram and forms.
 - **Logs** — `log/app.log` (10 MB rotation, one week), visible in **Settings → Logs**.
 
 Every field is described in [GUIDE.md](docs/GUIDE.md) (RU).
 
 ## How smart are the models
 
-Each provider has a default model (👑 in the model picker). Compared on the [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/leaderboards/models), checked on 2026-08-29 — a snapshot at the time of checking.
+Each provider has one preselected model: inexpensive and good at letters and scoring. Compared on the [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/leaderboards/models), checked on 2026-08-29 — a snapshot at the time of checking.
 
 ![How smart are the models we use](assets/llm-intelligence.en.svg)
 
@@ -316,10 +314,10 @@ Each provider has a default model (👑 in the model picker). Compared on the [A
 
 ```bash
 pip install -r requirements.txt -r requirements-desktop.txt
-black --line-length 79 --check .
-isort --profile black --line-length 79 --check .
-flake8 --max-line-length=79 --select=E,F --extend-ignore=E704
-mypy --ignore-missing-imports main.py src desktop_app.py
+black --check .
+isort --check backend tests scripts
+flake8 --select=E,F --extend-ignore=E203,E226,E501,E704,E731 backend tests scripts
+mypy backend
 python -m pytest tests/ -q
 ```
 
@@ -327,12 +325,18 @@ The same checks run in CI on every push and PR to `main` ([ci.yml](.github/workf
 
 | Where | What |
 |---|---|
-| `main.py`, `desktop_app.py` | Entry points: console menu, scheduler, desktop window |
-| `src/job_sources/` | One module per platform (`headhunter/`, `telegram/`…) plus shared logic: fit scoring, letters, the company base, HR replies, anti-ban |
-| `src/direct/` | "Company sites", file import (Excel, CSV, Markdown, PDF), outreach, email and its protection (`mail_guard.py`) |
-| `src/webui/` | The FastAPI dashboard (`api.py`) and the UI (`static/`) |
-| `src/libs/resume_and_cover_builder/` | Resume and cover letter generation, humanizer rules (`anti_ai_rules.py`) |
-| `tests/` | Unit tests |
+| `frontend/` | The UI, no build step: `index.html`, `css/`, `js/` (`core/` — shell, `home/` — Home and its scenes, `applications/` — Conversations and Analytics, `settings/` — Settings), `assets/`, `data/` |
+| `backend/api/` | The local server: `routers/` — endpoints, `services/` — the work behind them, `schemas/` — request formats |
+| `backend/platforms/` | One folder per platform, plus `common/` — login, pacing, request limits |
+| `backend/outreach/` | Emails to companies, HR drafts, questionnaires, mailbox protection (`mail_guard.py`) |
+| `backend/jobs/`, `contacts/`, `resume/`, `interview/` | Vacancies and application history, the company base, resume and letters, interview prep |
+| `backend/ai/` | LLM providers, the fallback chain, usage accounting |
+| `backend/scheduling/` | The scheduler and the shared platform runner |
+| `backend/core/`, `browser/` | Settings, logs, files; launching Chrome |
+| `backend/cli/`, `desktop/` | Entry points: console and the windowed app |
+| `scripts/`, `tests/` | One-off commands and tests |
+
+`tests/test_architecture.py` checks what may depend on what.
 
 ## License
 

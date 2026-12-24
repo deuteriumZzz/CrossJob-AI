@@ -4,8 +4,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from src.hh_engine import chats, commands, worker
-from src.hh_engine.session import HHSession
+from backend.platforms.headhunter import chats, commands, worker
+from backend.platforms.headhunter.session import HHSession
 
 FAKE_WORKER = """
 import json, sys
@@ -126,7 +126,9 @@ def _offline_search(tmp_path, **extra):
     class Chat:
         def complete(self, prompt):
             if "Подходит ли" in prompt:
-                return "Нет, 22 — не тот язык" if "Java" in prompt else "да, 88"
+                return (
+                    "Нет, 22 — не тот язык" if "Java" in prompt else "да, 88"
+                )
             return "Письмо от ИИ"
 
     writes = []
@@ -210,14 +212,16 @@ def test_search_is_dry_run(tmp_path):
     assert cards["Вакансия 1"]["sal"] == "от 150 000 ₽"
     assert cards["Вакансия 2"]["reason"] == "уже откликались"
     assert cards["Стажёр 1С"]["reason"] == "стоп-слово"
-    assert cards["Вакансия 1"]["letter"] == "Письмо от ИИ"
+    assert cards["Вакансия 1"]["letter"] == "Здравствуйте! Письмо от ИИ"
     assert not any(c["sent"] for c in cards.values())
     assert writes == []
 
 
 def test_send_applies_with_ai_letter_up_to_limit(tmp_path, monkeypatch):
     delays = []
-    monkeypatch.setattr(worker, "wait_before_apply", lambda: delays.append(True))
+    monkeypatch.setattr(
+        worker, "wait_before_apply", lambda: delays.append(True)
+    )
     sent, writes, _ = _offline_search(
         tmp_path, send=True, limit=1, accr=False, excl=[], city=[]
     )
@@ -233,7 +237,11 @@ def test_hh_ai_response_score_parsing():
     class Base:
         @staticmethod
         def _parse_is_suitable_response(response):
-            return not response.strip().lower().startswith(("нет", "не", "no", "false"))
+            return (
+                not response.strip()
+                .lower()
+                .startswith(("нет", "не", "no", "false"))
+            )
 
     watched = worker._watched(Base, lambda **_: None, set(), {})()
     cases = {
@@ -252,25 +260,40 @@ def test_hh_fit_threshold_cuts_yes_below_limit():
     class Base:
         @staticmethod
         def _parse_is_suitable_response(response):
-            return not response.strip().lower().startswith(("нет", "не", "no", "false"))
+            return (
+                not response.strip()
+                .lower()
+                .startswith(("нет", "не", "no", "false"))
+            )
 
-    watched = worker._watched(Base, lambda **_: None, set(), {"min_fit": 70})()
+    watched = worker._watched(
+        Base, lambda **_: None, set(), {"common_min_fit": 70}
+    )()
     assert watched._parse_is_suitable_response("да, 69") is False
     assert (watched.fit, watched.why) == (69, "ниже порога 70%")
     assert watched._parse_is_suitable_response("да, 70") is True
     assert watched._parse_is_suitable_response("да, 92") is True
     # «нет» от ИИ порог не перебивает
-    assert watched._parse_is_suitable_response("нет, 95 — другая профессия") is False
+    assert (
+        watched._parse_is_suitable_response("нет, 95 — другая профессия")
+        is False
+    )
 
-    zero = worker._watched(Base, lambda **_: None, set(), {"min_fit": 0})()
+    zero = worker._watched(
+        Base, lambda **_: None, set(), {"common_min_fit": 0}
+    )()
     assert zero._parse_is_suitable_response("да, 12") is True
-    bad = worker._watched(Base, lambda **_: None, set(), {"min_fit": "abc"})()
+    bad = worker._watched(
+        Base, lambda **_: None, set(), {"common_min_fit": "abc"}
+    )()
     assert bad._parse_is_suitable_response("да, 12") is True
 
 
 def test_hh_fit_threshold_skips_even_when_ai_said_yes(tmp_path):
-    sent, _, _ = _offline_search(tmp_path, min_fit=90)
-    cards = {m["event"]["t"]: m["event"] for m in sent if "t" in m.get("event", {})}
+    sent, _, _ = _offline_search(tmp_path, common_min_fit=90)
+    cards = {
+        m["event"]["t"]: m["event"] for m in sent if "t" in m.get("event", {})
+    }
     # «да, 88» ниже порога 90 — отсев с понятной причиной
     assert cards["Вакансия 1"]["reason"] == "ИИ-фильтр"
     assert cards["Вакансия 1"]["why"] == "ниже порога 90%"
@@ -288,13 +311,14 @@ def test_search_argv_cannot_send():
     assert "--excluded-filter=a\\|b" in argv
 
 
-
 def test_search_argv_joins_common_stop_words():
     """Стоп-слова из «Общих» действуют и на hh, без повторов."""
     argv = worker._search_argv(
-        {"stop": ["1С", "продажи"], "common_stop": ["продажи", "стажёр"]}, "python"
+        {"stop": ["1С", "продажи"], "common_stop": ["продажи", "стажёр"]},
+        "python",
     )
     assert "--excluded-filter=1С|продажи|стажёр" in argv
+
 
 def test_search_events_reach_status(tmp_path):
     (tmp_path / "resumes.json").write_text("[]")
@@ -320,7 +344,9 @@ def test_command_values_become_argv():
     assert flags[flags.index("--area") + 1 :][:2] == ["1", "2"]
     assert "--y" not in flags and positional == []
     with pytest.raises(ValueError):
-        commands._argv(parsers["apply-vacancies"]._actions, {"area": "1 --send-email"})
+        commands._argv(
+            parsers["apply-vacancies"]._actions, {"area": "1 --send-email"}
+        )
 
 
 def test_command_output_reaches_ui(tmp_path):
@@ -341,7 +367,7 @@ def test_command_output_reaches_ui(tmp_path):
     assert sent == [{"event": {"line": "Имя"}}, {"done": True}]
 
 
-def test_chats_list_and_send():
+def test_chats_list_and_send(tmp_path):
     calls = []
     page = {
         "items": [
@@ -384,7 +410,8 @@ def test_chats_list_and_send():
             pass
 
     sent = []
-    chats.run("", {"action": "list"}, lambda **m: sent.append(m), Tool())
+    home = str(tmp_path)
+    chats.run(home, {"action": "list"}, lambda **m: sent.append(m), Tool())
     item = sent[0]["result"]["items"][0]
     assert (item["title"], item["company"], item["mine"]) == (
         "Python",
@@ -393,7 +420,7 @@ def test_chats_list_and_send():
     )
     assert [c[0] for c in calls] == ["GET"]  # список ничего не меняет
     chats.run(
-        "",
+        home,
         {"action": "send", "chat_id": 5, "text": "Да"},
         lambda **m: sent.append(m),
         Tool(),
@@ -423,7 +450,7 @@ def test_stats_counts_recent_negotiations():
 
 
 def test_search_flags_from_tool_options():
-    from src.hh_engine import worker
+    from backend.platforms.headhunter import worker
 
     argv = worker._search_argv(
         {
@@ -443,3 +470,35 @@ def test_search_flags_from_tool_options():
         "--order-by=publication_time",
     ]
     assert "--skip-tests" not in worker._search_argv({}, "python")
+
+
+def test_one_application_per_company_on_hh(tmp_path):
+    """«Один отклик в компанию»: кому с hh уже писали — пропускаем."""
+    from backend.jobs.applied_log import AppliedLog
+    from backend.jobs.job import Job
+
+    (tmp_path / "hh").mkdir()
+    AppliedLog(worker._journal_path(tmp_path / "hh")).record(
+        Job(role="A", company="Acme", link="l", source="headhunter"),
+        "",
+        "",
+        "applied",
+        None,
+        [],
+    )
+
+    class Base:
+        def _should_skip_vacancy(self, vacancy):
+            return False
+
+    def skipped(**params):
+        op = worker._watched(
+            Base,
+            lambda **_: None,
+            set(),
+            {"folder": tmp_path / "hh", **params},
+        )()
+        return op._should_skip_vacancy({"employer": {"name": "ACME "}})
+
+    assert skipped(common_once=True) is True
+    assert skipped() is False

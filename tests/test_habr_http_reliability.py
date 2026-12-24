@@ -1,10 +1,9 @@
 import httpx
 import pytest
 
-from src.job_sources.block_detection import PlatformBlockedError
-from src.job_sources.habr_career.http_apply import apply_http
-from src.job_sources.http_session import SubmissionUncertain
-
+from backend.platforms.common.block_detection import PlatformBlockedError
+from backend.platforms.common.http_session import SubmissionUncertain
+from backend.platforms.habr_career.http_apply import apply_http
 
 URL = "https://career.habr.com/vacancies/123"
 PAGE = '<meta name="csrf-token" content="token"><script>{"userLogin":"tester"}</script>'
@@ -12,7 +11,10 @@ PAGE = '<meta name="csrf-token" content="token"><script>{"userLogin":"tester"}</
 
 @pytest.fixture(autouse=True)
 def no_pacing(monkeypatch):
-    monkeypatch.setattr("src.job_sources.request_pacing.wait_before_request", lambda _: None)
+    monkeypatch.setattr(
+        "backend.platforms.common.request_pacing.wait_before_request",
+        lambda _: None,
+    )
 
 
 def test_confirmed_application_survives_block_before_letter(monkeypatch):
@@ -28,7 +30,9 @@ def test_confirmed_application_survives_block_before_letter(monkeypatch):
             return httpx.Response(200, text=PAGE)
         return httpx.Response(201, json={"response": {"id": 42}})
 
-    monkeypatch.setattr("src.job_sources.request_pacing.wait_before_request", pacing)
+    monkeypatch.setattr(
+        "backend.platforms.common.request_pacing.wait_before_request", pacing
+    )
     with httpx.Client(transport=httpx.MockTransport(handle)) as client:
         assert apply_http(client, URL, "letter") == (True, False)
     assert calls == ["GET", "POST"]
@@ -59,7 +63,10 @@ def test_success_without_receipt_is_uncertain():
 
 def test_rate_limited_post_is_never_retried(monkeypatch):
     limits = []
-    monkeypatch.setattr("src.job_sources.request_pacing.note_rate_limit", lambda *args: limits.append(args))
+    monkeypatch.setattr(
+        "backend.platforms.common.request_pacing.note_rate_limit",
+        lambda *args: limits.append(args),
+    )
 
     def handle(request):
         if request.method == "GET":
@@ -77,7 +84,9 @@ def test_existing_application_is_not_sent_again():
 
     def handle(request):
         calls.append(request.method)
-        return httpx.Response(200, text=PAGE + '<button><span>Посмотреть отклик</span></button>')
+        return httpx.Response(
+            200, text=PAGE + "<button><span>Посмотреть отклик</span></button>"
+        )
 
     with httpx.Client(transport=httpx.MockTransport(handle)) as client:
         assert apply_http(client, URL, "letter") == (False, False)

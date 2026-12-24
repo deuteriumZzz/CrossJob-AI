@@ -1,5 +1,5 @@
-from src.job import Job
-from src.job_sources.blacklist_filter import passes_blacklists
+from backend.jobs.blacklist import passes_blacklists
+from backend.jobs.job import Job
 
 
 def test_title_blacklist_checks_description_not_only_role():
@@ -11,7 +11,9 @@ def test_title_blacklist_checks_description_not_only_role():
         description="Служба по контракту от Мин. Обороны РФ.",
         source="avito",
     )
-    assert not passes_blacklists(job, {"title_blacklist": ["служба по контракту"]})
+    assert not passes_blacklists(
+        job, {"title_blacklist": ["служба по контракту"]}
+    )
 
 
 def test_title_blacklist_still_matches_role():
@@ -36,7 +38,9 @@ def test_locations_allowlist_does_not_zero_out_sources_without_location():
 
 
 def test_locations_allowlist_still_filters_sources_with_location():
-    job = Job(role="Python", company="Acme", location="Тбилиси", source="geekjob")
+    job = Job(
+        role="Python", company="Acme", location="Тбилиси", source="geekjob"
+    )
     assert not passes_blacklists(job, {"locations": ["Москва"]})
 
     job.location = "Москва"
@@ -73,7 +77,3 @@ def demo() -> None:
     test_locations_allowlist_still_filters_sources_with_location()
     test_habr_career_locations_allowlist_lets_remote_through()
     print("ok")
-
-
-if __name__ == "__main__":
-    demo()

@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from src.job_sources import llm_usage
-from src.job_sources.llm_provider import (
+from backend.ai import usage as llm_usage
+from backend.ai.provider import (
     PROVIDER_MODELS,
     _build_fallback_llms,
     get_active_provider,
@@ -31,7 +31,7 @@ def _reset_provider_override():
 
 def test_default_provider_is_openai():
     llm = get_chat_llm("sk-test")
-    assert type(llm).__name__ == "ChatOpenAI"
+    assert type(llm).__name__ == "CompatChat"
     assert llm.model_name == "gpt-4o-mini"
 
 
@@ -61,8 +61,8 @@ def test_openai_provider_uses_given_model():
 
 def test_deepseek_provider_uses_deepseek_base_url():
     llm = get_chat_llm("sk-test", provider="deepseek")
-    assert llm.model_name == "deepseek-chat"
-    assert llm.openai_api_base == "https://api.deepseek.com"
+    assert llm.model_name == "deepseek-flash"
+    assert llm.openai_api_base == "https://api.deepseek.com/v1"
 
 
 def test_nvidia_provider_uses_nvidia_base_url():
@@ -110,7 +110,7 @@ def test_provider_override_with_explicit_model():
 def test_explicit_call_argument_wins_over_override():
     set_provider_override("groq")
     llm = get_chat_llm("sk-test", provider="openai", model="gpt-4o")
-    assert type(llm).__name__ == "ChatOpenAI"
+    assert type(llm).__name__ == "CompatChat"
     assert llm.model_name == "gpt-4o"
 
 
@@ -118,7 +118,7 @@ def test_provider_override_reset_returns_to_config_default():
     set_provider_override("groq")
     set_provider_override(None)
     llm = get_chat_llm("sk-test")
-    assert type(llm).__name__ == "ChatOpenAI"
+    assert type(llm).__name__ == "CompatChat"
     assert llm.model_name == "gpt-4o-mini"
 
 
@@ -132,10 +132,19 @@ def test_get_active_provider_reflects_override():
 
 
 def test_provider_models_catalog_covers_known_providers():
-    assert set(PROVIDER_MODELS) == {"claude", "openai", "groq", "gemini", "deepseek", "nvidia"}
+    assert set(PROVIDER_MODELS) == {
+        "claude",
+        "openai",
+        "groq",
+        "gemini",
+        "deepseek",
+        "nvidia",
+    }
     for models in PROVIDER_MODELS.values():
         assert models
-        assert all("id" in m and "free" in m and "recommended" in m for m in models)
+        assert all(
+            "id" in m and "free" in m and "recommended" in m for m in models
+        )
         # Ровно одна рекомендованная модель на провайдера — иначе
         # корону в UI получит первая по списку, а не задуманная.
         assert sum(m["recommended"] for m in models) == 1
@@ -149,7 +158,7 @@ def test_claude_provider_uses_anthropic_base_url():
 
 def test_unknown_provider_falls_back_to_openai():
     llm = get_chat_llm("sk-test", provider="not-a-real-provider")
-    assert type(llm).__name__ == "ChatOpenAI"
+    assert type(llm).__name__ == "CompatChat"
 
 
 def test_falls_back_when_primary_provider_fails_to_build(monkeypatch):
@@ -158,7 +167,7 @@ def test_falls_back_when_primary_provider_fails_to_build(monkeypatch):
     не должен ронять весь вызов, если настроен рабочий фолбэк:
     падение при .invoke() ловит RunnableWithFallbacks, но падение
     при самой сборке модели раньше происходило до него."""
-    import src.job_sources.llm_provider as llm_provider_module
+    import backend.ai.provider as llm_provider_module
 
     real_build_llm = llm_provider_module._build_llm
 
@@ -172,11 +181,11 @@ def test_falls_back_when_primary_provider_fails_to_build(monkeypatch):
 
     result = get_chat_llm("gsk-test", provider="groq")
     primary = result.runnable if hasattr(result, "runnable") else result
-    assert type(primary).__name__ == "ChatOpenAI"
+    assert type(primary).__name__ == "CompatChat"
 
 
 def test_reraises_when_primary_provider_fails_and_no_fallback(monkeypatch):
-    import src.job_sources.llm_provider as llm_provider_module
+    import backend.ai.provider as llm_provider_module
 
     def fake_build_llm(provider, api_key, model, base_url, temperature):
         raise ModuleNotFoundError("No module named 'langchain_groq'")
@@ -199,12 +208,3 @@ def test_fallback_depth_tries_every_free_model_of_a_provider():
     free_groq_models = [m["id"] for m in PROVIDER_MODELS["groq"] if m["free"]]
     assert len(fallbacks) == len(free_groq_models)
     assert [llm.model_name for llm in fallbacks] == free_groq_models
-
-
-if __name__ == "__main__":
-    test_default_provider_is_openai()
-    test_openai_provider_uses_given_model()
-    test_deepseek_provider_uses_deepseek_base_url()
-    test_nvidia_provider_uses_nvidia_base_url()
-    test_fallback_depth_tries_every_free_model_of_a_provider()
-    print("All tests passed.")

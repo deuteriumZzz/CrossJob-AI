@@ -2,7 +2,11 @@ import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from src.scheduler_state import get_next_run, load_state, record_run_result
+from backend.scheduling.state import (
+    get_next_run,
+    load_state,
+    record_run_result,
+)
 
 
 def test_get_next_run_is_none_before_first_run():
@@ -45,10 +49,3 @@ def test_record_run_result_stores_error_and_keeps_other_sources():
         assert state["headhunter"]["status"] == "ok"
         assert state["geekjob"]["status"] == "error"
         assert state["geekjob"]["last_error"] == "boom"
-
-
-if __name__ == "__main__":
-    test_get_next_run_is_none_before_first_run()
-    test_record_run_result_then_get_next_run()
-    test_record_run_result_stores_error_and_keeps_other_sources()
-    print("All tests passed.")

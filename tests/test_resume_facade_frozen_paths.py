@@ -12,11 +12,11 @@ import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from src.libs.resume_and_cover_builder.config import global_config
-from src.libs.resume_and_cover_builder.resume_facade import ResumeFacade
+from backend.resume.builder.config import global_config
+from backend.resume.builder.resume_facade import ResumeFacade
 
 LIB_DIR = (
-    Path(__file__).resolve().parent.parent / "src" / "libs" / "resume_and_cover_builder"
+    Path(__file__).resolve().parent.parent / "backend" / "resume" / "builder"
 )
 BUNDLED_SUBDIRS = [
     "resume_style",
@@ -38,7 +38,9 @@ def _build_facade() -> None:
 
 def test_resolves_prompt_and_style_paths_from_source_layout():
     _build_facade()
-    cover_letter_path = global_config.STRINGS_MODULE_COVER_LETTER_JOB_DESCRIPTION_PATH
+    cover_letter_path = (
+        global_config.STRINGS_MODULE_COVER_LETTER_JOB_DESCRIPTION_PATH
+    )
     assert global_config.STRINGS_MODULE_RESUME_PATH.exists()
     assert global_config.STRINGS_MODULE_RESUME_JOB_DESCRIPTION_PATH.exists()
     assert cover_letter_path.exists()
@@ -50,7 +52,7 @@ def test_resolves_prompt_and_style_paths_from_simulated_frozen_bundle(
 ):
     with tempfile.TemporaryDirectory() as tmp:
         bundle = Path(tmp) / "bundle"
-        dest_base = bundle / "src" / "libs" / "resume_and_cover_builder"
+        dest_base = bundle / "backend" / "resume" / "builder"
         for sub in BUNDLED_SUBDIRS:
             shutil.copytree(
                 LIB_DIR / sub,
@@ -65,7 +67,9 @@ def test_resolves_prompt_and_style_paths_from_simulated_frozen_bundle(
             global_config.STRINGS_MODULE_COVER_LETTER_JOB_DESCRIPTION_PATH
         )
         assert global_config.STRINGS_MODULE_RESUME_PATH.exists()
-        assert global_config.STRINGS_MODULE_RESUME_JOB_DESCRIPTION_PATH.exists()
+        assert (
+            global_config.STRINGS_MODULE_RESUME_JOB_DESCRIPTION_PATH.exists()
+        )
         assert cover_letter_path.exists()
         assert global_config.STYLES_DIRECTORY.exists()
         assert str(bundle) in str(global_config.STRINGS_MODULE_RESUME_PATH)

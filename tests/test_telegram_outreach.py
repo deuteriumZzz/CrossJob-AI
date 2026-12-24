@@ -4,10 +4,10 @@
 
 from datetime import datetime
 
-from src.job_sources.apply_pacing import within_active_hours
-from src.job_sources.telegram.client import normalize_channel
-from src.job_sources.telegram.contact import extract_contact
-from src.job_sources.telegram_conversations import TelegramConversations
+from backend.contacts.telegram_conversations import TelegramConversations
+from backend.platforms.common.apply_pacing import within_active_hours
+from backend.platforms.telegram.client import normalize_channel
+from backend.platforms.telegram.contact import extract_contact
 
 
 def test_extract_contact_single_mention():
@@ -44,7 +44,9 @@ def test_telegram_conversations_roundtrip(tmp_path):
     store = TelegramConversations(tmp_path / "telegram_conversations.json")
 
     assert store.already_contacted("hr_ivan") is False
-    store.record_outbound("hr_ivan", "Здравствуйте!", job_link="https://t.me/x/1")
+    store.record_outbound(
+        "hr_ivan", "Здравствуйте!", job_link="https://t.me/x/1"
+    )
     assert store.already_contacted("hr_ivan") is True
     assert store.sent_today_count() == 1
 
@@ -75,17 +77,12 @@ def test_resume_attachment_is_in_history_but_not_daily_outreach(tmp_path):
     assert len(store.get("hr_ivan")["messages"]) == 2
     assert store.sent_today_count() == 1
 
-    store.dismiss_local("hr_ivan")
-    assert store.sent_today_count() == 1
-
 
 def test_legacy_resume_attachment_does_not_count_as_outreach(tmp_path):
     store = TelegramConversations(tmp_path / "telegram_conversations.json")
     store.record_outbound("hr_ivan", "Здравствуйте!")
     store.record_outbound("hr_ivan", "Отправлено резюме (old.pdf)")
 
-    assert store.sent_today_count() == 1
-    store.dismiss_local("hr_ivan")
     assert store.sent_today_count() == 1
 
 
@@ -104,12 +101,3 @@ def test_deleting_dialog_keeps_daily_outreach_count_without_resume(tmp_path):
 
     assert store.get("hr_ivan") is None
     assert store.sent_today_count() == 1
-
-
-if __name__ == "__main__":
-    test_extract_contact_single_mention()
-    test_extract_contact_ignores_self_channel_mention()
-    test_extract_contact_ambiguous_returns_none()
-    test_normalize_channel_accepts_links_and_usernames()
-    test_within_active_hours()
-    print("OK")

@@ -1,10 +1,19 @@
 import json
 
-from src.job_sources.http_session import load_session, save_session_cookies
+from backend.platforms.common.http_session import (
+    load_session,
+    save_session_cookies,
+)
 
 
 def cookie(value, name="session"):
-    return {"name": name, "value": value, "domain": ".geekjob.ru", "path": "/", "secure": True}
+    return {
+        "name": name,
+        "value": value,
+        "domain": ".geekjob.ru",
+        "path": "/",
+        "secure": True,
+    }
 
 
 def test_http_session_persists_rotated_cookies(tmp_path):

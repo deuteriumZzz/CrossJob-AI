@@ -1,4 +1,4 @@
-from src.job_sources.html_report import render_applications_html
+from backend.jobs.html_report import render_applications_html
 
 
 def _entry(status: str, external_id: str) -> dict:
@@ -28,8 +28,3 @@ def test_skipped_easy_apply_failed_goes_into_skipped_bucket():
     assert "1 записей" in html
     assert "2 пропущено" in html
     assert "status-skipped_easy_apply_failed" in html
-
-
-if __name__ == "__main__":
-    test_skipped_easy_apply_failed_goes_into_skipped_bucket()
-    print("All tests passed.")

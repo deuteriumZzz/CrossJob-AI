@@ -1,0 +1,50 @@
+/* Сайты компаний: тёплая золотая тема площадки и карточка-заглушка
+   «Золотые песочные часы». Подключается после linkedin.css; перебивает
+   высоту карточки (теперь пропорции 1344/756) и задаёт токены темы. */
+
+html[data-src=sites][data-theme=dark]{
+  --bg-0:#0c1117;--bg-1:#111821;--page:#070b10;
+  --s1:#151c24;--s2:#1d2631;--s3:#27323e;
+  --hair:rgba(230,186,110,.13);--strong:rgba(230,186,110,.22);
+  --t1:#F7F0E4;--t2:#B3AA98;--t3:#7C7465;
+  --red:#E0A24C;--red-h:#EEB869;--red-dim:rgba(224,162,76,.14);--red-glow:rgba(224,162,76,.4);
+  --queue:#FFC857;--queue-dim:rgba(255,200,87,.08);--queue-bd:rgba(255,200,87,.32);
+  --glass:rgba(14,19,25,.64);--glass-bd:rgba(230,186,110,.17);--gloss:rgba(255,235,190,.08);
+  color-scheme:dark;
+}
+html[data-src=sites][data-theme=dark] .swb[data-src=sites].on{
+  background:#3A2A14;color:#FFF4DF;
+  box-shadow:0 0 0 1px rgba(232,184,110,.55),0 4px 16px rgba(226,162,74,.28);
+}
+html[data-src=sites][data-theme=dark] .swb[data-src=sites].on .swi{color:#F2C879}
+
+/* ---------- карточка-сцена ---------- */
+.sites-card{
+  position:relative;width:100%;height:338px;border-radius:26px;overflow:hidden;
+  background:#080c10;cursor:pointer;isolation:isolate;outline:none;
+  font-family:var(--f);-webkit-tap-highlight-color:transparent;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 16px 40px rgba(0,0,0,.45);
+  animation:siCardIn .5s var(--spring);
+}
+@keyframes siCardIn{from{opacity:0;transform:translateY(10px) scale(.986)}}
+
+.si-stage{position:absolute;inset:0;display:block;outline:none}
+.si-stage:focus-visible{box-shadow:inset 0 0 0 2px var(--red);border-radius:26px}
+.si-root{position:absolute;inset:0}
+.si-root .si-svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.si-fallback{position:absolute;inset:0;display:grid;place-items:center;color:#B3AA98;font:600 13px var(--f)}
+
+/* шапка — оверлей на сцене */
+
+/* причина отказа — всплывающая плашка над сценой */
+.si-why{
+  position:absolute;left:50%;top:40%;translate:-50% -100%;max-width:190px;padding:6px 10px;border-radius:12px;
+  background:rgba(26,10,12,.84);border:1px solid rgba(255,70,82,.5);color:#ffb8bd;
+  font:500 11px/1.3 var(--f);text-align:center;white-space:normal;
+  box-shadow:0 8px 20px rgba(0,0,0,.4);
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  animation:whyUp 1.7s var(--ease) forwards;
+}
+@media (min-width:1024px){
+  .sites-card{height:440px}
+}

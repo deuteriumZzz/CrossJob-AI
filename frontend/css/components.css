@@ -1,0 +1,155 @@
+/* ---------- переключатель площадок ---------- */
+.plats{position:relative;display:flex;gap:2px;padding:5px;border-radius:20px;background:var(--bg-1);border:1px solid var(--hair);overflow-x:auto;scrollbar-width:none;margin-bottom:6px}
+.plats::-webkit-scrollbar{display:none}
+.plats button{position:relative;z-index:1;flex:1 0 auto;display:flex;align-items:center;justify-content:center;gap:7px;height:42px;padding:0 12px;border-radius:15px;font-size:13.5px;font-weight:600;color:var(--t2);white-space:nowrap;transition:color .25s}
+.plats button[aria-selected=true]{color:var(--t1)}
+#set [data-platform-auth] .row{padding:4px 0}
+#set [data-platform-auth] .hint{margin:0}
+.soon{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:34px 22px;border-radius:24px;border:1.5px dashed var(--strong);background:var(--s1)}
+.soon b{font:600 18px var(--fd);color:var(--t1)}
+
+/* ---------- разделы с контуром: видно, где начинается и кончается ---------- */
+#set .wrap>section>.card{border:1px solid var(--strong);box-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 8px 24px rgba(0,0,0,.18)}
+#set .wrap>section>.cap{padding-left:4px}
+
+/* ---------- светлая тема ---------- */
+[data-theme=light] #set .wrap>section>.card{border-color:#E2E2E8;box-shadow:0 1px 2px rgba(20,20,40,.04),0 8px 24px rgba(20,20,40,.06)}
+[data-theme=light] .plats{background:#ECECF0}
+[data-theme=light] .tg:not([aria-checked=true]){background:#E3E3E8;box-shadow:inset 0 0 0 1px rgba(0,0,0,.06)}
+[data-theme=light] .tg i{box-shadow:0 2px 5px rgba(0,0,0,.18)}
+[data-theme=light] .ch{background:#F2F2F5}
+[data-theme=light] .ch.night{background:#E6E8F2}
+[data-theme=light] .ch.on{color:#fff}
+[data-theme=light] .mini{background:#fff;border-color:#E6E6EB;box-shadow:0 4px 14px rgba(20,20,40,.05)}
+[data-theme=light] .mini::after{opacity:.14}
+[data-theme=light] .dk{background:#fff;border-color:#E6E6EB}
+[data-theme=light] .chip:not(.on),[data-theme=light] .field{background:#fff;border-color:#E2E2E8}
+[data-theme=light] .ring circle{stroke:#E8E8EE}
+#set .cap > svg:first-child {--icon-accent:color-mix(in srgb,var(--cc,#8E8E93) 65%,var(--t1))}
+#stats .mini {
+  animation:none;
+  border-radius:14px;
+  box-shadow:none;
+  transition:border-color 150ms var(--ease),background-color 150ms var(--ease);
+}
+#stats .mini::after {content:none}
+#stats .mini:is(:hover,:active,:focus-visible) {
+  transform:none;
+  border-color:var(--strong);
+  background:var(--s2);
+}
+
+/* Фирменные знаки провайдеров */
+
+/* Цепочка сетей в листе «Нейросеть» */
+
+/* Phosphor: заливка вместо обводки */
+svg.i.ph{fill:currentColor;stroke:none}
+svg.i.ph [opacity]{opacity:.28}
+
+/* Единые скруглённые подсветки строк/фолдов/списков: без квадратных полос на hover, active и focus */
+.row.tap, .ar{ position: relative; isolation: isolate; }
+.row.tap::before, .ar::before{
+  content: "";
+  position: absolute;
+  inset: 2px 6px;
+  border-radius: 14px;
+  background: transparent;
+  pointer-events: none;
+  z-index: -1;
+  transition: background .18s var(--ease), box-shadow .18s var(--ease);
+}
+@media (hover: hover) {
+  .row.tap:hover{ background: transparent !important; }
+  .row.tap:hover::before{ background: var(--s2); }
+}
+.row.tap:active, .ar:active{ background: transparent !important; }
+.row.tap:active::before, .ar:active::before{ background: var(--s2); }
+.row.tap:focus-visible, .ar:focus-visible{
+  outline: none;
+}
+.row.tap:focus-visible::before, .ar:focus-visible::before{
+  background: var(--s2);
+  box-shadow: 0 0 0 2px var(--red);
+}
+.lnk{ border-radius: 6px; }
+
+/* Официальные фирменные значки площадок и AI-провайдеров. */
+.cj-brand {
+  display: block;
+  flex: none;
+  object-fit: contain;
+  border-radius: 6px;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+/* Главная: переключатель площадок — значок в светлом чипе, чтобы
+   фирменный цвет не сливался с цветной активной таблеткой. */
+.swb .swi {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  padding: 2px;
+  background: rgba(255, 255, 255, .07);
+  transition: background .35s var(--spring), box-shadow .35s var(--spring), transform .35s var(--spring);
+}
+.swb .swi .cj-brand { width: 20px; height: 20px; border-radius: 6px; }
+.swb .swi svg { width: 18px; height: 18px; }
+.swb.on .swi {
+  background: rgba(255, 255, 255, .95);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .22);
+  transform: scale(1.02);
+}
+.swb:hover .swi { transform: translateY(-1px) scale(1.05); }
+.swb.on:hover .swi { transform: scale(1.05); }
+[data-theme="light"] .swb .swi { background: rgba(20, 20, 40, .06); }
+[data-theme="light"] .swb.on .swi { background: #fff; }
+.swb.on[data-src=sites] .swi, [data-theme="light"] .swb.on[data-src=sites] .swi { background: none; box-shadow: none; } /* глобус круглый — без подложки */
+
+/* Заголовки карточек площадок на Главной. */
+.pane-brand {
+  display: inline-grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 8px;
+  padding: 2px;
+  margin-right: 8px;
+  vertical-align: -5px;
+  background: rgba(255, 255, 255, .07);
+  border: 1px solid rgba(255, 255, 255, .1);
+}
+.pane-brand .cj-brand { width: 19px; height: 19px; border-radius: 5px; }
+.pane-brand svg { width: 17px; height: 17px; }
+.habr-card .pane-brand { background: rgba(101, 163, 190, .16); border-color: rgba(101, 163, 190, .35); }
+.linkedin-card .pane-brand { background: rgba(10, 102, 194, .22); border-color: rgba(47, 143, 255, .4); }
+.avito-card .pane-brand { background: rgba(0, 170, 255, .14); border-color: rgba(0, 170, 255, .35); }
+.geekjob-card .pane-brand { background: rgba(101, 183, 98, .15); border-color: rgba(101, 183, 98, .35); }
+.getmatch-card .pane-brand { background: rgba(255, 233, 83, .15); border-color: rgba(255, 233, 83, .35); }
+@media (prefers-reduced-motion: reduce) {
+  .swb .swi, .swb:hover .swi, .swb.on .swi { transition: none; transform: none; }
+}
+
+/* Settings section hierarchy */
+#set .wrap.set {
+  gap: 24px;
+}
+
+#layer .query-form {
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+
+#layer .query-form .field {
+  flex: 1 1 190px;
+}
+
+#layer .query-form .btn {
+  height: auto;
+  min-height: 44px;
+}
+
+#layer #ql {
+  border-color: var(--strong);
+}

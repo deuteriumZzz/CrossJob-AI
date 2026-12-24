@@ -102,7 +102,7 @@ interests:
 
 # self_identification/legal_authorization/work_preferences/availability/
 # salary_expectations были здесь раньше (перенесены из шаблона под
-# американские анкеты Easy Apply), но src/resume_schemas/resume.py
+# американские анкеты Easy Apply), но backend/resume/schemas/resume.py
 # читает только 8 полей выше — эти блоки нигде не используются.
 # LinkedIn-специфичные поля живут отдельно, в
 # job_application_profile.yaml (JobApplicationProfile), где они

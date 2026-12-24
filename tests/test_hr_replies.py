@@ -1,14 +1,15 @@
-import json
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import main
-from src.job import Job
-from src.job_sources.applied_log import AppliedLog, effective_stage
-from src.job_sources.hr_replies import DraftStore, due_follow_ups
-from src.job_sources.telegram_conversations import TelegramConversations
-from tests.test_webui_api import client  # noqa: F401  (fixture)
+from backend.contacts import drafts as drafts_module
+from backend.contacts.drafts import DraftStore
+from backend.contacts.telegram_conversations import TelegramConversations
+from backend.core import config_validator, constants
+from backend.jobs.applied_log import AppliedLog, effective_stage
+from backend.jobs.job import Job
+from backend.outreach import draft_sender, telegram_replies
+from backend.outreach.follow_ups import due_follow_ups
 
 
 def _setup(tmp: str):
@@ -17,8 +18,10 @@ def _setup(tmp: str):
     data.mkdir()
     out.mkdir()
     secrets = data / "secrets.yaml"
-    secrets.write_text("telegram:\n  api_id: 1\n  api_hash: h\n", encoding="utf-8")
-    (data / main.RESUME_PDF).write_bytes(b"%PDF fake")
+    secrets.write_text(
+        "telegram:\n  api_id: 1\n  api_hash: h\n", encoding="utf-8"
+    )
+    (data / constants.RESUME_PDF).write_bytes(b"%PDF fake")
     params = {
         "dataFolder": data,
         "outputFileDirectory": out,
@@ -41,14 +44,20 @@ def _setup(tmp: str):
 def test_question_gets_draft_and_stage(monkeypatch):
     with tempfile.TemporaryDirectory() as tmp:
         params, log, conversations = _setup(tmp)
-        monkeypatch.setattr(main, "classify_reply", lambda t, k: "question")
-        monkeypatch.setattr(main, "generate_reply", lambda *a, **k: "От 250 000 ₽.")
+        monkeypatch.setattr(
+            telegram_replies, "classify_reply", lambda t, k: "question"
+        )
+        monkeypatch.setattr(
+            telegram_replies, "generate_reply", lambda *a, **k: "От 250 000 ₽."
+        )
 
-        main._react_to_hr_reply(
+        telegram_replies._react_to_hr_reply(
             params, "key", conversations.get("hr_anna"), "Ваши ожидания?"
         )
 
-        drafts = DraftStore(params["outputFileDirectory"] / main.HR_DRAFTS_FILE)
+        drafts = DraftStore(
+            params["outputFileDirectory"] / drafts_module.HR_DRAFTS_FILE
+        )
         [(code, draft)] = drafts.all().items()
         assert draft["contact"] == "hr_anna"
         assert draft["text"] == "От 250 000 ₽."
@@ -61,21 +70,27 @@ def test_question_gets_draft_and_stage(monkeypatch):
 def test_interest_marks_interview_without_draft(monkeypatch):
     with tempfile.TemporaryDirectory() as tmp:
         params, log, conversations = _setup(tmp)
-        monkeypatch.setattr(main, "classify_reply", lambda t, k: "interest")
+        monkeypatch.setattr(
+            telegram_replies, "classify_reply", lambda t, k: "interest"
+        )
 
-        main._react_to_hr_reply(
+        telegram_replies._react_to_hr_reply(
             params, "key", conversations.get("hr_anna"), "Созвонимся завтра?"
         )
 
         entry = log.find_by_source_and_external_id("telegram", "1")
         assert effective_stage(entry) == "interview"
-        assert not DraftStore(params["outputFileDirectory"] / main.HR_DRAFTS_FILE).all()
+        assert not DraftStore(
+            params["outputFileDirectory"] / drafts_module.HR_DRAFTS_FILE
+        ).all()
 
 
 def test_send_hr_draft_sends_and_records(monkeypatch):
     with tempfile.TemporaryDirectory() as tmp:
         params, _, conversations = _setup(tmp)
-        drafts = DraftStore(params["outputFileDirectory"] / main.HR_DRAFTS_FILE)
+        drafts = DraftStore(
+            params["outputFileDirectory"] / drafts_module.HR_DRAFTS_FILE
+        )
         code = drafts.add("hr_anna", "Черновик", "reply", "")
         delivered: list[tuple] = []
 
@@ -92,16 +107,18 @@ def test_send_hr_draft_sends_and_records(monkeypatch):
             def send_message(self, contact, text):
                 delivered.append((contact, text))
 
-        monkeypatch.setattr(main, "TelegramSourceClient", _Client)
+        monkeypatch.setattr(draft_sender, "TelegramSourceClient", _Client)
 
-        result = main.send_hr_draft(params, code, "Исправленный текст")
+        result = draft_sender.send_hr_draft(params, code, "Исправленный текст")
 
         assert result == "Отправлено @hr_anna."
         assert delivered == [("hr_anna", "Исправленный текст")]
         assert drafts.all() == {}
         reloaded = TelegramConversations(conversations.path)
-        assert reloaded.get("hr_anna")["messages"][-1]["text"] == ("Исправленный текст")
-        assert "не найден" in main.send_hr_draft(params, code)
+        assert reloaded.get("hr_anna")["messages"][-1]["text"] == (
+            "Исправленный текст"
+        )
+        assert "не найден" in draft_sender.send_hr_draft(params, code)
 
 
 def test_new_draft_for_same_contact_replaces_old():
@@ -136,8 +153,8 @@ def test_due_follow_ups():
     assert due_follow_ups(convs, 0, now) == []
 
 
-def test_outreach_settings_roundtrip(client):  # noqa: F811
-    from src.webui import api as webapi
+def test_outreach_settings_roundtrip(client):
+    from backend.api import context
 
     s = client.get("/api/settings/outreach").json()
     assert s["email_connected"] is False
@@ -162,8 +179,8 @@ def test_outreach_settings_roundtrip(client):  # noqa: F811
     assert (s["skip_us_only"], s["skip_europe_only"]) == (False, True)
     assert s["hunter_preview"] == "hunt…3456"
 
-    ctx = webapi.get_ctx()
-    secrets = main.ConfigValidator.load_yaml(ctx.secrets_file)
+    ctx = context.get_ctx()
+    secrets = config_validator.ConfigValidator.load_yaml(ctx.secrets_file)
     assert secrets["email"]["app_password"] == "abcdefghijklmnop"
     assert ctx.config["direct"]["follow_up_days"] == 5
     assert ctx.config["direct"]["send_hours_enabled"] is False
@@ -171,10 +188,10 @@ def test_outreach_settings_roundtrip(client):  # noqa: F811
     assert "abcdefgh" not in str(client.get("/api/settings/outreach").json())
 
 
-def test_hr_drafts_queue_endpoint(client):  # noqa: F811
-    from src.webui import api as webapi
+def test_hr_drafts_queue_endpoint(client):
+    from backend.api import context
 
-    ctx = webapi.get_ctx()
+    ctx = context.get_ctx()
     ctx.applied_log.record(
         Job(
             role="Dev",
@@ -189,15 +206,19 @@ def test_hr_drafts_queue_endpoint(client):  # noqa: F811
         8,
         [],
     )
-    drafts = DraftStore(ctx.output_folder / main.HR_DRAFTS_FILE)
+    drafts = DraftStore(ctx.output_folder / drafts_module.HR_DRAFTS_FILE)
     drafts.add("hr_anna", "Ответ", "reply", "https://t.me/jobs/9")
-    drafts.add("hr@acme.io", "Письмо", "email", "https://t.me/jobs/9", channel="email")
+    drafts.add(
+        "hr@acme.io", "Письмо", "email", "https://t.me/jobs/9", channel="email"
+    )
     items = client.get("/api/hr-drafts").json()
     assert {(i["channel"], i["company"]) for i in items} == {
         ("telegram", "Acme"),
         ("email", "Acme"),
     }
-    names = [c["name"] for c in client.get("/api/status").json()["chat_checks"]]
+    names = [
+        c["name"] for c in client.get("/api/status").json()["chat_checks"]
+    ]
     assert "check_email_replies" in names and "check_telegram_replies" in names
 
 
@@ -205,7 +226,8 @@ def test_company_email_language_by_domain_and_text():
     """Русское письмо — компаниям из России/СНГ, даже с латинским
     названием (домен .ru/.kz/.by, текст вакансии по-русски); остальным —
     английское."""
-    from src.job_sources.hr_replies import _cis_company, _looks_russian
+    from backend.core.language import looks_russian as _looks_russian
+    from backend.outreach.message_writer import _cis_company
 
     assert _cis_company({"website": "https://kaspi.kz/", "contacts": []})
     assert _cis_company(
@@ -225,13 +247,14 @@ def test_build_contact_footer_prefers_resume_over_manual_override():
     только когда явно заполнено; пусто и там, и там — просто нет в
     подписи, ничего не выдумывается. Формат — email/телефон на первой
     строке без подписи, Telegram/GitHub/LinkedIn на второй с лейблом."""
-    from src.job_sources.hr_replies import build_contact_footer
+    from backend.outreach.message_writer import build_contact_footer
 
     with tempfile.TemporaryDirectory() as tmp:
         data = Path(tmp)
         secrets = data / "secrets.yaml"
         secrets.write_text(
-            "email:\n  address: me@gmail.com\n" "github:\n  username: deuteriumZzz\n",
+            "email:\n  address: me@gmail.com\n"
+            "github:\n  username: deuteriumZzz\n",
             encoding="utf-8",
         )
         resume_yaml = data / "plain_text_resume.yaml"
@@ -245,15 +268,15 @@ def test_build_contact_footer_prefers_resume_over_manual_override():
             "dataFolder": data,
             "direct": {
                 "candidate_linkedin": "linkedin.com/in/override",
-                "candidate_telegram": "t.me/dmitry_kaizen",
-                "candidate_whatsapp": "+7 953 759 35 71",
+                "candidate_telegram": "t.me/ivan_dev",
+                "candidate_whatsapp": "+7 900 000 00 00",
             },
         }
         footer = build_contact_footer(params, data / "resume.pdf")
         lines = footer.split("\n")
-        assert lines[0] == "me@gmail.com | +7 953 759 35 71"
+        assert lines[0] == "me@gmail.com | +7 900 000 00 00"
         assert lines[1] == (
-            "Telegram: @dmitry_kaizen | GitHub: github.com/deuteriumZzz"
+            "Telegram: @ivan_dev | GitHub: github.com/deuteriumZzz"
             " | LinkedIn: linkedin.com/in/override"
         )
         # Ручное поле явно заполнено — побеждает над резюме.
@@ -266,12 +289,14 @@ def test_personal_info_ignores_unfilled_template_placeholders():
     отправленном письме, где такой плейсхолдер утёк прямо в подпись.
     Значение целиком в квадратных скобках должно считаться отсутствующим,
     не настоящим ответом."""
-    from src.job_sources.hr_replies import build_contact_footer
+    from backend.outreach.message_writer import build_contact_footer
 
     with tempfile.TemporaryDirectory() as tmp:
         data = Path(tmp)
         secrets = data / "secrets.yaml"
-        secrets.write_text("email:\n  address: me@gmail.com\n", encoding="utf-8")
+        secrets.write_text(
+            "email:\n  address: me@gmail.com\n", encoding="utf-8"
+        )
         resume_yaml = data / "plain_text_resume.yaml"
         resume_yaml.write_text(
             "personal_information:\n"
@@ -297,14 +322,14 @@ def test_strip_model_signoff_removes_leaked_contacts():
     всё же нарушила (наблюдалось на реальном письме), обрезаем с начала
     абзаца, где всплыл email или телефон кандидата, а не оставляем как
     есть рядом с нашим собственным footer."""
-    from src.job_sources.hr_replies import _strip_model_signoff
+    from backend.outreach.message_writer import _strip_model_signoff
 
     text = (
         "I'm available for a call this week.\n\n"
-        "Best regards,\nDmitry Vologdin\n"
-        "You can reach me at me@gmail.com or +7 953 759 35 71."
+        "Best regards,\nIvan Petrov\n"
+        "You can reach me at me@gmail.com or +7 900 000 00 00."
     )
-    cleaned = _strip_model_signoff(text, ["me@gmail.com", "+7 953 759 35 71"])
+    cleaned = _strip_model_signoff(text, ["me@gmail.com", "+7 900 000 00 00"])
     assert cleaned == "I'm available for a call this week."
     assert "me@gmail.com" not in cleaned
 
@@ -313,80 +338,37 @@ def test_strip_model_signoff_removes_leaked_contacts():
     assert _strip_model_signoff(clean_text, ["me@gmail.com"]) == clean_text
 
 
-def test_due_hh_reminders_skips_viewed_and_already_reminded():
-    from src.job_sources.hr_replies import due_hh_reminders, hh_reminder_text
-
-    now = datetime.now(timezone.utc)
-    old = (now - timedelta(days=10)).isoformat()
-    recent = (now - timedelta(days=1)).isoformat()
-    entries = [
-        {  # молчат достаточно долго — кандидат
-            "external_id": "1",
-            "title": "Python разработчик",
-            "applied_at": old,
-            "last_known_state": None,
-        },
-        {  # ещё рано — только день прошёл
-            "external_id": "2",
-            "title": "Backend Dev",
-            "applied_at": recent,
-            "last_known_state": None,
-        },
-        {  # просмотрели, но молчат неделю — тоже напоминаем
-            "external_id": "3",
-            "title": "Dev",
-            "applied_at": old,
-            "last_known_state": "Просмотрен",
-        },
-        {  # отказ — не молчание
-            "external_id": "6",
-            "title": "Dev",
-            "applied_at": old,
-            "last_known_state": "Отказ",
-        },
-        {  # уже напоминали — не повторяем
-            "external_id": "4",
-            "title": "Dev",
-            "applied_at": old,
-            "last_known_state": None,
-            "reminder_sent_at": old,
-        },
-        {  # вакансию HH пометил архивной — напоминать бессмысленно
-            "external_id": "5",
-            "title": "Dev",
-            "applied_at": old,
-            "last_known_state": "Вакансия в архиве",
-        },
-    ]
-    due = due_hh_reminders(entries, days=7, now=now)
-    assert [e["external_id"] for e in due] == ["1", "3"]
-    assert "Python разработчик" in hh_reminder_text(due[0])
-
-    assert due_hh_reminders(entries, days=0, now=now) == []
-
-
 def test_greeting_time_phrase_follows_moscow_hour():
     from zoneinfo import ZoneInfo
 
-    from src.job_sources.hr_replies import greeting_time_phrase
+    from backend.outreach.message_writer import greeting_time_phrase
 
     tz = ZoneInfo("Europe/Moscow")
-    assert greeting_time_phrase(datetime(2026, 1, 1, 8, 0, tzinfo=tz)) == "доброе утро"
-    assert greeting_time_phrase(datetime(2026, 1, 1, 14, 0, tzinfo=tz)) == "добрый день"
     assert (
-        greeting_time_phrase(datetime(2026, 1, 1, 20, 0, tzinfo=tz)) == "добрый вечер"
+        greeting_time_phrase(datetime(2026, 1, 1, 8, 0, tzinfo=tz))
+        == "доброе утро"
+    )
+    assert (
+        greeting_time_phrase(datetime(2026, 1, 1, 14, 0, tzinfo=tz))
+        == "добрый день"
+    )
+    assert (
+        greeting_time_phrase(datetime(2026, 1, 1, 20, 0, tzinfo=tz))
+        == "добрый вечер"
     )
     assert greeting_time_phrase(datetime(2026, 1, 1, 3, 0, tzinfo=tz)) == ""
     # UTC-момент, который в Москве уже день (+3ч: 11:30 -> 14:30) —
     # считается по Москве, а не по UTC/локальному времени сервера.
     assert (
-        greeting_time_phrase(datetime(2026, 1, 1, 11, 30, tzinfo=ZoneInfo("UTC")))
+        greeting_time_phrase(
+            datetime(2026, 1, 1, 11, 30, tzinfo=ZoneInfo("UTC"))
+        )
         == "добрый день"
     )
 
 
 def test_fit_telegram_length_cuts_at_sentence_boundary():
-    from src.job_sources.hr_replies import (
+    from backend.outreach.message_writer import (
         _TELEGRAM_MESSAGE_LIMIT,
         _fit_telegram_length,
     )
@@ -411,7 +393,7 @@ def test_company_email_uses_vacancy_text_and_adds_link(monkeypatch):
     import pdfminer.high_level
     from langchain_core.runnables import RunnableLambda
 
-    from src.job_sources import hr_replies
+    from backend.outreach import message_writer
 
     prompts: list[str] = []
 
@@ -425,10 +407,16 @@ def test_company_email_uses_vacancy_text_and_adds_link(monkeypatch):
 
             return RunnableLambda(answer)
 
-    monkeypatch.setattr(hr_replies, "get_chat_llm", lambda *a, **k: FakeLLM())
-    monkeypatch.setattr(hr_replies, "humanize", lambda text, key: text)
-    monkeypatch.setattr(hr_replies, "build_contact_footer", lambda *a: "me@gmail.com")
-    monkeypatch.setattr(hr_replies, "_candidate_own_contacts", lambda p: [])
+    monkeypatch.setattr(
+        message_writer, "get_chat_llm", lambda *a, **k: FakeLLM()
+    )
+    monkeypatch.setattr(message_writer, "humanize", lambda text, key: text)
+    monkeypatch.setattr(
+        message_writer, "build_contact_footer", lambda *a: "me@gmail.com"
+    )
+    monkeypatch.setattr(
+        message_writer, "_candidate_own_contacts", lambda p: []
+    )
     monkeypatch.setattr(pdfminer.high_level, "extract_text", lambda p: "CV")
 
     card = {
@@ -443,7 +431,7 @@ def test_company_email_uses_vacancy_text_and_adds_link(monkeypatch):
             }
         ],
     }
-    letter = hr_replies.generate_company_email(
+    letter = message_writer.generate_company_email(
         Path("cv.pdf"), "Dmitry", "Python Developer", card, "", "key", {}
     )
     assert "Need FastAPI and {Kafka}" in prompts[0]
@@ -453,7 +441,7 @@ def test_company_email_uses_vacancy_text_and_adds_link(monkeypatch):
     )
 
     del card["vacancies"][0]["link"]
-    letter = hr_replies.generate_company_email(
+    letter = message_writer.generate_company_email(
         Path("cv.pdf"), "Dmitry", "Python Developer", card, "", "key", {}
     )
     assert "Job posting" not in letter["text"]
@@ -466,7 +454,7 @@ def test_company_email_does_not_leak_hashtags_from_telegram_title(monkeypatch):
     import pdfminer.high_level
     from langchain_core.runnables import RunnableLambda
 
-    from src.job_sources import hr_replies
+    from backend.outreach import message_writer
 
     prompts: list[str] = []
 
@@ -478,18 +466,24 @@ def test_company_email_does_not_leak_hashtags_from_telegram_title(monkeypatch):
 
             return RunnableLambda(answer)
 
-    monkeypatch.setattr(hr_replies, "get_chat_llm", lambda *a, **k: FakeLLM())
-    monkeypatch.setattr(hr_replies, "humanize", lambda text, key: text)
-    monkeypatch.setattr(hr_replies, "build_contact_footer", lambda *a: "")
-    monkeypatch.setattr(hr_replies, "_candidate_own_contacts", lambda p: [])
+    monkeypatch.setattr(
+        message_writer, "get_chat_llm", lambda *a, **k: FakeLLM()
+    )
+    monkeypatch.setattr(message_writer, "humanize", lambda text, key: text)
+    monkeypatch.setattr(message_writer, "build_contact_footer", lambda *a: "")
+    monkeypatch.setattr(
+        message_writer, "_candidate_own_contacts", lambda p: []
+    )
     monkeypatch.setattr(pdfminer.high_level, "extract_text", lambda p: "CV")
     card = {
         "company": "Мой Офис",
         "contacts": [],
-        "vacancies": [{"title": "#junior #middle #удаленка", "text": "Нужен Python"}],
+        "vacancies": [
+            {"title": "#junior #middle #удаленка", "text": "Нужен Python"}
+        ],
     }
 
-    hr_replies.generate_company_email(
+    message_writer.generate_company_email(
         Path("cv.pdf"),
         "Дмитрий",
         "#junior #middle #удаленка",

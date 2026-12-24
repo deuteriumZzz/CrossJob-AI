@@ -2,18 +2,17 @@
 
 import subprocess
 import sys
-import time
 
 import pytest
 
-from src.job_sources import request_pacing as pacing
-from src.job_sources.block_detection import PlatformBlockedError
+from backend.platforms.common import request_pacing as pacing
+from backend.platforms.common.block_detection import PlatformBlockedError
 
 
 def _worker(output, platform, action):
     script = (
         "import sys, time\n"
-        "from src.job_sources import request_pacing as pacing\n"
+        "from backend.platforms.common import request_pacing as pacing\n"
         "from pathlib import Path\n"
         "platform, output, action = sys.argv[1:]\n"
         "with pacing.request_policy(platform, {'outputFileDirectory': Path(output)}):\n"
@@ -22,7 +21,9 @@ def _worker(output, platform, action):
     )
     return subprocess.run(
         [sys.executable, "-c", script, platform, str(output), action],
-        capture_output=True, text=True, timeout=15,
+        capture_output=True,
+        text=True,
+        timeout=15,
     )
 
 
@@ -42,7 +43,7 @@ def test_parallel_processes_reserve_different_request_slots(tmp_path):
     script = (
         "import sys, time\n"
         "from pathlib import Path\n"
-        "from src.job_sources.request_pacing import request_policy, wait_before_request\n"
+        "from backend.platforms.common.request_pacing import request_policy, wait_before_request\n"
         "with request_policy('geekjob', {'outputFileDirectory': Path(sys.argv[1])}):\n"
         "    wait_before_request('geekjob')\n"
         "    print(time.time(), flush=True)\n"
@@ -50,7 +51,9 @@ def test_parallel_processes_reserve_different_request_slots(tmp_path):
     workers = [
         subprocess.Popen(
             [sys.executable, "-c", script, str(tmp_path)],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
         )
         for _ in range(2)
     ]
@@ -93,11 +96,17 @@ def test_adaptive_delay_grows_on_error_and_recovers(monkeypatch, tmp_path):
         pacing._reset_for_tests()
 
 
-def test_transport_error_adapts_without_affecting_other_platform(monkeypatch, tmp_path):
+def test_transport_error_adapts_without_affecting_other_platform(
+    monkeypatch, tmp_path
+):
     clock = [1000.0]
     monkeypatch.setattr(pacing.time, "time", lambda: clock[0])
     monkeypatch.setattr(pacing.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(pacing.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(
+        pacing.time,
+        "sleep",
+        lambda seconds: clock.__setitem__(0, clock[0] + seconds),
+    )
     pacing._reset_for_tests()
     try:
         preferences = {"outputFileDirectory": tmp_path}

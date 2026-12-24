@@ -1,0 +1,66 @@
+/* GeekJob: зелёно-графитовая тема площадки и карточка-заглушка
+   «Рабочие места GeekJob». Подключается после avito.css; задаёт токены темы
+   и оформление карточки-сцены. */
+
+html[data-src=geekjob][data-theme=dark]{
+  --bg-0:#081016;--bg-1:#0d1820;--page:#050a0f;
+  --s1:#111d25;--s2:#172832;--s3:#1f3542;
+  --hair:rgba(126,214,170,.13);--strong:rgba(126,214,170,.22);
+  --t1:#ECF8F1;--t2:#9AB8AC;--t3:#6A897D;
+  --red:#4FC07A;--red-h:#72DB96;--red-dim:rgba(79,192,122,.14);--red-glow:rgba(79,192,122,.42);
+  --queue:#FFC857;--queue-dim:rgba(255,200,87,.08);--queue-bd:rgba(255,200,87,.32);
+  --glass:rgba(8,17,23,.64);--glass-bd:rgba(126,214,170,.16);--gloss:rgba(180,245,210,.08);
+  color-scheme:dark;
+}
+html[data-src=geekjob][data-theme=dark] .swb[data-src=geekjob].on{
+  background:#1E5C3C;color:#EFFFF5;
+  box-shadow:0 0 0 1px rgba(102,204,145,.55),0 4px 16px rgba(79,192,122,.28);
+}
+html[data-src=geekjob][data-theme=dark] .swb[data-src=geekjob].on .swi{color:#8CE5AC}
+
+/* ---------- карточка-сцена ---------- */
+.gj-card{
+  position:relative;width:100%;height:338px;border-radius:26px;overflow:hidden;
+  background:#060c11;cursor:pointer;isolation:isolate;outline:none;
+  font-family:var(--f);-webkit-tap-highlight-color:transparent;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 16px 40px rgba(0,0,0,.45);
+  animation:gjCardIn .5s var(--spring);
+}
+@keyframes gjCardIn{from{opacity:0;transform:translateY(10px) scale(.986)}}
+
+.gj-stage{position:absolute;inset:0;display:block;outline:none}
+.gj-stage:focus-visible{box-shadow:inset 0 0 0 2px var(--red);border-radius:26px}
+.gj-root{position:absolute;inset:0}
+.gj-root .gj-svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+
+/* шапка — оверлей на сцене */
+.gj-title{min-width:0}
+.gj-title h2{font:700 15px/1.15 var(--f);color:#F2FBF5;letter-spacing:-.01em;text-shadow:0 2px 12px rgba(0,0,0,.85),0 0 3px rgba(0,0,0,.7)}
+.gj-title p{margin-top:1px;font-size:10.5px;color:#B6D6C7;line-height:1.25;letter-spacing:.005em;text-shadow:0 1px 10px rgba(0,0,0,.85)}
+
+/* причина отказа — всплывающая плашка над сценой */
+.gj-why{
+  position:absolute;left:50%;top:40%;translate:-50% -100%;max-width:190px;padding:6px 10px;border-radius:12px;
+  background:rgba(26,13,10,.86);border:1px solid rgba(255,120,96,.5);color:#ffc7b8;
+  font:500 11px/1.3 var(--f);text-align:center;white-space:normal;
+  box-shadow:0 8px 20px rgba(0,0,0,.4);
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  animation:whyUp 1.7s var(--ease) forwards;
+}
+@media (min-width:1024px){
+  .gj-card{height:440px}
+  .gj-title h2{font-size:16px}
+  .gj-title p{font-size:11px}
+}
+
+/* Восемь площадок в переключателе: кнопки не сжимаются, на узком экране
+   переключатель уплотняется и при нехватке места прокручивается по горизонтали. */
+.sw{max-width:100%;overflow-x:auto;scrollbar-width:none}
+.sw::-webkit-scrollbar{display:none}
+.swb{flex:none}
+@media (max-width:620px){
+  .sw{gap:2px;padding:4px}
+  .swb{padding:0 6px}
+  .swb.on .swl>span{padding:0 2px 0 5px;font-size:12.5px}
+  .sw .swi svg{width:18px;height:18px}
+}

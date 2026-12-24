@@ -4,8 +4,8 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from src import logging as app_logging
-from src.scheduler import MIN_FREE_DISK_BYTES, Scheduler
+from backend.core import logging as app_logging
+from backend.scheduling.scheduler import MIN_FREE_DISK_BYTES, Scheduler
 
 
 def _scheduler(tmp, telegram):
@@ -26,10 +26,10 @@ def test_dead_gateway_is_restarted_by_supervisor():
         scheduler._telegram_watcher = dead
         fresh = MagicMock()
         with patch(
-            "src.job_sources.telegram.watcher.active_watcher",
+            "backend.platforms.telegram.gateway.active_watcher",
             return_value=None,
         ), patch(
-            "src.job_sources.telegram.watcher.start_telegram_watcher",
+            "backend.outreach.telegram_watcher.start_telegram_watcher",
             return_value=fresh,
         ) as start:
             scheduler._supervise_gateway()
@@ -41,7 +41,9 @@ def test_supervisor_ignores_a_gateway_turned_off_in_the_dashboard():
     with tempfile.TemporaryDirectory() as tmp:
         scheduler = _scheduler(tmp, {"watch_enabled": False})
         scheduler._telegram_watcher = None
-        with patch("src.job_sources.telegram.watcher.start_telegram_watcher") as start:
+        with patch(
+            "backend.outreach.telegram_watcher.start_telegram_watcher"
+        ) as start:
             scheduler._supervise_gateway()
         start.assert_not_called()
 
@@ -51,9 +53,9 @@ def test_low_disk_space_sends_one_alert_per_day():
     with tempfile.TemporaryDirectory() as tmp:
         scheduler = _scheduler(tmp, {})
         with patch(
-            "src.scheduler.shutil.disk_usage",
+            "backend.scheduling.scheduler.shutil.disk_usage",
             return_value=usage(10, 9, MIN_FREE_DISK_BYTES - 1),
-        ), patch("src.scheduler.logger.warning") as notify:
+        ), patch("backend.scheduling.scheduler.logger.warning") as notify:
             scheduler._check_disk_space()
             scheduler._disk_checked = 0.0  # прошёл час
             scheduler._check_disk_space()
@@ -70,21 +72,8 @@ def test_bot_token_is_masked_in_logs():
     assert "bot<скрыт>/getUpdates" in record["message"]
 
 
-def test_reminder_hours_moscow():
-    from datetime import datetime, timezone
-
-    from src.job_sources.hr_replies import is_reminder_hour
-
-    mon_noon = datetime(2026, 10, 5, 9, 0, tzinfo=timezone.utc)  # 12:00 МСК
-    sat_noon = datetime(2026, 10, 10, 9, 0, tzinfo=timezone.utc)
-    mon_night = datetime(2026, 10, 5, 0, 0, tzinfo=timezone.utc)
-    assert is_reminder_hour(mon_noon)
-    assert not is_reminder_hour(sat_noon)
-    assert not is_reminder_hour(mon_night)
-
-
 def test_geekjob_params_follow_common_filters():
-    from src.job_sources.filters import geekjob_search_params
+    from backend.jobs.filters import geekjob_search_params
 
     assert geekjob_search_params({"remote": True}) == {"rm": "1"}
     assert geekjob_search_params({"onsite": True})["ih"] == "1"
@@ -115,7 +104,7 @@ def test_same_error_on_three_platforms_alerts_once():
         (Path(tmp) / ".scheduler_state.json").write_text(
             json.dumps(state), encoding="utf-8"
         )
-        with patch("src.scheduler.logger.warning") as notify:
+        with patch("backend.scheduling.scheduler.logger.warning") as notify:
             scheduler._check_shared_errors()
             scheduler._check_shared_errors()
         notify.assert_called_once()

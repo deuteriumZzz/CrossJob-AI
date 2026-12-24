@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Шаг «Resume» LinkedIn: копия живой разметки 24.12.2026</title>
+<!-- #fail: загрузка сорвалась, отмечено старое резюме;
+     #plain: имя файла не в кружке, а рядом (так у части вакансий) -->
+<h2>Easy Apply</h2>
+<dialog data-testid="dialog" open>
+  <p>Resume</p>
+  <fieldset role="radiogroup"><div id="list">
+    <div><p>resume_linkedin.pdf</p><p>10/21/2026</p>
+    <input type="radio" name="r" aria-label="resume_linkedin.pdf" checked></div>
+  </div></fieldset>
+  <div id="up"></div>
+  <button type="button">Submit application</button>
+</dialog>
+<script>
+const up = document.getElementById('up');
+const idle = () => { up.innerHTML = '<button type="button">Upload resume</button>'; up.firstChild.onclick = pick; };
+function pick() {
+  const f = document.createElement('input'); f.type = 'file'; document.body.append(f);
+  f.onchange = () => {
+    const name = f.files[0].name;
+    up.innerHTML = '<button type="button" aria-busy="true" disabled>Uploading</button>';
+    setTimeout(() => {
+      idle();
+      if (location.hash === '#fail') return;
+      document.querySelector('[name=r]').checked = false;
+      document.querySelector('dialog').insertAdjacentHTML('beforeend', '<div role="alert">Resume uploaded successfully</div>');
+      const card = document.createElement('div'), r = document.createElement('input');
+      card.innerHTML = '<p></p><p>12/24/2026</p>'; card.firstChild.textContent = name;
+      r.type = 'radio'; r.name = 'r'; r.checked = true;
+      if (location.hash !== '#plain') r.setAttribute('aria-label', name);
+      card.append(r); document.getElementById('list').prepend(card);
+    }, 700);
+  };
+}
+idle();
+</script>

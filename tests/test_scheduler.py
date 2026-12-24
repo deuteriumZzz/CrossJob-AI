@@ -2,10 +2,9 @@ import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
-from src.scheduler import Scheduler
-from src.scheduler_state import load_state
+from backend.scheduling.scheduler import Scheduler
+from backend.scheduling.state import load_state
 
 
 def _make_scheduler(tmp, parameters, source_map, now=None):
@@ -142,14 +141,6 @@ def test_run_once_records_error_and_does_not_raise():
         assert "network down" in state["headhunter"]["last_error"]
 
 
-if __name__ == "__main__":
-    test_due_sources_skips_disabled_sources()
-    test_due_sources_respects_next_run()
-    test_run_once_advances_next_run_by_interval_hours()
-    test_run_once_records_error_and_does_not_raise()
-    print("All tests passed.")
-
-
 def test_reply_checks_on_by_default_but_hh_only_with_platform():
     noop = lambda p, k: None  # noqa: E731
     checks = {
@@ -161,7 +152,9 @@ def test_reply_checks_on_by_default_but_hh_only_with_platform():
         assert off.due_sources() == [
             "check_email_replies"
         ]  # hh не в расписании — браузер не открываем
-        on = _make_scheduler(tmp, {"headhunter": {"schedule_enabled": True}}, checks)
+        on = _make_scheduler(
+            tmp, {"headhunter": {"schedule_enabled": True}}, checks
+        )
         assert sorted(on.due_sources()) == sorted(checks)
 
 
@@ -198,9 +191,11 @@ def test_continuous_cycle_runs_one_source_per_tick_round_robin():
         scheduler.run_once()
         assert calls == ["headhunter", "geekjob", "getmatch"]
 
-        from src.scheduler_state import get_next_run
+        from backend.scheduling.state import get_next_run
 
-        assert get_next_run(Path(tmp), "headhunter") == now + timedelta(minutes=3)
+        assert get_next_run(Path(tmp), "headhunter") == now + timedelta(
+            minutes=3
+        )
 
 
 def test_continuous_cycle_hh_chat_check_is_its_own_turn_in_the_round():
@@ -213,7 +208,9 @@ def test_continuous_cycle_hh_chat_check_is_its_own_turn_in_the_round():
         clock = [datetime(2026, 8, 20, 10, 0, 0)]
         names = ["headhunter", "geekjob", "check_hh_replies"]
         scheduler = Scheduler(
-            source_map={n: (lambda n: lambda p, k: calls.append(n))(n) for n in names},
+            source_map={
+                n: (lambda n: lambda p, k: calls.append(n))(n) for n in names
+            },
             parameters={
                 "headhunter": {"schedule_enabled": True},
                 "geekjob": {"schedule_enabled": True},
@@ -238,11 +235,11 @@ def test_continuous_cycle_hh_chat_check_is_its_own_turn_in_the_round():
         assert calls[3:] == calls[:3]  # второй круг в том же порядке
 
 
-def test_continuous_cycle_gives_turn_to_longest_waiting_source():
+def test_continuous_cycle_goes_round_in_the_shown_order():
     """Живой инцидент: прогон HH длиннее gap — к его концу HH снова due и
     первый по порядку, и getmatch/linkedin/… не запускались 4 дня. Ход —
-    тому, кто ждёт дольше всех, а не первому в списке."""
-    from src.scheduler_state import record_run_result
+    следующей по кругу после прошлой: порядок тот же, что в интерфейсе."""
+    from backend.scheduling.state import record_run_result
 
     with tempfile.TemporaryDirectory() as tmp:
         calls = []
@@ -253,7 +250,9 @@ def test_continuous_cycle_gives_turn_to_longest_waiting_source():
             "continuous_cycle_enabled": True,
             "continuous_cycle_gap_minutes": 3,
         }
-        source_map = {n: (lambda n: lambda p, k: calls.append(n))(n) for n in names}
+        source_map = {
+            n: (lambda n: lambda p, k: calls.append(n))(n) for n in names
+        }
         out = Path(tmp)
         for name, waited in (
             ("headhunter", timedelta(minutes=1)),
@@ -270,10 +269,11 @@ def test_continuous_cycle_gives_turn_to_longest_waiting_source():
             output_folder=out,
             now_fn=lambda: clock[0],
         )
-        for _ in range(4):
+        for _ in range(5):
             scheduler.run_once()
-            clock[0] += timedelta(seconds=30)
-        assert calls == ["getmatch", "linkedin", "geekjob", "headhunter"]
+            clock[0] += timedelta(minutes=5)  # HH к каждому ходу снова готов
+        ring = ["linkedin", "geekjob", "getmatch", "headhunter"]
+        assert calls == [*ring, "linkedin"]
 
 
 def test_continuous_cycle_runs_platform_before_collectors():
@@ -309,10 +309,39 @@ def test_scheduler_knows_which_source_is_on_turn_and_forgets_after():
 
         holder["s"] = scheduler = _make_scheduler(
             tmp,
-            parameters={"headhunter": {"schedule_enabled": True}, "geekjob": {"schedule_enabled": True}},
+            parameters={
+                "headhunter": {"schedule_enabled": True},
+                "geekjob": {"schedule_enabled": True},
+            },
             source_map={"headhunter": hh, "geekjob": boom},
         )
         scheduler.run_once()
         assert [c["source"] for c in seen] == ["headhunter", "geekjob"]
-        assert seen[0]["since"] == "2026-08-20T10:00:00" and seen[0]["cycle"] is False
-        assert scheduler.current is None  # ход закончился (и с ошибкой тоже) — никто не ходит
+        assert (
+            seen[0]["since"] == "2026-08-20T10:00:00"
+            and seen[0]["cycle"] is False
+        )
+        assert (
+            scheduler.current is None
+        )  # ход закончился (и с ошибкой тоже) — никто не ходит
+
+
+def test_stop_interrupts_current_turn_and_skips_the_rest(tmp_path):
+    """«Остановить» действует сразу, а не когда доиграет ход площадки."""
+    ran = []
+
+    def first(p, k, stop_event=None):
+        ran.append("first")
+        scheduler.stop()
+        ran.append(stop_event.is_set())
+
+    scheduler = _make_scheduler(
+        tmp_path,
+        {
+            "geekjob": {"schedule_enabled": True},
+            "getmatch": {"schedule_enabled": True},
+        },
+        {"geekjob": first, "getmatch": lambda p, k: ran.append("second")},
+    )
+    scheduler.run_once()
+    assert ran == ["first", True]

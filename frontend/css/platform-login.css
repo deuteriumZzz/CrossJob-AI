@@ -1,0 +1,246 @@
+/* ── Окно входа в площадку (восстановлено из удалённого settings-automation.css) ── */
+.aut-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, .09);
+  background: #161922;
+  color: #DDE0E7;
+  font: 550 11.5px/1 'Inter', system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease, color .16s ease, transform .14s var(--aut-spring, ease), box-shadow .16s ease;
+}
+.aut-btn:hover { background: #1C202A; border-color: rgba(255, 255, 255, .16); color: #fff; }
+.aut-btn:active { transform: scale(.97); }
+.aut-btn[disabled] { opacity: .45; pointer-events: none; }
+.aut-btn.primary {
+  border-color: transparent;
+  background: linear-gradient(180deg, #FF4B42, #EF342B);
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(255, 59, 48, .28), inset 0 1px 0 rgba(255, 255, 255, .22);
+}
+.aut-btn.primary:hover { background: linear-gradient(180deg, #FF5D55, #F43E35); box-shadow: 0 8px 22px rgba(255, 59, 48, .36), inset 0 1px 0 rgba(255, 255, 255, .24); }
+.aut-btn.ghost { background: transparent; border-color: transparent; color: #9BA1AF; }
+.aut-btn.ghost:hover { background: rgba(255, 255, 255, .06); color: #EEF0F4; }
+.aut-btn.sm { height: 28px; padding: 0 9px; font-size: 11px; border-radius: 9px; }
+.aut-btn.w { width: 100%; }
+.aut-btn.is-busy svg { animation: autSpin .8s linear infinite; }
+@keyframes autSpin { to { transform: rotate(360deg); } }
+.aut-gate-bento { align-items: start; }
+.aut-platform-gate-card {
+  border-color: rgba(255, 255, 255, .075);
+  background:
+    radial-gradient(520px 220px at 92% -8%, rgba(127, 169, 155, .08), transparent 68%),
+    radial-gradient(420px 220px at 8% 108%, rgba(143, 163, 191, .07), transparent 70%),
+    var(--sh-card, #13151B) !important;
+}
+.aut-platform-gate-card > .sh-card-body { padding: 26px 24px; }
+.aut-platform-gate { max-width: 880px; margin: 0 auto; }
+.aut-gate-grid {
+  display: grid;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.05fr);
+  gap: 28px;
+  align-items: center;
+}
+.aut-gate-intro { display: flex; flex-direction: column; align-items: flex-start; gap: 9px; min-width: 0; }
+.aut-gate-brand {
+  width: 58px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, .08);
+  background: rgba(255, 255, 255, .035);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+.aut-gate-brand img { width: 38px; height: 38px; object-fit: contain; border-radius: 8px; }
+.aut-gate-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #8D93A1;
+  font: 500 11px/1 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.aut-gate-status .sh-status-dot { width: 6px; height: 6px; background: #5B6170; box-shadow: none; }
+.aut-gate-intro h2 {
+  margin: 2px 0 0;
+  font: 650 24px/1.15 'Inter', system-ui, sans-serif;
+  letter-spacing: -.025em;
+  color: #F1F3F6;
+}
+.aut-gate-sub { margin: 0; color: #8F95A4; font-size: 12.5px; line-height: 1.5; max-width: 380px; }
+.aut-gate-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, .07);
+  background: rgba(11, 13, 18, .52);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035);
+}
+.aut-gate-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(217, 139, 132, .28);
+  background: rgba(217, 139, 132, .07);
+  color: #E0A59F;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.aut-gate-error[hidden] { display: none; }
+.aut-gate-form .aut-btn.w { height: 38px; border-radius: 11px; }
+@media (max-width: 760px) {
+  .aut-gate-grid { grid-template-columns: 1fr; gap: 17px; }
+  .aut-platform-gate-card > .sh-card-body { padding: 18px 16px; }
+  .aut-gate-intro h2 { font-size: 21px; }
+  .aut-gate-brand { width: 48px; height: 48px; border-radius: 13px; }
+  .aut-gate-brand img { width: 31px; height: 31px; }
+}
+
+/* ── Окно входа: сцена с шагами. Общий сброс margin:0 прижимал его к углу ── */
+.pl { position: fixed; inset: 0; margin: auto; width: min(460px, 92vw); height: fit-content; max-height: 92vh; overflow: auto; border: 1px solid var(--strong); border-radius: 24px; background: var(--s1); color: var(--t1); box-shadow: 0 30px 90px rgba(0, 0, 0, .5); animation: plIn .42s var(--spring); }
+.pl::backdrop { background: rgba(4, 5, 8, .62); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); animation: plFade .3s ease; }
+.pl.out { opacity: 0; transform: scale(.97); transition: opacity .16s ease, transform .16s ease; }
+.pl.out::backdrop { opacity: 0; transition: opacity .16s ease; }
+@keyframes plIn { from { opacity: 0; transform: translateY(18px) scale(.96); } }
+@keyframes plFade { from { opacity: 0; } }
+
+/* цвет площадки: --pc рисует, --pb держит белый текст кнопки */
+[data-p=linkedin] { --pc: #2F8FFF; --pb: #0A66C2; }
+[data-p=avito] { --pc: #00AAFF; --pb: #0072B8; }
+[data-p=geekjob] { --pc: #4FC07A; --pb: #237A47; }
+[data-p=getmatch] { --pc: #AE8DF0; --pb: #6E49BD; }
+[data-p=habr_career] { --pc: #42B8C8; --pb: #24717E; }
+[data-p=telegram] { --pc: #2AABEE; --pb: #1B7DB5; }
+[data-p=hh] { --pc: #FF2E3D; --pb: #DE2030; }
+[data-p=google] { --pc: #4285F4; --pb: #1A5FCC; }
+[data-p=yandex] { --pc: #FC3F1D; --pb: #C92A0C; }
+
+.pl-x { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; line-height: 1; color: var(--t2); transition: background .2s, color .2s; }
+.pl-x:hover { background: var(--hair); color: var(--t1); }
+.pl-body { padding: 22px 24px 24px; display: flex; flex-direction: column; gap: 16px; }
+.pl-body h2 { font-size: 22px; letter-spacing: -.015em; }
+.pl-msg { color: var(--t2); font-size: 14px; line-height: 1.5; min-height: 42px; overflow-wrap: anywhere; }
+.pl-msg.bad { color: var(--red); }
+.pl-form { display: flex; flex-direction: column; gap: 12px; }
+.pl-form label { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--t2); }
+.pl-form .field:focus { border-color: var(--pc); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pc) 22%, transparent); }
+.pl-go { background: var(--pb); border-color: transparent; color: #fff; }
+.pl-go:hover { background: color-mix(in srgb, var(--pb) 88%, #fff); }
+.pl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.pl-actions:empty { display: none; }
+.pl-actions .btn { flex: 1; }
+.pl-actions .lnk { font-size: 13px; }
+
+.pl-steps { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pl-steps li { position: relative; padding-top: 12px; font-size: 12.5px; line-height: 1.3; color: var(--t3); transition: color .3s; }
+.pl-steps li::before, .pl-steps li::after { content: ''; position: absolute; top: 0; left: 0; height: 3px; width: 100%; border-radius: 2px; background: var(--strong); }
+.pl-steps li::after { background: var(--pc); transform: scaleX(0); transform-origin: left; transition: transform .6s var(--ease); }
+.pl-steps li.pl-now { color: var(--t1); font-weight: 600; }
+.pl-steps li.pl-done { color: var(--t2); }
+.pl-steps li.pl-done::after { transform: none; }
+.pl-steps li.pl-now::after { animation: plStep 2.4s var(--ease) infinite; }
+@keyframes plStep { 0% { transform: scaleX(0); } 70% { transform: scaleX(.92); opacity: 1; } 100% { transform: scaleX(.92); opacity: 0; } }
+
+.pl-stage { position: relative; height: 168px; display: flex; align-items: center; justify-content: center; gap: 14px; overflow: hidden; background: color-mix(in srgb, var(--pc) 13%, var(--bg-1)); border-bottom: 1px solid var(--hair); }
+.pl-stage > svg { width: 152px; height: 80px; flex: none; overflow: visible; transform: translate(calc(var(--px, 0) * 8px), calc(var(--py, 0) * 8px)); transition: transform .3s ease-out; }
+.pl-tile { position: relative; z-index: 1; width: 64px; height: 64px; flex: none; display: grid; place-items: center; border-radius: 18px; background: var(--s1); border: 1px solid var(--strong); box-shadow: 0 10px 26px rgba(0, 0, 0, .28); font: 700 23px/1 var(--fd); letter-spacing: -.04em; transform: translate(calc(var(--px, 0) * -14px), calc(var(--py, 0) * -14px)); transition: transform .3s ease-out; }
+.pl-tile b { color: var(--red-b); display: inline; }
+.pl-app { display: flex; align-items: center; justify-content: center; }
+.pl-tile img { width: 38px; height: 38px; object-fit: contain; border-radius: 9px; }
+.pl-tile i { position: absolute; right: -8px; bottom: -8px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #15803D; box-shadow: 0 0 0 4px color-mix(in srgb, var(--pc) 13%, var(--bg-1)); transform: scale(0); transition: transform .45s var(--bounce) .35s; }
+.pl-tile i svg { width: 18px; height: 18px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.pl-tile i path { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .35s ease .6s; }
+[data-n="3"] .pl-tile i { transform: none; }
+[data-n="3"] .pl-tile i path { stroke-dashoffset: 0; }
+[data-n="3"] .pl-brand { animation: plPop .5s var(--bounce) .3s; }
+@keyframes plPop { 40% { transform: scale(1.12); } }
+
+/* kN горит начиная с шага N */
+.pl-stage :is(.k0, .k1, .k2, .k3) { --on: 0; }
+[data-n="0"] .k0, [data-n="1"] :is(.k0, .k1), [data-n="2"] :is(.k0, .k1, .k2), [data-n="3"] :is(.k0, .k1, .k2, .k3) { --on: 1; }
+
+/* LinkedIn: связи протягиваются от узла к узлу */
+[data-p=linkedin] .base { stroke: var(--strong); stroke-width: 2; fill: none; }
+[data-p=linkedin] .edge { stroke: var(--pc); stroke-width: 2.5; fill: none; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: calc(1 - var(--on)); opacity: var(--on); transition: stroke-dashoffset .7s var(--ease), opacity .2s; }
+[data-p=linkedin] .node { fill: color-mix(in srgb, var(--pc) calc(var(--on) * 100%), var(--s3)); stroke: var(--bg-1); stroke-width: 3; transform-box: fill-box; transform-origin: center; transition: fill .4s ease .3s; }
+.pl-stage[data-p=linkedin][data-n="0"] .node.k0, .pl-stage[data-p=linkedin][data-n="1"] .node.k1, .pl-stage[data-p=linkedin][data-n="2"] .node.k2 { animation: plPulse 1.3s ease-in-out infinite; }
+@keyframes plPulse { 50% { transform: scale(1.5); } }
+
+/* Авито: четыре круга логотипа прыгают волной и собираются у площадки */
+[data-p=avito] circle { fill: color-mix(in srgb, var(--c) calc(var(--on) * 100%), var(--s3)); transition: fill .4s, transform .6s var(--ease), opacity .3s ease .35s; }
+[data-p=avito] .ball { animation: plHop 1.4s ease-in-out calc(var(--i) * .14s) infinite; }
+@keyframes plHop { 0%, 55%, 100% { transform: none; } 25% { transform: translateY(-20px); } }
+[data-p=avito][data-n="3"] .ball { animation: none; }
+[data-p=avito][data-n="3"] circle { transform: translateX(calc((4 - var(--i)) * 36px)); opacity: 0; }
+
+/* GeekJob: пиксельная шкала опыта и герой, который бежит по ней */
+[data-p=geekjob] .px { fill: color-mix(in srgb, var(--pc) calc(var(--on) * 100%), var(--s3)); transition: fill .01s linear calc(var(--i) * .12s); }
+[data-p=geekjob] .hero { fill: #FC811E; transform: translateX(calc(var(--n) * 38px)); transition: transform .7s steps(6); }
+[data-p=geekjob] .hero path { animation: plJump .7s steps(4) infinite; }
+[data-p=geekjob] .hero .eye { fill: #14151A; }
+@keyframes plJump { 50% { transform: translateY(-9px); } }
+[data-p=geekjob][data-n="3"] .hero path { animation-iteration-count: 3; }
+
+/* GetMatch: два кольца сходятся, пока не совпадут */
+[data-p=getmatch] .ring { transition: transform .8s var(--spring); }
+[data-p=getmatch] .a { transform: translateX(calc(var(--n) * 7px)); }
+[data-p=getmatch] .b { transform: translateX(calc(var(--n) * -7px)); }
+[data-p=getmatch] circle { fill: none; stroke-width: 6; stroke-linecap: round; stroke-dasharray: 118 33; transform-box: fill-box; transform-origin: center; animation: plTurn 3.2s linear infinite; transition: stroke-dasharray .5s ease; }
+[data-p=getmatch] .a circle { stroke: #E0B400; }
+[data-p=getmatch] .b circle { stroke: var(--pc); animation-direction: reverse; }
+[data-p=getmatch][data-n="3"] circle { stroke-dasharray: 151 0; }
+@keyframes plTurn { to { transform: rotate(360deg); } }
+
+/* Хабр: между скобками построчно пишется код */
+[data-p=habr_career] text { font: 500 44px/1 var(--fm); fill: var(--pc); }
+[data-p=habr_career] .base { fill: var(--strong); }
+[data-p=habr_career] .line { fill: var(--pc); transform-box: fill-box; transform-origin: left; transform: scaleX(var(--on)); transition: transform .7s steps(9); }
+[data-p=habr_career] .caret { fill: var(--t1); transform: translateY(calc(min(var(--n), 2) * 18px)); transition: transform .3s steps(2); animation: plBlink 1s steps(2, jump-none) infinite; }
+[data-p=habr_career][data-n="3"] .caret { opacity: 0; animation: none; }
+@keyframes plBlink { 50%, 100% { opacity: 0; } }
+
+/* Telegram: самолётик летит к площадке */
+[data-p=telegram] .way { fill: none; stroke: var(--pc); stroke-width: 2; stroke-dasharray: 3 7; stroke-linecap: round; opacity: .6; }
+[data-p=telegram] .plane { fill: var(--pc); offset-path: path('M0 52C40 4 96 4 152 40'); offset-distance: calc(18% + var(--n) * 30%); transition: offset-distance .9s var(--spring); }
+[data-p=telegram] .plane path { animation: plFloat 2s ease-in-out infinite; }
+@keyframes plFloat { 50% { transform: translateY(-5px); } }
+
+/* Google и Яндекс: анкета заполняется строка за строкой */
+:is([data-p=google], [data-p=yandex]) .way { fill: none; stroke: var(--pc); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 2 7; opacity: .7; animation: plWay 1s linear infinite; }
+:is([data-p=google], [data-p=yandex]) .doc { fill: var(--s1); stroke: var(--strong); stroke-width: 1.5; }
+:is([data-p=google], [data-p=yandex]) .base { fill: var(--strong); }
+:is([data-p=google], [data-p=yandex]) .line { fill: var(--pc); transform-box: fill-box; transform-origin: left; transform: scaleX(var(--on)); transition: transform .7s var(--ease); }
+:is([data-p=google], [data-p=yandex]) .dot { fill: color-mix(in srgb, var(--pc) calc(var(--on) * 100%), var(--s1)); stroke: color-mix(in srgb, var(--pc) calc(var(--on) * 100%), var(--strong)); stroke-width: 2; transform-box: fill-box; transform-origin: center; transition: fill .3s, stroke .3s; }
+:is([data-p=google], [data-p=yandex]):is([data-n="0"] .k0, [data-n="1"] .k1, [data-n="2"] .k2).dot { animation: plPulse 1.3s ease-in-out infinite; }
+@keyframes plWay { to { stroke-dashoffset: -9; } }
+
+/* hh: ячейки кода из SMS */
+[data-p=hh] .cell rect { fill: var(--s1); stroke: color-mix(in srgb, var(--pc) calc(var(--on) * 100%), var(--strong)); stroke-width: 2; transition: stroke .3s; }
+[data-p=hh] .cell circle { fill: var(--pc); transform-box: fill-box; transform-origin: center; transform: scale(var(--on)); transition: transform .4s var(--bounce); }
+[data-p=hh] .cell { animation: plCell 2.4s ease-in-out calc(var(--i) * .16s) infinite; }
+@keyframes plCell { 0%, 40%, 100% { transform: none; } 18% { transform: translateY(-6px); } }
+
+.sh-modal > .pl-stage, .ob-step > .pl-stage { height: 140px; border: 1px solid var(--hair); border-radius: 18px; }
+.sh-modal > .pl-stage { margin: 16px 20px 0; }
+
+@media (max-width: 420px) { .pl-stage { gap: 6px; } .pl-tile { width: 54px; height: 54px; } .pl-stage > svg { width: 128px; } }
+@media (prefers-reduced-motion: reduce) {
+  .pl, .pl::backdrop, .pl-stage *, .pl-steps li::after { animation: none !important; transition-duration: .01s !important; transition-delay: 0s !important; }
+  .pl-stage > svg, .pl-tile { transform: none !important; }
+}
+
+/* строки входа для анкет обновляются сами после входа и выхода */
+#fmAuth > .lnk { display: none; }

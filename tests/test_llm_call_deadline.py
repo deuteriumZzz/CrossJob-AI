@@ -6,7 +6,7 @@ import time
 import pytest
 from langchain_core.runnables import RunnableLambda
 
-from src.job_sources import llm_provider
+from backend.ai import provider as llm_provider
 
 
 def _chain(fn):

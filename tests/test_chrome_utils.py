@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from src.utils.chrome_utils import (
+from backend.browser.chrome import (
     clear_profile_cache,
     clear_stale_chrome_lock,
     get_with_retry,
@@ -81,7 +81,9 @@ def test_clear_profile_cache_keeps_normal_sized_preferences():
         profile_dir = Path(tmp)
         default_dir = profile_dir / "Default"
         default_dir.mkdir()
-        (default_dir / "Preferences").write_bytes(b'{"profile": {"name": "x"}}')
+        (default_dir / "Preferences").write_bytes(
+            b'{"profile": {"name": "x"}}'
+        )
 
         clear_profile_cache(profile_dir)
 
@@ -113,7 +115,7 @@ def test_get_with_retry_retries_once_then_succeeds():
         Exception("Timed out receiving message from renderer"),
         None,
     ]
-    with patch("src.utils.chrome_utils.time.sleep"):
+    with patch("backend.browser.chrome.time.sleep"):
         get_with_retry(driver, "https://example.com")
     assert driver.get.call_count == 2
 
@@ -121,7 +123,7 @@ def test_get_with_retry_retries_once_then_succeeds():
 def test_get_with_retry_raises_after_exhausting_retries():
     driver = MagicMock()
     driver.get.side_effect = Exception("still stalled")
-    with patch("src.utils.chrome_utils.time.sleep"):
+    with patch("backend.browser.chrome.time.sleep"):
         try:
             get_with_retry(driver, "https://example.com")
             assert False, "expected the exhausted retry to raise"
@@ -133,7 +135,7 @@ def test_get_with_retry_raises_after_exhausting_retries():
 def test_resilient_get_retries_once_after_renderer_timeout():
     from selenium.common.exceptions import TimeoutException
 
-    from src.utils.chrome_utils import _with_resilient_get
+    from backend.browser.chrome import _with_resilient_get
 
     class _Driver:
         def __init__(self, failures):
@@ -168,7 +170,7 @@ def test_launch_chrome_with_retry_clears_wdm_cache_only_on_retry():
     реальная ошибка в проде — обычно значит повреждённый кеш ~/.wdm.
     Первая попытка не трогает кеш (нет причин, если он и так в порядке);
     только вторая, раз первая уже провалилась."""
-    from src.utils.chrome_utils import launch_chrome_with_retry
+    from backend.browser.chrome import launch_chrome_with_retry
 
     with tempfile.TemporaryDirectory() as tmp:
         fake_home = Path(tmp)
@@ -179,9 +181,34 @@ def test_launch_chrome_with_retry_clears_wdm_cache_only_on_retry():
         build_driver = MagicMock(
             side_effect=[Exception("tuple index out of range"), MagicMock()]
         )
-        with patch("src.utils.chrome_utils.Path.home", return_value=fake_home), patch(
-            "src.utils.chrome_utils.time.sleep"
-        ):
+        with patch(
+            "backend.browser.chrome.Path.home", return_value=fake_home
+        ), patch("backend.browser.chrome.time.sleep"):
             launch_chrome_with_retry(build_driver, profile_dir=None)
         assert build_driver.call_count == 2
         assert not wdm_cache.exists()
+
+
+def test_russian_profile_name_survives_undetected_chromedriver(tmp_path):
+    """Вживую 24.12: библиотека читает Preferences как latin1, и имя
+    «Ваш Chrome» удваивалось при каждом запуске."""
+    import json
+
+    import undetected_chromedriver as uc
+
+    prefs = tmp_path / "Default" / "Preferences"
+    prefs.parent.mkdir()
+    prefs.write_text('{"profile": {"name": "Ваш Chrome"}}', encoding="utf-8")
+    for _ in range(3):
+        clear_profile_cache(tmp_path)
+        options = uc.ChromeOptions()
+        options.add_experimental_option("prefs", {"a.b": False})
+        options.handle_prefs(str(tmp_path))
+    assert json.loads(prefs.read_text())["profile"]["name"] == "Ваш Chrome"
+
+    broken = "Ваш Chrome".encode().decode("latin1")
+    prefs.write_text(
+        json.dumps({"profile": {"name": broken}, "keep": 1}), encoding="utf-8"
+    )
+    clear_profile_cache(tmp_path)
+    assert json.loads(prefs.read_text()) == {"profile": {}, "keep": 1}

@@ -1,12 +1,12 @@
 import tempfile
 from pathlib import Path
 
-import main
-from src.job import Job
-from src.job_sources.applied_log import AppliedLog
-from src.job_sources.offers import compare_with_market
-from src.webui import api
-from tests.test_webui_api import client  # noqa: F401  (fixture)
+from backend.api import context
+from backend.api.routers import interview as interview_routes
+from backend.interview import service as interview_service
+from backend.jobs.applied_log import AppliedLog
+from backend.jobs.job import Job
+from backend.jobs.offers import compare_with_market
 
 
 def test_prepare_interview_generates_once_and_stores(monkeypatch):
@@ -31,20 +31,31 @@ def test_prepare_interview_generates_once_and_stores(monkeypatch):
         )
         calls = []
         monkeypatch.setattr(
-            main,
+            interview_service,
             "generate_interview_prep",
             lambda *a: calls.append(a) or "1. Вопрос",
         )
         params = {"dataFolder": data, "outputFileDirectory": out}
         entry = log.find_by_source_and_external_id("headhunter", "1")
 
-        assert main.prepare_interview(params, "key", entry) == "1. Вопрос"
+        assert (
+            interview_service.prepare_interview(params, "key", entry)
+            == "1. Вопрос"
+        )
         assert calls[0][4] == ["K8s"]
         stored = log.find_by_source_and_external_id("headhunter", "1")
         assert stored["interview_prep"] == "1. Вопрос"
-        assert main.prepare_interview(params, "key", stored) == "1. Вопрос"
+        assert (
+            interview_service.prepare_interview(params, "key", stored)
+            == "1. Вопрос"
+        )
         assert len(calls) == 1
-        assert main.prepare_interview(params, "", {**entry, "interview_prep": ""}) == ""
+        assert (
+            interview_service.prepare_interview(
+                params, "", {**entry, "interview_prep": ""}
+            )
+            == ""
+        )
 
 
 def test_compare_with_market():
@@ -65,7 +76,7 @@ def test_compare_with_market():
     ]
 
 
-def test_offers_api(client):  # noqa: F811
+def test_offers_api(client):
     offer = client.post(
         "/api/offers",
         json={
@@ -81,8 +92,8 @@ def test_offers_api(client):  # noqa: F811
     assert client.get("/api/offers").json() == []
 
 
-def test_prep_endpoint(client, monkeypatch):  # noqa: F811
-    ctx = api.get_ctx()
+def test_prep_endpoint(client, monkeypatch):
+    ctx = context.get_ctx()
     ctx.applied_log.record(
         Job(role="Dev", company="Co", source="headhunter", external_id="p1"),
         "",
@@ -91,7 +102,9 @@ def test_prep_endpoint(client, monkeypatch):  # noqa: F811
         8,
         [],
     )
-    monkeypatch.setattr(api, "_prepare_interview", lambda p, k, e: "справка")
+    monkeypatch.setattr(
+        interview_routes, "prepare_interview", lambda p, k, e: "справка"
+    )
     assert client.post(
         "/api/applications/prep",
         json={"source": "headhunter", "external_id": "p1"},
@@ -108,10 +121,12 @@ def test_prep_endpoint(client, monkeypatch):  # noqa: F811
 def test_build_ics_utc_and_escaping():
     from datetime import datetime, timedelta, timezone
 
-    from src.job_sources.interview_calendar import build_ics
+    from backend.interview.calendar import build_ics
 
     start = datetime(2030, 1, 15, 15, 0, tzinfo=timezone(timedelta(hours=3)))
-    ics = build_ics(start, "Интервью, Acme; Dev", "line1\nline2", "https://j/1", 45)
+    ics = build_ics(
+        start, "Интервью, Acme; Dev", "line1\nline2", "https://j/1", 45
+    )
     assert "DTSTART:20300115T120000Z" in ics
     assert "DTEND:20300115T124500Z" in ics
     assert "SUMMARY:Интервью\\, Acme\; Dev" in ics
@@ -120,8 +135,8 @@ def test_build_ics_utc_and_escaping():
     assert ics.endswith("END:VCALENDAR\r\n")
 
 
-def test_ics_and_trainer_endpoints(client, monkeypatch):  # noqa: F811
-    ctx = api.get_ctx()
+def test_ics_and_trainer_endpoints(client, monkeypatch):
+    ctx = context.get_ctx()
     (ctx.config["dataFolder"] / "resume.pdf").write_bytes(b"%PDF-fake")
     ctx.applied_log.record(
         Job(
@@ -162,7 +177,7 @@ def test_ics_and_trainer_endpoints(client, monkeypatch):  # noqa: F811
 
     calls = []
     monkeypatch.setattr(
-        api,
+        interview_routes,
         "generate_questions",
         lambda title, company, gaps, key: calls.append(gaps) or ["Q1", "Q2"],
     )
@@ -175,7 +190,9 @@ def test_ics_and_trainer_endpoints(client, monkeypatch):  # noqa: F811
     }
     assert calls == [["K8s"]]  # второй раз — из кэша
 
-    monkeypatch.setattr(api, "evaluate_answer", lambda *a: "Хорошо. 8/10")
+    monkeypatch.setattr(
+        interview_routes, "evaluate_answer", lambda *a: "Хорошо. 8/10"
+    )
     res = client.post(
         "/api/interview/feedback",
         json={**body, "question": "Q1", "answer": "Мой ответ"},
@@ -191,14 +208,18 @@ def test_ics_and_trainer_endpoints(client, monkeypatch):  # noqa: F811
 
     # LinkedIn-источник должен читать resume_linkedin.pdf, не общий
     # resume.pdf — раньше было захардкожено на resume.pdf всегда.
-    (ctx.config["dataFolder"] / "resume_linkedin.pdf").write_bytes(b"%PDF-fake-en")
+    (ctx.config["dataFolder"] / "resume_linkedin.pdf").write_bytes(
+        b"%PDF-fake-en"
+    )
     resumes_used = []
     monkeypatch.setattr(
-        api,
+        interview_routes,
         "evaluate_answer",
         lambda resume, *a: resumes_used.append(Path(resume).name) or "ok",
     )
-    monkeypatch.setattr(api, "generate_questions", lambda *a: ["Q1"])
+    monkeypatch.setattr(
+        interview_routes, "generate_questions", lambda *a: ["Q1"]
+    )
     ctx.applied_log.record(
         Job(
             role="Dev",
@@ -224,9 +245,9 @@ def test_ics_and_trainer_endpoints(client, monkeypatch):  # noqa: F811
 
 
 def test_interview_feedback_404s_with_clear_message_when_no_resume(
-    client, monkeypatch  # noqa: F811
+    client, monkeypatch
 ):
-    ctx = api.get_ctx()  # data_folder from the fixture has no resume.pdf
+    ctx = context.get_ctx()  # data_folder from the fixture has no resume.pdf
     ctx.applied_log.record(
         Job(
             role="Dev",
@@ -241,7 +262,9 @@ def test_interview_feedback_404s_with_clear_message_when_no_resume(
         8,
         [],
     )
-    monkeypatch.setattr(api, "generate_questions", lambda *a: ["Q1"])
+    monkeypatch.setattr(
+        interview_routes, "generate_questions", lambda *a: ["Q1"]
+    )
     body = {"source": "headhunter", "external_id": "t1"}
     client.post("/api/interview/questions", json=body)
     res = client.post(

@@ -2,8 +2,8 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-import main
-from src.scheduler_state import load_state
+from backend.scheduling import runner
+from backend.scheduling.state import load_state
 
 
 def test_run_selected_sources_runs_only_named_sources_in_order():
@@ -16,9 +16,9 @@ def test_run_selected_sources_runs_only_named_sources_in_order():
         calls.append("b")
 
     with patch.object(
-        main, "ALL_SOURCES", [("a", fake_a), ("b", fake_b)]
-    ), patch.object(main, "wait_between_sources") as mock_wait:
-        main.run_selected_sources(["b", "a"], {}, "key")
+        runner, "ALL_SOURCES", [("a", fake_a), ("b", fake_b)]
+    ), patch.object(runner, "wait_between_sources") as mock_wait:
+        runner.run_selected_sources(["b", "a"], {}, "key")
 
     assert calls == ["b", "a"]
     assert mock_wait.call_count == 1
@@ -34,9 +34,11 @@ def test_run_selected_sources_calls_on_source_start_in_order():
         pass
 
     with patch.object(
-        main, "ALL_SOURCES", [("a", fake_a), ("b", fake_b)]
-    ), patch.object(main, "wait_between_sources"):
-        main.run_selected_sources(["b", "a"], {}, "key", on_source_start=started.append)
+        runner, "ALL_SOURCES", [("a", fake_a), ("b", fake_b)]
+    ), patch.object(runner, "wait_between_sources"):
+        runner.run_selected_sources(
+            ["b", "a"], {}, "key", on_source_start=started.append
+        )
 
     assert started == ["b", "a"]
 
@@ -51,9 +53,9 @@ def test_run_selected_sources_continues_after_one_source_fails():
         raise RuntimeError("boom")
 
     with patch.object(
-        main, "ALL_SOURCES", [("fail", fake_fail), ("ok", fake_ok)]
-    ), patch.object(main, "wait_between_sources"):
-        main.run_selected_sources(["fail", "ok"], {}, "key")
+        runner, "ALL_SOURCES", [("fail", fake_fail), ("ok", fake_ok)]
+    ), patch.object(runner, "wait_between_sources"):
+        runner.run_selected_sources(["fail", "ok"], {}, "key")
 
     assert calls == ["ok"]
 
@@ -76,9 +78,9 @@ def test_run_selected_sources_dry_run_forces_auto_apply_off():
         "telegram": {"auto_message": True},
     }
     with patch.object(
-        main, "ALL_SOURCES", [("headhunter", fake_hh), ("telegram", fake_tg)]
-    ), patch.object(main, "wait_between_sources"):
-        main.run_selected_sources(
+        runner, "ALL_SOURCES", [("headhunter", fake_hh), ("telegram", fake_tg)]
+    ), patch.object(runner, "wait_between_sources"):
+        runner.run_selected_sources(
             ["headhunter", "telegram"], original, "key", dry_run=True
         )
 
@@ -95,10 +97,10 @@ def test_run_selected_sources_ignores_unknown_names():
     def fake(parameters, llm_api_key, stop_event=None):
         calls.append("x")
 
-    with patch.object(main, "ALL_SOURCES", [("x", fake)]), patch.object(
-        main, "wait_between_sources"
+    with patch.object(runner, "ALL_SOURCES", [("x", fake)]), patch.object(
+        runner, "wait_between_sources"
     ):
-        main.run_selected_sources(["x", "bogus"], {}, "key")
+        runner.run_selected_sources(["x", "bogus"], {}, "key")
 
     assert calls == ["x"]
 
@@ -114,10 +116,10 @@ def test_run_selected_sources_records_scheduler_state_on_success():
 
     with tempfile.TemporaryDirectory() as tmp:
         output_folder = Path(tmp)
-        with patch.object(main, "ALL_SOURCES", [("ok", fake_ok)]), patch.object(
-            main, "wait_between_sources"
-        ):
-            main.run_selected_sources(
+        with patch.object(
+            runner, "ALL_SOURCES", [("ok", fake_ok)]
+        ), patch.object(runner, "wait_between_sources"):
+            runner.run_selected_sources(
                 ["ok"], {"outputFileDirectory": output_folder}, "key"
             )
 
@@ -133,22 +135,11 @@ def test_run_selected_sources_records_scheduler_state_on_failure():
 
     with tempfile.TemporaryDirectory() as tmp:
         output_folder = Path(tmp)
-        with patch.object(main, "ALL_SOURCES", [("fail", fake_fail)]):
-            main.run_selected_sources(
+        with patch.object(runner, "ALL_SOURCES", [("fail", fake_fail)]):
+            runner.run_selected_sources(
                 ["fail"], {"outputFileDirectory": output_folder}, "key"
             )
 
         state = load_state(output_folder)
         assert state["fail"]["status"] == "error"
         assert "boom" in state["fail"]["last_error"]
-
-
-if __name__ == "__main__":
-    test_run_selected_sources_runs_only_named_sources_in_order()
-    test_run_selected_sources_calls_on_source_start_in_order()
-    test_run_selected_sources_continues_after_one_source_fails()
-    test_run_selected_sources_dry_run_forces_auto_apply_off()
-    test_run_selected_sources_ignores_unknown_names()
-    test_run_selected_sources_records_scheduler_state_on_success()
-    test_run_selected_sources_records_scheduler_state_on_failure()
-    print("All tests passed.")

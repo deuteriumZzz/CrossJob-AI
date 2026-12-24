@@ -1,10 +1,9 @@
-import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-import main
+from backend.platforms.getmatch import pipeline as getmatch_pipeline
 
 
 def _parameters(data_folder: Path) -> dict:
@@ -24,11 +23,15 @@ def _parameters(data_folder: Path) -> dict:
 
 def test_search_getmatch_does_not_open_browser_for_missing_session(tmp_path):
     parameters = _parameters(tmp_path)
-    with patch("main.is_still_blocked", return_value=False), patch(
-        "main.has_saved_session", return_value=False
-    ), patch("main.GetMatchSource.search", return_value=[]), patch(
-        "main.GetMatchSession"
-    ) as session_cls:
-        with pytest.raises(main.HttpSessionRequired):
-            main.search_getmatch(parameters, "sk-test")
-        session_cls.assert_not_called()
+    with patch(
+        "backend.platforms.getmatch.pipeline.is_still_blocked",
+        return_value=False,
+    ), patch(
+        "backend.platforms.getmatch.pipeline.has_saved_session",
+        return_value=False,
+    ), patch(
+        "backend.platforms.getmatch.pipeline.GetMatchSource.search",
+        return_value=[],
+    ):
+        with pytest.raises(getmatch_pipeline.HttpSessionRequired):
+            getmatch_pipeline.search_getmatch(parameters, "sk-test")

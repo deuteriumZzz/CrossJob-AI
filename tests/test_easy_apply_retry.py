@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 
-from src.job import Job
-from src.job_sources.applied_log import EASY_APPLY_MAX_ATTEMPTS, AppliedLog
+from backend.jobs.applied_log import EASY_APPLY_MAX_ATTEMPTS, AppliedLog
+from backend.jobs.job import Job
 
 
 def _job():

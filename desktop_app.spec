@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-# Собирает desktop_app.py в exe: `pyinstaller desktop_app.spec`.
+# Собирает приложение с окном в exe: `pyinstaller desktop_app.spec`.
 # one-dir режим (не one-file) — надёжнее для Selenium/webdriver-manager,
 # которые сами качают/находят chromedriver рядом с процессом.
 #
@@ -15,16 +15,16 @@ rapidocr_datas, rapidocr_binaries, rapidocr_hiddenimports = collect_all("rapidoc
 pdfium_datas, pdfium_binaries, pdfium_hiddenimports = collect_all("pypdfium2")
 
 a = Analysis(
-    ["desktop_app.py"],
-    pathex=[],
+    ["backend/desktop/__main__.py"],
+    pathex=["."],
     binaries=[*rapidocr_binaries, *pdfium_binaries],
     datas=[
-        ("ui-next", "ui-next"),
+        ("frontend", "frontend"),
         ("data_folder_example", "data_folder_example"),
         *rapidocr_datas,
         *pdfium_datas,
         # ponytail: readchar (зависимость inquirer, зависимости
-        # main.py, который грузит src/webui/api.py) читает свою
+        # консольного меню, которое тянет backend/resume) читает свою
         # версию через importlib.metadata.version(__package__) при
         # импорте — PyInstaller по умолчанию не бандлит .dist-info
         # пакетов, только код, поэтому без этого падает
@@ -35,36 +35,23 @@ a = Analysis(
         # обычное чтение файлов для CSS) — PyInstaller не видит такую
         # динамическую загрузку при анализе импортов, поэтому эти
         # директории нужно бандлить явно как data-файлы.
-        (
-            "src/libs/resume_and_cover_builder/resume_style",
-            "src/libs/resume_and_cover_builder/resume_style",
-        ),
-        (
-            "src/libs/resume_and_cover_builder/resume_prompt",
-            "src/libs/resume_and_cover_builder/resume_prompt",
-        ),
-        (
-            "src/libs/resume_and_cover_builder/resume_job_description_prompt",
-            "src/libs/resume_and_cover_builder/resume_job_description_prompt",
-        ),
-        (
-            "src/libs/resume_and_cover_builder/cover_letter_prompt",
-            "src/libs/resume_and_cover_builder/cover_letter_prompt",
-        ),
+        # Папка целиком: перечисление по одной пропустило
+        # plain_cover_letter_prompt*, и письма в сборке не писались.
+        ("backend/resume/builder", "backend/resume/builder"),
     ],
     hiddenimports=[
-        # ponytail: desktop_app.py передаёт это строкой в
-        # uvicorn.Config("src.webui.api:app", ...) — PyInstaller видит
+        # ponytail: backend/desktop/window.py передаёт это строкой в
+        # uvicorn.Config("backend.api.app:app", ...) — PyInstaller видит
         # только настоящие import-выражения при статическом анализе,
         # строку не видит вообще. Без явного hiddenimport весь
-        # src/webui/api.py (и всё, что он тянет — все площадки,
+        # backend/api/app.py (и всё, что он тянет — все площадки,
         # LLM-провайдеры) не попадал в сборку, и собранное приложение
-        # падало при старте с "Could not import module 'src.webui.api'"
+        # падало при старте с "Could not import module 'backend.api.app'"
         # ещё до того, как окно вообще открывалось.
-        "src.webui.api",
+        "backend.api.app",
         # hh-воркер: операции пакет импортирует по имени, статический
         # анализ их не видит.
-        "src.hh_engine.worker",
+        "backend.platforms.headhunter.worker",
         *collect_submodules("hh_applicant_tool"),
         # numpy 2.x подгружает эти модули из C-расширения
         *collect_submodules("numpy._core"),
@@ -78,7 +65,7 @@ a = Analysis(
         "uvicorn.protocols.websockets.auto",
         "uvicorn.lifespan",
         "uvicorn.lifespan.on",
-        # src/job_sources/llm_provider.py импортирует эти провайдеры
+        # backend/ai/provider.py импортирует эти провайдеры
         # лениво внутри функций (по выбору пользователя в
         # work_preferences.yaml) — PyInstaller не видит такие импорты
         # при статическом анализе и молча не бандлит их, из-за чего
@@ -87,7 +74,6 @@ a = Analysis(
         "langchain_openai",
         "langchain_groq",
         "langchain_google_genai",
-        "langchain_ollama",
         *rapidocr_hiddenimports,
         *pdfium_hiddenimports,
     ],

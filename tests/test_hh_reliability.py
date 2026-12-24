@@ -1,8 +1,8 @@
 import pytest
 
-from src.hh_engine import worker
-from src.utils import backup
-from src.webui import api
+from backend.api.routers import system as system_routes
+from backend.core import backup
+from backend.platforms.headhunter import worker
 
 
 class _Api:
@@ -68,5 +68,7 @@ def test_restore_returns_hh_files(tmp_path):
     class Ctx:
         output_folder = output
 
-    api.post_backups_restore(api.BackupRestoreRequest(date=name), Ctx())
+    system_routes.post_backups_restore(
+        system_routes.BackupRestoreRequest(date=name), Ctx()
+    )
     assert profile.read_text() == "old"

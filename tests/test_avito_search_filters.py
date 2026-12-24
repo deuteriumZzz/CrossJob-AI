@@ -1,6 +1,6 @@
 from unittest.mock import MagicMock
 
-from src.job_sources.avito.search import _apply_click_filters
+from backend.platforms.avito.search import _apply_click_filters
 
 
 def test_apply_click_filters_opens_combobox_and_clicks_custom_option():

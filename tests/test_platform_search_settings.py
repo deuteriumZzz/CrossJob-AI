@@ -1,23 +1,33 @@
-from src.job_sources.filters import geekjob_search_params
-from src.job_sources.filters import getmatch_locations, linkedin_search_params
-from src.job_sources.platform_settings import (
+import pytest
+
+from backend.jobs.filters import (
+    geekjob_search_params,
+    getmatch_locations,
+    linkedin_search_params,
+)
+from backend.platforms.common.settings import (
     platform_settings,
     validate_platform_settings,
 )
-import pytest
 
 
 def test_geekjob_site_filters_are_validated():
-    params = geekjob_search_params({
-        "geekjob": {
-            "search_tags": "12,34,invalid,12",
-            "relocate": True,
-            "exclude_agencies": True,
-            "min_salary": 200000,
+    params = geekjob_search_params(
+        {
+            "geekjob": {
+                "search_tags": "12,34,invalid,12",
+                "relocate": True,
+                "exclude_agencies": True,
+                "min_salary": 200000,
+            }
         }
-    })
+    )
     assert params == {
-        "t": "12,34", "rl": "1", "na": "1", "s": "1", "money": "200000",
+        "t": "12,34",
+        "rl": "1",
+        "na": "1",
+        "s": "1",
+        "money": "200000",
     }
 
 
@@ -29,7 +39,10 @@ def test_old_platform_copies_no_longer_override_general():
     config = {
         "remote": True,
         "levels": ["senior"],
-        "getmatch": {"filter_levels": ["junior"], "search_locations": ["moscow"]},
+        "getmatch": {
+            "filter_levels": ["junior"],
+            "search_locations": ["moscow"],
+        },
         "linkedin": {"work_types": [], "experience_codes": ["6"]},
     }
     assert getmatch_locations(config) == ["remote"]
