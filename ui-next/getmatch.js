@@ -1,87 +1,14 @@
 'use strict';
-/* GetMatch: карточка-заглушка на GetMatchStage (векторный «Карьерный маршрут»).
-   Как и у других площадок — без кнопок: клик по карточке запускает маршрут
-   (sending), повторный клик ставит на паузу (paused), ещё клик — продолжает.
-   Настоящей интеграции пока нет: счётчики и статусы — демонстрационные. */
-
-const GETMATCH_INTERVAL = 1800;
+/* GetMatch: карточка на Главной. Логика общая — platform-card.js: состояние и цифры
+   с сервера, нажатие — настоящее действие площадки, сцена GetMatchStage только показывает. */
 
 function getmatchCard() {
-  return `<div class="gm-card" id="getmatchCard" data-gm-state="idle">
-    <div class="gm-stage" id="getmatchArt" role="button" tabindex="0" aria-label="GetMatch: заглушка. Нажмите, чтобы запустить или поставить на паузу">
+  return `<div class="gm-card" id="getmatchCard" data-pc-state="load">
+    <div class="gm-stage pc-stage" id="getmatchArt" role="button" tabindex="0" aria-label="GetMatch: загрузка">
       <div class="gm-root" id="getmatchRoot"></div>
     </div>
-    <div class="gm-head">
-      <div class="gm-title"><h2>GetMatch</h2><p>Карьерный маршрут<span class="gm-subtail"> · Поиск и отклики</span></p></div>
-      <div class="gm-stats"><b id="getmatchSent">—</b><small id="getmatchState">загрузка…</small></div>
-    </div>
-    <div class="gm-cut" aria-hidden="true">✕ отсеяно: <b id="getmatchCut">0</b></div>
   </div>`;
 }
 
-const GetMatchScene = (() => {
-  let root = null;
-  let els = {};
-  let S = null;
-
-  const bump = (el, cls) => {
-    if (!el || typeof restart !== 'function') return;
-    restart(el, cls);
-  };
-
-  function setState(state) {
-    if (!S) return;
-    S.state = state;
-    if (root) root.dataset.gmState = state;
-    const mode = state === 'run' ? 'sending' : state === 'pause' ? 'paused' : 'idle';
-    window.GetMatchStage?.update({ mode });
-  }
-
-  function toggle() {
-    if (!S) return;
-    if (S.state === 'idle') setState('run');
-    else if (S.state === 'run') setState('pause');
-    else setState('run');
-  }
-
-  function init() {
-    root = document.getElementById('getmatchCard');
-    if (!root) return;
-    const g = id => document.getElementById(id);
-    els = {
-      sent: g('getmatchSent'),
-      state: g('getmatchState'),
-      cut: g('getmatchCut'),
-      mount: g('getmatchRoot'),
-    };
-    S = { state: 'idle' };
-    root.dataset.gmState = 'idle';
-
-    if (els.mount && window.GetMatchStage) {
-      window.GetMatchStage.mount(els.mount, {
-        mode: 'idle',
-        intervalMs: GETMATCH_INTERVAL,
-      });
-    } else if (els.mount) {
-      els.mount.innerHTML = '<div class="gm-fallback">Сцена не загрузилась</div>';
-    }
-
-    root.addEventListener('click', () => toggle());
-    root.addEventListener('keydown', e => {
-      if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('#getmatchArt')) {
-        e.preventDefault();
-        toggle();
-      }
-    });
-  }
-
-  return {
-    init,
-    toggle,
-    start: () => S && S.state !== 'run' && setState('run'),
-    pause: () => S && S.state === 'run' && setState('pause'),
-    _state: () => (S ? { ...S } : null),
-  };
-})();
-
+const GetMatchScene = platformCard({ id: 'getmatch', name: 'GetMatch', stage: 'GetMatchStage', card: 'getmatchCard', art: 'getmatchArt', mount: 'getmatchRoot' });
 function initGetMatchCard() { GetMatchScene.init(); }

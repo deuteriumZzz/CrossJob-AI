@@ -6,12 +6,12 @@
 //   — искры-частицы бегут по орбитам вокруг башни, по тросу бегут блики;
 //   — альпинист карабкается: тянется вверх по тросу, двигает руками и ногами,
 //     свободный трос и крюк следуют за ним, листы резюме в карманах чуть колышутся;
-//   — в режиме sending каждые intervalMs приходит вакансия: ~70% одобряются
-//     (искра взлетает к окну, вспышка, +1 к одобренным), ~30% отсеиваются
-//     (чип с причиной, +1 к отсеянным).
+//   — вакансия проигрывается только по настоящему событию — verdicts(ok, cut):
+//     отклик — искра взлетает к окну и вспышка, отсев — башня на миг тускнеет;
+//   — цифры нарисованы в сцене — info(): счёт на кармане с резюме, статус на
+//     табло башни, «отсев» на цоколе. Неактивная площадка — сцена стоит.
 //
-// Наружу: window.LinkedInTowerStage = { mount(el, props), update(props), unmount() },
-// как у HabrLaserStage.
+// Наружу: window.LinkedInTowerStage = { mount, update, info, verdicts, unmount }.
 (function () {
   'use strict';
 
@@ -126,8 +126,10 @@
         <path d="m744 274 101-34-4 385m-128-270 128-54m-143 134 139-42" fill="none" stroke="#527192" opacity=".6" stroke-width="2.5"/>
         <path d="M853 319v268l12 7-5-285Zm-23 75-11 166 9 9 14-178Z" fill="#0d1d2f" opacity=".86"/>
         <path d="m866 403 76-14 40 154-93 29Z" fill="#17293f" stroke="#2e4c69" stroke-width="2.5"/>
-        <ellipse cx="913" cy="451" rx="9" ry="15" transform="rotate(-22 913 451)" fill="#3c5876" opacity=".61"/>
-        <path d="m913 471 55 23m-54-13 54 22m-51-12 55 23m-52-11 43 20" stroke="#456482" stroke-width="3" stroke-linecap="round" opacity=".44"/>
+        <g transform="translate(884 432) rotate(-10) skewY(4)" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" text-anchor="middle">
+          <text id="li-say" x="36" y="10" font-size="14" font-weight="700" fill="#9fd0ff"></text>
+          <text id="li-hint" x="36" y="64" font-size="8.5" fill="#7fa7cc" opacity=".8"></text>
+        </g>
       </g>
       <g id="nt-card-right">
         <path d="m868 285 70 30 13 98-77-38Z" fill="#435f7e"/>
@@ -155,12 +157,17 @@
         </g>
         <path id="nt-lower-pocket" d="m629 707 35-156 56-15 12 24 66-4-25 151Z" fill="url(#nt-front)" stroke="#2a455f" stroke-width="3" stroke-linejoin="round"/>
         <path d="m798 556 29 37-12 114h-42Z" fill="#112134"/>
-        <path d="m686 636 86-11m-77 23 76-10" stroke="#405e79" stroke-width="4" opacity=".65"/>
+        <g transform="translate(712 0) rotate(-7 0 620)" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" text-anchor="middle">
+          <text x="0" y="598" font-family="Arial, sans-serif" font-size="13" font-weight="600" fill="#9fb9d4" opacity=".8">Отправлено</text>
+          <text id="li-count" x="0" y="640" font-size="38" font-weight="700" fill="#dbeaf8">0</text>
+          <g id="li-lamps"></g>
+        </g>
       </g>
       <g id="nt-tower-base">
         <path d="m878 568 43-19 98 36 20 122H892Z" fill="#172a40" stroke="#29435d" stroke-width="2.5"/>
         <path d="m921 549 98 36 20 122h-98Z" fill="#0b1727"/>
         <path d="m933 580 12 3 27 124h-12Zm22 6 10 3 26 118h-11Zm21 5 9 3 24 113h-9Zm20 6 8 3 23 107h-7Z" fill="#38516a" opacity=".69"/>
+        <text id="li-cut" transform="translate(884 650) rotate(-24)" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="12" font-weight="700" letter-spacing="1" fill="#6f8db0" opacity=".85">ОТСЕВ 0</text>
       </g>
     </g>
 
@@ -231,8 +238,7 @@
     return e;
   }
 
-  const REASONS = ['не тот стек', 'стоп-слово', 'нет релокации', 'ниже грейда'];
-  const APPROVED_CHANCE = 0.7;
+  let queue = []; // вердикты с сервера, по одной вакансии за раз
   // Трос: якорь у окна → рука альпиниста. Вдоль этой прямой ездит вся «упряжь».
   const ROPE_AX = 795, ROPE_AY = 208, ROPE_GX = 652, ROPE_GY = 385;
   const ROPE_UX = (ROPE_GX - ROPE_AX) / Math.hypot(ROPE_GX - ROPE_AX, ROPE_GY - ROPE_AY);
@@ -710,10 +716,9 @@
     setTimeout(() => c.remove(), 1700);
   }
   function updateJobs() {
-    if (mode === 'sending' && T >= nextCardT) {
-      jobs.push({ t0: T, approved: Math.random() < APPROVED_CHANCE, decided: false, done: false, dueAt: 0 });
-      const iv = Math.max(0.8, (Number.isFinite(props.intervalMs) ? props.intervalMs : 1800) / 1000);
-      nextCardT = T + iv;
+    if (queue.length && T >= nextCardT) {
+      jobs.push({ t0: T, approved: queue.shift(), decided: false, done: false, dueAt: 0 });
+      nextCardT = T + 1.8;
     }
     for (let i = 0; i < jobs.length; i++) {
       const job = jobs[i];
@@ -725,7 +730,6 @@
           job.dueAt = T + 1.35;
         } else {
           dimT = 1;
-          chip(REASONS[(Math.random() * REASONS.length) | 0]);
           job.dueAt = T + 0.85;
         }
       }
@@ -787,18 +791,19 @@
     const now = ts / 1000;
     const dt = last ? Math.min(0.1, now - last) : 0.016;
     last = now;
-    const target = mode === 'sending' ? 1 : mode === 'idle' ? 0.42 : 0;
+    const busy = queue.length > 0 || jobs.length > 0;
+    const target = mode === 'sending' || busy ? 1 : 0;
     if (target > speed) speed += (target - speed) * Math.min(1, dt * 3.2);
     else speed += (target - speed) * Math.min(1, dt * 5);
-    if (mode === 'paused' && speed < 0.003) speed = 0;
-    if (mode === 'idle' && Math.abs(speed - 0.42) < 0.002) speed = 0.42;
-    const actTarget = mode === 'sending' ? 1 : mode === 'idle' ? 0.28 : 0;
+    if (!target && speed < 0.003) speed = 0;
+    const actTarget = mode === 'sending' || busy ? 1 : 0;
     if (actTarget > active) active += (actTarget - active) * Math.min(1, dt * 2.6);
     else active += (actTarget - active) * Math.min(1, dt * 3.6);
     if (actTarget && active > 0.997) active = 1;
     if (!actTarget && active < 0.002) active = 0;
     T += dt * speed;
     update(dt);
+    if (!target && speed === 0 && active === 0) { stopLoop(); return; } // неактивна — сцена стоит
     if (looping) rafId = window.requestAnimationFrame(frame);
   }
 
@@ -806,10 +811,51 @@
     if (m !== 'idle' && m !== 'sending' && m !== 'paused') m = 'idle';
     const prev = mode;
     mode = m;
-    if (m === 'sending' && prev !== 'sending') {
-      if (prev === 'idle') nextCardT = T + 0.7;
-      else if (prev === 'paused' && nextCardT < T) nextCardT = T + 0.1;
+    if (m !== prev) wake();
+  }
+  function wake() { if (!REDUCE && host && host.offsetWidth) startLoop(); }
+
+  function info(d) {
+    if (!E || !d) return;
+    const q = id => svg.querySelector('#' + id);
+    q('li-count').textContent = d.limit ? d.sent + '/' + d.limit : String(d.sent || 0);
+    q('li-cut').textContent = 'ОТСЕВ ' + (d.cut || 0);
+    // окошки-огни: полный ряд — дневной лимит; новый отклик зажигает следующее
+    const lamps = q('li-lamps'), n = Math.max(1, Math.min(12, d.limit || 12));
+    const lit = d.limit ? Math.min(n, Math.round(d.sent / d.limit * n)) : 0;
+    if (lamps.childNodes.length !== n) {
+      lamps.textContent = '';
+      for (let i = 0; i < n; i++) { const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); r.setAttribute('x', ((i - (n - 1) / 2) * 11 - 3.5).toFixed(1)); r.setAttribute('y', 652); r.setAttribute('width', 7); r.setAttribute('height', 10); r.setAttribute('rx', 1.5); lamps.appendChild(r); }
     }
+    Array.from(lamps.childNodes).forEach((r, i) => {
+      const on = i < lit, was = r.dataset.on === '1';
+      r.setAttribute('fill', on ? '#ffd27a' : '#1b2d44');
+      r.setAttribute('stroke', on ? '#fff1c2' : '#2f4a66');
+      r.dataset.on = on ? '1' : '0';
+      if (on && !was && lamps.dataset.ready && !REDUCE) r.animate([{ opacity: 0.2 }, { opacity: 1 }, { opacity: 0.6 }, { opacity: 1 }], { duration: 900 });
+    });
+    lamps.dataset.ready = '1';
+    wrapLines(q('li-say'), d.say, 7, 17);
+    wrapLines(q('li-hint'), d.hint, 11, 11);
+    q('li-say').setAttribute('fill', d.warn ? '#ffc061' : '#9fd0ff');
+    q('li-hint').setAttribute('fill', d.warn ? '#ffd79a' : '#7fa7cc');
+  }
+  function wrapLines(el, text, max, dy) {
+    const out = [];
+    String(text || '').split(' ').forEach(w => {
+      const k = out.length - 1;
+      if (k >= 0 && (out[k] + ' ' + w).length <= max) out[k] += ' ' + w; else out.push(w);
+    });
+    el.textContent = '';
+    out.forEach((t, i) => { const ts = document.createElementNS('http://www.w3.org/2000/svg', 'tspan'); ts.setAttribute('x', el.getAttribute('x')); ts.setAttribute('dy', i ? dy : 0); ts.textContent = t; el.appendChild(ts); });
+  }
+  function verdicts(ok, cut) {
+    const add = [];
+    for (let i = 0; i < Math.min(ok, 4); i++) add.push(true);
+    for (let i = 0; i < Math.min(cut, 3); i++) add.push(false);
+    queue = queue.concat(add).slice(-6);
+    if (!jobs.length && nextCardT < T) nextCardT = T;
+    wake();
   }
 
   // ── Публичный API (как у прежних стадий) ───────────────────────────────────
@@ -836,7 +882,11 @@
     host = el.closest('.linkedin-card') || el;
     bind();
 
-    speed = mode === 'sending' ? 1 : mode === 'idle' ? 0.42 : 0;
+    speed = mode === 'sending' ? 1 : 0;
+    queue = []; jobs = []; nextCardT = 0;
+    const fit = () => svg && svg.setAttribute('viewBox', host.clientWidth / Math.max(1, host.clientHeight) < 1.3 ? '470 49 640 658' : '67 49 1210 658');
+    fit();
+    if ('ResizeObserver' in window) { const ro = new ResizeObserver(fit); ro.observe(host); cleanup.push(() => ro.disconnect()); }
 
     if (!REDUCE) {
       const onMove = e => {
@@ -851,11 +901,10 @@
       cleanup.push(() => host && host.removeEventListener && host.removeEventListener('pointerleave', onLeave));
     }
 
-    if (mode === 'sending' && nextCardT === 0) nextCardT = 0.7;
     if (REDUCE) {
       // Статичный кадр исходника; счётчики идут без анимации.
       reducedTimer = setInterval(() => {
-        if (mode === 'sending') { T += 0.2; updateJobs(); }
+        if (queue.length || jobs.length) { T += 0.2; updateJobs(); }
       }, 200);
       return;
     }
@@ -880,5 +929,5 @@
     if (p.mode !== undefined) setMode(p.mode);
   }
 
-  window.LinkedInTowerStage = { mount, update: updateProps, unmount };
+  window.LinkedInTowerStage = { mount, update: updateProps, info, verdicts, unmount };
 })();
