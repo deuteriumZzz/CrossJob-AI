@@ -131,6 +131,7 @@
         <path d="m845 240 82 39 9 111 54 103 49 215H846l-12-171Z" fill="url(#nt-side)"/>
         <path d="m744 274 101-34-4 385m-128-270 128-54m-143 134 139-42" fill="none" stroke="#527192" opacity=".6" stroke-width="2.5"/>
         <path d="M853 319v268l12 7-5-285Zm-23 75-11 166 9 9 14-178Z" fill="#0d1d2f" opacity=".86"/>
+        <g id="li-floors"></g>
         <path d="m866 403 76-14 40 154-93 29Z" fill="#17293f" stroke="#2e4c69" stroke-width="2.5"/>
         <g transform="translate(884 432) rotate(-10) skewY(4)" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" text-anchor="middle">
           <text id="li-say" x="36" y="10" font-size="14" font-weight="700" fill="#9fd0ff"></text>
@@ -163,11 +164,6 @@
         </g>
         <path id="nt-lower-pocket" d="m629 707 35-156 56-15 12 24 66-4-25 151Z" fill="url(#nt-front)" stroke="#2a455f" stroke-width="3" stroke-linejoin="round"/>
         <path d="m798 556 29 37-12 114h-42Z" fill="#112134"/>
-        <g transform="translate(712 0) rotate(-7 0 620)" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" text-anchor="middle">
-          <text x="0" y="598" font-family="Arial, sans-serif" font-size="13" font-weight="600" fill="#9fb9d4" opacity=".8">Отправлено</text>
-          <text id="li-count" x="0" y="640" font-size="38" font-weight="700" fill="#dbeaf8">0</text>
-          <g id="li-lamps"></g>
-        </g>
       </g>
       <g id="nt-tower-base">
         <path d="m878 568 43-19 98 36 20 122H892Z" fill="#172a40" stroke="#29435d" stroke-width="2.5"/>
@@ -262,6 +258,7 @@
   let active = 0, climbAcc = 0, topCycle = -1, packetSeq = 0, pocketBump = 0, pocketSide = 0;
   let beam = null, tipGlow = null;
   // Сценарии по состоянию площадки (state): часы реального времени и разовые эффекты
+  let throwT = -1, grap = null, grapLine = null;
   let st = '', clock = 0, chargeT = -1, drainT = -1, jumpK = 0, waveK = 0, hookK = 0, moon = 0;
   let city = [], charge = null, chargeGlow = null, moonEl = null, alarm = null, alarmAnim = null;
   let px = 0, py = 0, tpx = 0, tpy = 0;
@@ -424,6 +421,12 @@
     const cab = q('nt-cable');
     chargeGlow = mk('path', { d: 'M652 385 795 208', stroke: '#7fd6ff', 'stroke-width': 12, 'stroke-linecap': 'round', opacity: 0, 'stroke-dasharray': '46 400' }, cab);
     charge = mk('path', { d: 'M652 385 795 208', stroke: '#f1fcff', 'stroke-width': 4, 'stroke-linecap': 'round', opacity: 0, 'stroke-dasharray': '34 400' }, cab);
+    // крюк-кошка для броска на старте и свободный трос за ним
+    E.cable = q('nt-cable-upper');
+    grapLine = mk('path', { d: 'M652 385', fill: 'none', stroke: '#8fdcff', 'stroke-width': 2.4, 'stroke-linecap': 'round', opacity: 0 }, cab);
+    grap = mk('g', { style: 'display:none' }, cab);
+    mk('circle', { r: 4, fill: '#dff6ff' }, grap);
+    mk('path', { d: 'M0 0v-14M0-4c-9 0-12-7-11-12M0-4c9 0 12-7 11-12M0 0c0 9-7 13-12 11M0 0c0 9 7 13 12 11', fill: 'none', stroke: '#bfeaff', 'stroke-width': 2.6, 'stroke-linecap': 'round' }, grap);
 
     // Луна для ожидания: выходит, когда площадка ждёт своего хода
     moonEl = mk('g', { id: 'li-moon', opacity: 0 }, null);
@@ -599,7 +602,25 @@
       setO(charge, (0.95 * o).toFixed(3)); setO(chargeGlow, (0.45 * o).toFixed(3));
       return true;
     };
-    if (chargeT >= 0 && !runCharge(chargeT, true)) {
+    // бросок крюка-кошки: летит дугой от руки к вершине и цепляется
+    if (throwT >= 0 && grap) {
+      const k = (clock - throwT) / 0.75, up = E.cable;
+      if (k >= 1) {
+        throwT = -1; grap.style.display = 'none'; setO(grapLine, 0);
+        if (up) up.style.opacity = ''; if (E.ropeFlow) E.ropeFlow.style.opacity = '';
+        burstAt(795, 208, 14); hookK = 1; waveK = 0.6;
+      } else {
+        const e = 1 - Math.pow(1 - k, 2), u = 1 - e;
+        const x = u * u * 652 + 2 * u * e * 668 + e * e * 795, y = u * u * 385 + 2 * u * e * 120 + e * e * 208;
+        grap.style.display = '';
+        setT(grap, 'translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ') rotate(' + (k * 540).toFixed(0) + ')');
+        grapLine.setAttribute('d', 'M652 385Q' + (652 + (x - 652) * 0.4).toFixed(1) + ' ' + (385 + (y - 385) * 0.4 + 40 * (1 - k)).toFixed(1) + ' ' + x.toFixed(1) + ' ' + y.toFixed(1));
+        setO(grapLine, 0.9);
+        if (up) up.style.opacity = '0'; if (E.ropeFlow) E.ropeFlow.style.opacity = '0'; // трос ещё не натянут
+      }
+    }
+    if (chargeT >= 0 && clock < chargeT) { /* ждёт, пока крюк зацепится */ }
+    else if (chargeT >= 0 && !runCharge(chargeT, true)) {
       chargeT = -1; setO(charge, 0); setO(chargeGlow, 0);
       beaconFlash = 1; burstAt(802, 233, 12);
     }
@@ -617,7 +638,7 @@
     hookK *= Math.exp(-dt * 5); if (hookK < 0.005) hookK = 0;
   }
   function scenesBusy() {
-    return chargeT >= 0 || drainT >= 0 || jumpK > 0 || waveK > 0 || hookK > 0 ||
+    return throwT >= 0 || chargeT >= 0 || drainT >= 0 || jumpK > 0 || waveK > 0 || hookK > 0 ||
       Math.abs((st === 'sleep' ? 1 : 0) - moon) > 0.002 ||
       city.some(w => w.op > 0 || w.kill >= 0) ||
       packets.some(p => p.active) || burstSparks.some(b => b.active) || rings.some(r => r.active);
@@ -934,7 +955,7 @@
     st = s;
     if (!E || s === prev) return;
     if (animate && !REDUCE) {
-      if (s === 'run') { chargeT = clock; hookK = 1; drainT = -1; }
+      if (s === 'run') { throwT = clock; chargeT = clock + 0.8; hookK = 1; drainT = -1; } // сначала бросок крюка, потом заряд по тросу
       else if (prev === 'run') { drainT = clock; chargeT = -1; }
     }
     const warn = s === 'error' || s === 'blocked';
@@ -947,22 +968,38 @@
   function info(d) {
     if (!E || !d) return;
     const q = id => svg.querySelector('#' + id);
-    q('li-count').textContent = d.limit ? d.sent + '/' + d.limit : String(d.sent || 0);
-    // окошки-огни: полный ряд — дневной лимит; новый отклик зажигает следующее
-    const lamps = q('li-lamps'), n = Math.max(1, Math.min(12, d.limit || 12));
-    const lit = d.limit ? Math.min(n, Math.round(d.sent / d.limit * n)) : 0;
-    if (lamps.childNodes.length !== n) {
-      lamps.textContent = '';
-      for (let i = 0; i < n; i++) { const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); r.setAttribute('x', ((i - (n - 1) / 2) * 11 - 3.5).toFixed(1)); r.setAttribute('y', 652); r.setAttribute('width', 7); r.setAttribute('height', 10); r.setAttribute('rx', 1.5); lamps.appendChild(r); }
+    // этажи башни: окно за отклик снизу вверх, вершина — дневной лимит
+    const fl = q('li-floors'), n = Math.max(1, Math.min(12, d.limit || 12));
+    const lit = d.limit ? Math.min(n, Math.round(d.sent / d.limit * n)) : Math.min(n, d.sent || 0);
+    if (fl.dataset.n !== String(n)) {
+      fl.textContent = ''; fl.dataset.n = n;
+      const top = 326, bot = 584, step = (bot - top) / n;
+      for (let i = 0; i < n; i++) {
+        const y = bot - (i + 1) * step + 2, h = step - 4;
+        const glow = mk('rect', { x: 846, y: y - 4, width: 23, height: h + 8, rx: 5, fill: '#ffc861', opacity: 0 }, fl);
+        const win = mk('rect', { x: 852, y, width: 11, height: h, rx: 2, fill: '#16283d', stroke: '#2f4a66', 'stroke-width': 1 }, fl);
+        win.glow = glow; win.cy = y + h / 2;
+      }
     }
-    Array.from(lamps.childNodes).forEach((r, i) => {
+    const wins = Array.from(fl.querySelectorAll('rect[stroke]'));
+    let fresh = -1;
+    wins.forEach((r, i) => {
       const on = i < lit, was = r.dataset.on === '1';
-      r.setAttribute('fill', on ? '#ffd27a' : '#1b2d44');
+      r.setAttribute('fill', on ? '#ffd27a' : '#16283d');
       r.setAttribute('stroke', on ? '#fff1c2' : '#2f4a66');
+      setO(r.glow, on ? (i === n - 1 ? 0.55 : 0.28) : 0);
       r.dataset.on = on ? '1' : '0';
-      if (on && !was && lamps.dataset.ready && !REDUCE) r.animate([{ opacity: 0.2 }, { opacity: 1 }, { opacity: 0.6 }, { opacity: 1 }], { duration: 900 });
+      if (on && !was && fl.dataset.ready) fresh = i;
     });
-    lamps.dataset.ready = '1';
+    // новый отклик: огонёк поднимается по прорези, как лифт, и зажигает свой этаж
+    if (fresh >= 0 && !REDUCE) {
+      const r = wins[fresh], dot = mk('circle', { cx: 857.5, cy: 590, r: 6, fill: '#fff4cf' }, fl);
+      dot.animate([{ transform: 'translate(0, 0)', opacity: 1 }, { transform: `translate(0, ${(r.cy - 590).toFixed(1)}px)`, opacity: 1 }, { transform: `translate(0, ${(r.cy - 590).toFixed(1)}px)`, opacity: 0 }],
+        { duration: 900, easing: 'cubic-bezier(.3,.7,.4,1)' }).onfinish = () => dot.remove();
+      r.animate([{ fill: '#16283d' }, { fill: '#16283d', offset: 0.7 }, { fill: '#fffbe8' }, { fill: '#ffd27a' }], { duration: 1200 });
+      r.glow.animate([{ opacity: 0 }, { opacity: 0, offset: 0.7 }, { opacity: 0.9 }, { opacity: r.glow.getAttribute('opacity') }], { duration: 1300 });
+    }
+    fl.dataset.ready = '1';
     svgWrap(q('li-say'), d.say, 7, 17);
     svgWrap(q('li-hint'), d.hint, 11, 11);
     q('li-say').setAttribute('fill', d.warn ? '#ffc061' : '#9fd0ff');
@@ -1004,7 +1041,7 @@
 
     speed = mode === 'sending' ? 1 : 0;
     queue = []; jobs = []; nextCardT = 0;
-    st = ''; clock = 0; chargeT = -1; drainT = -1; jumpK = 0; waveK = 0; hookK = 0; moon = 0;
+    throwT = -1; st = ''; clock = 0; chargeT = -1; drainT = -1; jumpK = 0; waveK = 0; hookK = 0; moon = 0;
     const fit = () => svg && svg.setAttribute('viewBox', host.clientWidth / Math.max(1, host.clientHeight) < 1.3 ? '430 49 660 658' : '67 49 1210 658');
     fit();
     if ('ResizeObserver' in window) { const ro = new ResizeObserver(fit); ro.observe(host); cleanup.push(() => ro.disconnect()); }
