@@ -9,10 +9,16 @@
 //   — вакансия проигрывается только по настоящему событию — verdicts(ok, cut):
 //     отклик — галочка вспыхивает и по связям бежит импульс, отсев — карточка
 //     тускнеет и вздрагивает;
+//   — состояние площадки — state(s): старт — свет загорается по комнатам слева
+//     направо; поиск — по связям бегут импульсы; отклик — карточка влетает в
+//     монитор оранжевой комнаты с конфетти; отсев — пиксели осыпаются на полку;
+//     пауза — рука опущена, свет приглушён; ожидание — свет погашен, у ноутбука
+//     горит индикатор; лимит — персонаж потягивается, комнаты в тёплом свете;
+//     сбой — помехи на мониторе;
 //   — цифры в сцене — info(): статус на мониторе выбранной комнаты, счёт на
 //     карточке вакансии, «отсев» на коробке. Неактивная площадка — сцена стоит.
 //
-// Наружу: window.GeekJobStage = { mount, update, info, verdicts, unmount }.
+// Наружу: window.GeekJobStage = { mount, update, info, verdicts, state, unmount }.
 (function () {
   'use strict';
 
@@ -277,6 +283,11 @@
   let jobPulse = 0, checkPop = 0, cardDim = 0, cardLift = 0, cardShake = 0;
   let roomPulse = [0, 0, 0], activeRoom = -1;
   let motes = [], sparks = [], rings = [];
+  // Сценарии по состоянию — в реальном времени, даже когда смена стоит
+  let st = '', clock = 0, roomK = [1, 1, 1], roomAt = [0, 0, 0], lower = 0, stretch = 0, warm = 0;
+  let mini = null, pix = [], roomDim = [], tint = [], dots = [], led = null, glitch = null, glitchAnims = [];
+  const ROOM_COL = ['#7fd17e', '#ff9a3c', '#5aa8f0'];
+  const LIGHT_AT = [[553, 253], [969, 270], [1419, 188]];
 
   // ── bind: ссылки на элементы, пулы и настройки ─────────────────────────────
   function bind() {
@@ -346,6 +357,37 @@
       rings.push({ el: c, active: false });
     }
 
+    // затемнение и тёплый свет комнат — по форме рамки, под самой рамкой
+    roomDim = []; tint = [];
+    rooms.forEach((R, i) => {
+      if (!R.frame) return;
+      const d = R.frame.getAttribute('d');
+      tint[i] = mk('path', { d, fill: '#ffb35c', opacity: 0 }, null);
+      roomDim[i] = mk('path', { d, fill: '#04060c', opacity: 0 }, null);
+      R.frame.parentNode.insertBefore(tint[i], R.frame);
+      R.frame.parentNode.insertBefore(roomDim[i], R.frame);
+    });
+    // импульсы по связям
+    dots = [[709, 756, 368], [1152, 1201, 364]].map(([a, b, y]) => ({ a, b, y, el: mk('circle', { r: 6, fill: '#fff4d6', opacity: 0 }, E.fx) }));
+    // индикатор ноутбука
+    if (E.selectedLaptop) led = mk('circle', { cx: 1050, cy: 433, r: 3.2, fill: '#7dff9c', opacity: 0 }, E.selectedLaptop);
+    // помехи на мониторе оранжевой комнаты
+    if (E.selectedMonitor) {
+      glitch = mk('g', { opacity: 0 }, E.selectedMonitor);
+      [['#ff851f', 0], ['#5ad1ff', 1], ['#ffe0a0', 2], ['#ff851f', 3]].forEach(([c, i]) => mk('rect', { x: 892, y: 334 + i * 18, width: 129, height: 5 + (i % 2) * 4, fill: c, opacity: 0.75 }, glitch));
+    }
+    // мини-карточка отклика
+    mini = { el: mk('g', { style: 'display:none' }, E.fx), on: false };
+    mk('rect', { x: -26, y: -17, width: 52, height: 34, rx: 5, fill: '#fff3e2', stroke: '#ff851f', 'stroke-width': 3 }, mini.el);
+    mk('path', { d: 'M-9 0l6 6 12-12', fill: 'none', stroke: '#ff851f', 'stroke-width': 4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, mini.el);
+    // пиксели отсева
+    pix = [];
+    for (let i = 0; i < 16; i++) {
+      const r = mk('rect', { width: 9, height: 9, fill: i % 3 ? '#f4e6d2' : '#ff9a3c', opacity: 0 }, E.fx);
+      r.style.display = 'none';
+      pix.push({ el: r, on: false });
+    }
+
     T = 0; last = 0; tick = 0;
     jobPulse = 0; checkPop = 0; cardDim = 0; cardLift = 0; cardShake = 0;
     roomPulse = [0, 0, 0]; activeRoom = -1;
@@ -353,7 +395,7 @@
   }
 
   // ── Частицы и вспышки ──────────────────────────────────────────────────────
-  function burstAt(x, y, n) {
+  function burstAt(x, y, n, col) {
     if (!E || REDUCE) return;
     for (let j = 0; j < n; j++) {
       let s = null;
@@ -364,6 +406,7 @@
       s.x = x + rand(-5, 5); s.y = y + rand(-5, 5);
       s.vx = Math.cos(a) * sp; s.vy = Math.sin(a) * sp - 26;
       s.age = 0; s.life = rand(0.38, 0.85);
+      s.el.setAttribute('fill', col || (j % 4 === 0 ? '#b9f7c9' : '#ffe0a0'));
       s.el.style.display = '';
     }
   }
@@ -412,11 +455,16 @@
             activeRoom = job.room;
             burstAt(CHECK.x, CHECK.y, 8);
             ringAt(CHECK.x, CHECK.y, '#a7f3c0', 48);
+            mini.on = true; mini.t0 = clock; mini.el.style.display = '';
           }
         } else {
           job.dueAt = T + 0.85;
           if (!REDUCE) {
             cardDim = 1; cardShake = 1;
+            pix.forEach(p => { // карточка рассыпается на пиксели — они падают на полку
+              p.on = true; p.x = rand(840, 1040); p.y = rand(495, 600); p.vx = rand(-40, 40); p.vy = rand(-90, -10);
+              p.rest = 0; p.el.style.display = ''; setO(p.el, 1);
+            });
           }
         }
       }
@@ -450,10 +498,11 @@
 
     // Персонаж: дыхание, наклон головы, рука тянется к карточке вакансии.
     const breath = Math.sin(t * 1.55) * 1.35 + Math.sin(t * 0.75) * 0.5;
-    setT(E.character, `translate(${(Math.sin(t * 0.6) * 0.8).toFixed(2)} ${breath.toFixed(2)})`);
+    const sw = Math.sin(Math.PI * clamp(stretch, 0, 1)); // потягивание
+    setT(E.character, `translate(${(Math.sin(t * 0.6) * 0.8).toFixed(2)} ${(breath - 7 * sw).toFixed(2)})`);
     setT(E.head, `rotate(${(Math.sin(t * 1.15) * 1.15 + act * Math.sin(t * 2.3) * 0.8).toFixed(2)} 545 700)`);
     const reach = act * (4.2 + Math.sin(t * 2.5) * 2.4) + Math.sin(t * 1.05) * 1.5 + jobPulse * 0.8;
-    setT(E.arm, `rotate(${(-reach).toFixed(2)} 606 752)`);
+    setT(E.arm, `rotate(${(-reach + 22 * lower - 26 * sw).toFixed(2)} 606 752)`);
     setT(E.hand, `rotate(${(Math.sin(t * 1.8 + 0.7) * 2.4 - act * 2.6).toFixed(2)} 742 706)`);
 
     // Карточка вакансии: парит, при одобрении приподнимается, при отказе тускнеет.
@@ -480,7 +529,9 @@
       const R = E.rooms[i];
       const p = clamp(roomPulse[i] + (activeRoom === i && mode === 'sending' ? 0.28 : 0), 0, 1.4);
       R.frame.setAttribute('stroke-width', (R.baseW + 3.6 * p + act * 0.45 + 0.35 * Math.sin(t * 2.0 + R.phase)).toFixed(2));
-      setO(R.light, clamp(0.82 + 0.16 * Math.sin(t * 1.35 + R.phase) + 0.18 * p, 0, 1).toFixed(3));
+      setO(R.light, (clamp(0.82 + 0.16 * Math.sin(t * 1.35 + R.phase) + 0.18 * p, 0, 1) * roomK[i]).toFixed(3));
+      if (roomDim[i]) setO(roomDim[i], (0.62 * (1 - roomK[i])).toFixed(3));
+      if (tint[i]) setO(tint[i], (0.16 * warm).toFixed(3));
       const ls = 1 + 0.035 * Math.sin(t * 1.5 + R.phase) + 0.07 * p;
       if (i === 0) setT(R.light, `translate(553 253) scale(${(0.93 * ls).toFixed(3)})`);
       else if (i === 1) setT(R.light, `translate(969 270) scale(${ls.toFixed(3)}) translate(-969 -270)`);
@@ -531,6 +582,52 @@
     }
   }
 
+  const onState = () => st === 'run' || st === 'limit' || st === 'error' || st === 'blocked' || queue.length > 0 || jobs.length > 0;
+  const roomTarget = () => onState() ? 1 : st === 'sleep' ? 0 : 0.45;
+  const lowerTarget = () => (st === 'run' || st === 'error' || st === 'blocked' || jobs.length) ? 0 : 1;
+  function ease(v, t, k, dt) { return Math.abs(t - v) > 0.003 ? v + (t - v) * Math.min(1, dt * k) : t; }
+  function updateScenes(dt) {
+    if (!E) return;
+    const rT = roomTarget();
+    for (let i = 0; i < 3; i++) {
+      if (clock < roomAt[i]) continue;
+      const was = roomK[i];
+      roomK[i] = ease(roomK[i], rT, rT > roomK[i] ? 4 : 2.2, dt);
+      if (was < 0.2 && roomK[i] >= 0.2 && rT === 1) ringAt(LIGHT_AT[i][0], LIGHT_AT[i][1] + 30, ROOM_COL[i], 70); // свет вспыхнул
+    }
+    lower = ease(lower, lowerTarget(), 2.6, dt);
+    warm = ease(warm, st === 'limit' ? 1 : 0, 1.6, dt);
+    if (stretch > 0) stretch = Math.max(0, stretch - dt * 0.6);
+    // поиск: импульсы по связям
+    const running = st === 'run' && mode === 'sending';
+    dots.forEach((d, i) => {
+      const k = ((clock * 0.9 + i * 0.5) % 1);
+      d.el.setAttribute('cx', (d.a + (d.b - d.a) * k).toFixed(1)); d.el.setAttribute('cy', d.y);
+      setO(d.el, running ? (Math.sin(Math.PI * k) * 0.95).toFixed(3) : 0);
+    });
+    if (led) setO(led, st === 'sleep' ? (0.75 + 0.25 * Math.sin(clock * 2)).toFixed(3) : 0);
+    // отклик: мини-карточка летит в монитор и рассыпается конфетти
+    if (mini && mini.on) {
+      const p = clamp((clock - mini.t0) / 0.75, 0, 1), e = p * p * (3 - 2 * p);
+      const x = 930 + (956 - 930) * e, y = 525 + (366 - 525) * e - 70 * Math.sin(Math.PI * e);
+      setT(mini.el, `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${(-8 + 8 * e).toFixed(1)}) scale(${(1 - 0.55 * e).toFixed(3)})`);
+      if (p >= 1) { mini.on = false; mini.el.style.display = 'none'; burstAt(956, 366, 14, '#ff9a3c'); ringAt(956, 366, '#ff9a3c', 64); roomPulse[1] = 1; }
+    }
+    // отсев: пиксели падают на полку и гаснут
+    pix.forEach(q => {
+      if (!q.on) return;
+      if (q.y < 700) { q.vy += 620 * dt; q.x += q.vx * dt; q.y += q.vy * dt; if (q.y >= 700) { q.y = 700; q.rest = clock; } }
+      setT(q.el, `translate(${q.x.toFixed(1)} ${q.y.toFixed(1)})`);
+      if (q.rest) { const f = 1 - (clock - q.rest) / 0.7; setO(q.el, Math.max(0, f).toFixed(3)); if (f <= 0) { q.on = false; q.el.style.display = 'none'; } }
+    });
+  }
+  function scenesBusy() {
+    return roomK.some((k, i) => clock < roomAt[i] || Math.abs(k - roomTarget()) > 0.003) ||
+      Math.abs(lower - lowerTarget()) > 0.003 || Math.abs(warm - (st === 'limit' ? 1 : 0)) > 0.003 ||
+      stretch > 0 || (mini && mini.on) || pix.some(q => q.on) ||
+      sparks.some(q => q.active) || rings.some(q => q.active);
+  }
+
   function update(dt) {
     if (!E) return;
     tick++;
@@ -570,8 +667,10 @@
     if (actTarget && activeLevel > 0.997) activeLevel = 1;
     if (!actTarget && activeLevel < 0.002) activeLevel = 0;
     T += dt * speed;
+    clock += dt;
+    updateScenes(dt);
     update(dt);
-    if (!target && speed === 0 && activeLevel === 0) { stopLoop(); return; } // неактивна — сцена стоит
+    if (!target && speed === 0 && activeLevel === 0 && !scenesBusy()) { stopLoop(); return; } // неактивна — сцена стоит
     if (looping) rafId = window.requestAnimationFrame(frame);
   }
 
@@ -582,6 +681,25 @@
     if (m !== prev) wake();
   }
   function wake() { if (!REDUCE && host && host.offsetWidth) startLoop(); }
+
+  // Состояние площадки: run | sleep | off | limit | error | blocked | login. animate — был переход
+  function state(s, animate) {
+    const prev = st;
+    st = s;
+    if (!E || REDUCE || s === prev) return;
+    if (animate && s === 'run') { for (let i = 0; i < 3; i++) { roomAt[i] = clock + 0.15 + i * 0.38; roomK[i] = Math.min(roomK[i], 0.05); } }
+    if (animate && s === 'limit') stretch = 1;
+    if (!animate) { roomK = [0, 1, 2].map(() => roomTarget()); lower = lowerTarget(); warm = s === 'limit' ? 1 : 0; }
+    const warn = s === 'error' || s === 'blocked';
+    if (warn && glitch && !glitchAnims.length) {
+      glitch.setAttribute('opacity', 1);
+      glitchAnims = [...glitch.children].map((r, i) => r.animate(
+        [0, 1, 2, 3, 4].map(() => ({ transform: `translate(${rand(-10, 10).toFixed(0)}px, ${rand(-4, 14).toFixed(0)}px)`, opacity: Math.random() < 0.25 ? 0 : 0.9 })),
+        { duration: 520 + i * 170, iterations: Infinity, easing: 'steps(1)' }));
+    }
+    if (!warn && glitchAnims.length) { glitchAnims.forEach(a => a.cancel()); glitchAnims = []; glitch.setAttribute('opacity', 0); }
+    wake();
+  }
 
   function info(d) {
     if (!E || !d) return;
@@ -608,6 +726,8 @@
     cleanup.forEach(fn => { try { fn(); } catch (e) {} });
     cleanup = [];
     if (reducedTimer) { clearInterval(reducedTimer); reducedTimer = 0; }
+    glitchAnims.forEach(a => a.cancel()); glitchAnims = [];
+    st = ''; clock = 0; roomK = [1, 1, 1]; roomAt = [0, 0, 0]; lower = 0; stretch = 0; warm = 0; pix = []; roomDim = []; tint = []; dots = [];
     E = null; svg = null; fxHtml = null; host = null; root = null;
     motes = []; sparks = []; rings = []; jobs = [];
   }
@@ -671,5 +791,5 @@
     if (p.mode !== undefined) setMode(p.mode);
   }
 
-  window.GeekJobStage = { mount, update: updateProps, info, verdicts, unmount };
+  window.GeekJobStage = { mount, update: updateProps, info, verdicts, state, unmount };
 })();
