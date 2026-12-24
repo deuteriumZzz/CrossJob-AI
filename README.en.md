@@ -124,7 +124,13 @@ flowchart TB
 
 ## Quick start
 
-You need Python 3.13 and Google Chrome.
+Download the app. You only need Google Chrome.
+
+[**Windows**](https://github.com/deuteriumZzz/CrossJob-AI/releases/latest/download/CrossJob-AI-Windows.zip) · [**Mac, Apple Silicon**](https://github.com/deuteriumZzz/CrossJob-AI/releases/latest/download/CrossJob-AI-macOS.zip) · [**Mac, Intel**](https://github.com/deuteriumZzz/CrossJob-AI/releases/latest/download/CrossJob-AI-macOS-Intel.zip)
+
+The app is unsigned, so the system warns you on first launch. On Windows choose "More info" → "Run anyway". On a Mac open "Privacy & Security" → "Open Anyway".
+
+To run from source with Python 3.13:
 
 ```bash
 git clone https://github.com/deuteriumZzz/CrossJob-AI.git
@@ -137,8 +143,6 @@ python -m backend.desktop
 On first launch the app asks for an LLM key, job titles and a job site login. [Gemini](https://aistudio.google.com) and [Groq](https://console.groq.com) both offer free keys. Add your resume in Settings, go back to the home screen and click the scene of a job site to start.
 
 For a trial run, switch off «Отправлять отклики» (send applications) in that site's settings, and the app will search without applying. hh has no such switch: applications go out as soon as you start it.
-
-> [Releases](https://github.com/deuteriumZzz/CrossJob-AI/releases) has macOS and Windows builds, but the latest one (v0.3.3-alpha) is older than this code. Run from source to get the new interface.
 
 Besides Gemini and Groq you can connect ChatGPT, Claude, DeepSeek, OpenRouter and other routers, or your own endpoint. Add two, and the app switches to the second when the first one fails.
 

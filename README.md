@@ -124,7 +124,13 @@ flowchart TB
 
 ## Быстрый старт
 
-Нужны Python 3.13 и Google Chrome.
+Скачайте готовое приложение. Нужен только Google Chrome.
+
+[**Windows**](https://github.com/deuteriumZzz/CrossJob-AI/releases/latest/download/CrossJob-AI-Windows.zip) · [**Mac, Apple Silicon**](https://github.com/deuteriumZzz/CrossJob-AI/releases/latest/download/CrossJob-AI-macOS.zip) · [**Mac, Intel**](https://github.com/deuteriumZzz/CrossJob-AI/releases/latest/download/CrossJob-AI-macOS-Intel.zip)
+
+Приложение не подписано, и система предупредит при первом запуске. В Windows нажмите «Подробнее» → «Выполнить в любом случае». На Mac откройте «Конфиденциальность и безопасность» → «Всё равно открыть».
+
+Запуск из исходников, Python 3.13:
 
 ```bash
 git clone https://github.com/deuteriumZzz/CrossJob-AI.git
@@ -137,8 +143,6 @@ python -m backend.desktop
 При первом запуске приложение попросит ключ нейросети, должности и вход на площадку. Бесплатный ключ дают [Gemini](https://aistudio.google.com) и [Groq](https://console.groq.com). Добавьте резюме в настройках, вернитесь на главную и нажмите на сцену площадки, чтобы начать.
 
 Для первой пробы выключите «Отправлять отклики» в настройках площадки: приложение будет искать без отправки. На hh такого переключателя нет, там отклики уходят сразу после запуска.
-
-> В [релизах](https://github.com/deuteriumZzz/CrossJob-AI/releases) есть сборки для macOS и Windows, но последняя (v0.3.3-alpha) старше этого кода. Чтобы увидеть новый интерфейс, запускайте из исходников.
 
 Кроме Gemini и Groq можно подключить ChatGPT, Claude, DeepSeek, OpenRouter и другие роутеры или свой адрес. Добавьте две нейросети, и при сбое первой приложение перейдёт на вторую.
 

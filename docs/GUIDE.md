@@ -493,7 +493,7 @@ webdriver-manager внутри). Готовый exe/app не подписан �
 
 **На macOS:**
 
-1. Скачайте `CrossJob-AI-macOS.zip` с [GitHub Releases](https://github.com/deuteriumZzz/CrossJob-AI/releases) (или соберите сами — см. "Сборка в exe" выше).
+1. Скачайте `CrossJob-AI-macOS.zip` (Apple Silicon) или `CrossJob-AI-macOS-Intel.zip` (Intel) с [GitHub Releases](https://github.com/deuteriumZzz/CrossJob-AI/releases) (или соберите сами — см. "Сборка в exe" выше).
 2. Распакуйте архив — появится папка `CrossJob-AI.app`.
 3. Откройте Finder, найдите `CrossJob-AI.app`, кликните правой кнопкой → "Открыть".
 4. macOS покажет предупреждение "неопознанный разработчик" — это нормально для локального инструмента.
