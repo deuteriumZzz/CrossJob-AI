@@ -183,7 +183,8 @@
       <path d="m922 343 67 18-22 21q-7 5-17 2l-62-19q-9-3 0-8Z" fill="url(#rv-metal)" stroke="#243745" stroke-width="2"/>
       <path d="m826 79 263 62q13 3 13 17l-5 206q0 14-13 12l-265-77q-11-3-11-14l3-192q1-17 15-14Z" fill="url(#rv-metal)" stroke="#091924" stroke-width="3"/>
       <path d="m826 84 258 62q10 2 11 13l-4 189-281-80 4-174q1-13 12-10Z" fill="#0c1722" stroke="#486373" stroke-width="2"/>
-      <g id="rv-monitor-screen" transform="matrix(1 .232 -.028 1 822 95)">
+      <g id="rv-monitor-screen" transform="matrix(1 .232 -.028 1 822 95)" clip-path="url(#av-screen-clip)">
+        <clipPath id="av-screen-clip"><rect width="264" height="177" rx="2"/></clipPath>
         <rect width="264" height="177" rx="2" fill="url(#rv-screen)"/>
         <path d="M0 0h264v13H0Z" fill="#f6f7fa"/>
         <circle cx="6" cy="5" r="2" fill="#f39276"/><circle cx="11" cy="5" r="2" fill="#e5bf62"/><circle cx="16" cy="5" r="2" fill="#4bc67c"/>
@@ -194,8 +195,8 @@
         <path d="M51 31h30m-30 15h21m12 0h20m9 0h12m105-16h25" stroke="#c2cad3" stroke-width="3.2" stroke-linecap="round"/>
         <g id="rv-monitor-button"><rect x="218" y="41" width="37" height="9" rx="4.5" fill="#08a9e2"/></g>
         <rect x="49" y="55" width="207" height="108" rx="5" fill="#f9fafc"/>
-        <text id="av-say" x="152" y="96" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="24" font-weight="700" fill="#1d2a36"></text>
-        <text id="av-hint" x="152" y="136" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="12" fill="#5d6b78"></text>
+        <text id="av-say" x="152" y="105" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="21" font-weight="700" fill="#1d2a36"></text>
+        <text id="av-hint" x="152" y="133" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="12" fill="#5d6b78"></text>
         <g id="rv-monitor-status" style="display:none">
           <circle cx="61" cy="124" r="7" fill="#b5bec9"/><circle cx="61" cy="146" r="7" fill="#b5bec9"/>
           <path d="M74 120h41m-41 7h28m-28 16h39m-39 7h30" stroke="#bbc5d0" stroke-width="3.3" stroke-linecap="round"/>
@@ -255,7 +256,7 @@
         <path d="m1152 575 45 15 28-17" fill="none" stroke="#475e6d" stroke-width="2"/>
       </g>
     </g>
-    <g id="rv-desk-rejected-card" transform="matrix(.77 -.28 .83 .62 838 512)">
+    <g id="rv-desk-rejected-card" style="display:none" transform="matrix(.77 -.28 .83 .62 838 512)">
       <rect x="4" y="5" width="148" height="122" rx="11" fill="#3e3d44" opacity=".56"/>
       <rect width="148" height="122" rx="11" fill="url(#rv-paper)" stroke="#8996a4" stroke-width="2"/>
       <path d="M18 25h106m-106 13h72m-72 14h95" stroke="#9da9b4" stroke-width="6" stroke-linecap="round"/>
@@ -266,7 +267,7 @@
       <rect id="av-held-body" width="164" height="224" rx="6" fill="url(#rv-paper)" stroke="#9fa9b4" stroke-width="2"/>
       <use href="#rv-rated" transform="translate(6 6)"/>
       <path d="M18 75h48m-48 84h115m-115 18h105m-105 15h68" stroke="#a5adb7" stroke-width="7" stroke-linecap="round"/>
-      <g id="rv-held-approval-mark" data-mark="ok"><use href="#rv-green-stamp" transform="translate(15 104) scale(1 1.32)"/></g>
+      <g id="rv-held-approval-mark" data-mark="ok" style="display:none"><use href="#rv-green-stamp" transform="translate(15 104) scale(1 1.32)"/></g>
       <g id="rv-held-reject-mark" data-mark="no" style="display:none"><use href="#rv-red-stamp" transform="translate(22 110) scale(1.06 1.34) rotate(-4 57 16)"/></g>
     </g>
 
@@ -506,7 +507,7 @@
       mk('circle', { r: 30, fill: '#e3e8ee', stroke: '#8f9caa', 'stroke-width': 2 }, ball);
       mk('path', { d: 'M-20-9q11 6 17-9m-8 26q8-13 23-9m-6-20q8 11 3 23M-23 9q11-3 14 11', fill: 'none', stroke: '#9aa6b3', 'stroke-width': 1.8, 'stroke-linecap': 'round' }, ball);
       mk('path', { d: 'M6 9q8-3 13 4', fill: 'none', stroke: '#bf3026', 'stroke-width': 4, 'stroke-linecap': 'round' }, ball);
-      E.monitorScan = mk('rect', { x: 2, y: 0, width: 260, height: 16, rx: 2, fill: 'url(#av-scan)', opacity: 0 }, E.monitorScreen);
+      E.monitorScan = mk('rect', { x: 49, y: 0, width: 207, height: 16, rx: 2, fill: 'url(#av-scan)', opacity: 0 }, E.monitorScreen);
     }
 
     // Частицы и световые пятна в слое av-fx (над столом/лотком/корзиной, под оператором)
@@ -631,7 +632,7 @@
     setO(E.held, '1');
     setT(E.held, matStr(M_HELD));
     setBodyLook(false);
-    if (E.heldOk) { E.heldOk.style.display = ''; setT(E.heldOk, ''); }
+    if (E.heldOk) { E.heldOk.style.display = 'none'; setT(E.heldOk, ''); } // отметка появляется только от настоящего вердикта
     if (E.heldNo) { E.heldNo.style.display = 'none'; setT(E.heldNo, ''); }
     curDip = 0;
   }
@@ -811,7 +812,7 @@
       if (k >= 0.55) flickT = -1;
     } else if (Math.abs(lampT - lamp) > 0.003) lamp += (lampT - lamp) * Math.min(1, dt * 5);
     else lamp = lampT;
-    const scrT = on ? 1 : st === 'sleep' ? 0.15 : 0;
+    const scrT = on ? 1 : 0;
     if (Math.abs(scrT - screen) > 0.003) screen += (scrT - screen) * Math.min(1, dt * 3); else screen = scrT;
     const leanT = st === 'limit' ? 1 : on ? 0 : st === 'login' ? 0 : 0.6;
     if (Math.abs(leanT - lean) > 0.003) lean += (leanT - lean) * Math.min(1, dt * 2.4); else lean = leanT;
@@ -819,7 +820,7 @@
     if (st === 'run' && !job && clock >= nextShuffle) { stackKick = 1; nextShuffle = clock + 2.4; } // поиск: стопка подрагивает
     if (E.lampLight) E.lampLight.style.opacity = lamp.toFixed(3);
     if (E.lampBulb) E.lampBulb.style.opacity = (0.15 + 0.85 * lamp).toFixed(3);
-    if (screenOff) setO(screenOff, (0.88 * (1 - screen)).toFixed(3));
+    if (screenOff) setO(screenOff, (1 - screen).toFixed(3)); // выключенный монитор — чёрное стекло, без надписей
     // оператор: откидывается на стуле (лимит, пауза), поднимает голову на старте
     const op = svg.querySelector('#rv-operator');
     if (op) setT(op, 'rotate(' + (-3.2 * lean).toFixed(2) + ' 395 820) translate(' + (-10 * lean).toFixed(1) + ' 0)');
@@ -828,7 +829,7 @@
   function scenesBusy() {
     return flickT >= 0 || lookK > 0 || ball.style.display !== 'none' ||
       Math.abs(lamp - ((st === 'run' || st === 'limit' || st === 'error' || st === 'blocked') ? 1 : 0)) > 0.003 ||
-      Math.abs(screen - ((st === 'run' || st === 'limit' || st === 'error' || st === 'blocked') ? 1 : st === 'sleep' ? 0.15 : 0)) > 0.003 ||
+      Math.abs(screen - ((st === 'run' || st === 'limit' || st === 'error' || st === 'blocked') ? 1 : 0)) > 0.003 ||
       Math.abs(lean - (st === 'limit' ? 1 : (st === 'run' || st === 'error' || st === 'blocked' || st === 'login') ? 0 : 0.6)) > 0.003 ||
       sparks.some(p => p.active) || rings.some(r => r.active) ||
       Math.abs(trayVel) > 0.5 || Math.abs(basketVel) > 0.5;
@@ -879,9 +880,9 @@
     if (E.lampBulb) setO(E.lampBulb, (0.8 + 0.2 * (0.5 + 0.5 * Math.sin(t * 2.2))).toFixed(3));
     // монитор
     if (E.monitorScan) {
-      const sy = -18 + ((t * 46) % 198);
+      const sy = 55 + ((t * 40) % 92); // скан идёт только по белой панели
       setT(E.monitorScan, 'translate(0 ' + sy.toFixed(1) + ')');
-      setO(E.monitorScan, (0.55 + 0.25 * Math.sin(t * 0.7)).toFixed(3));
+      setO(E.monitorScan, ((0.55 + 0.25 * Math.sin(t * 0.7)) * screen).toFixed(3));
     }
     if (E.monitorStatus) setO(E.monitorStatus, (0.82 + 0.18 * (0.5 + 0.5 * Math.sin(t * 1.35))).toFixed(3));
     if (E.monitorButton) {
@@ -1009,7 +1010,7 @@
     if (animate && s === 'run') { flickT = clock; lookK = 1; nextShuffle = clock + 1.2; }
     if (!animate) { // первая загрузка — сразу в позу, без переходов
       const on = s === 'run' || s === 'limit' || s === 'error' || s === 'blocked';
-      lamp = on ? 1 : 0; screen = on ? 1 : s === 'sleep' ? 0.15 : 0; lean = s === 'limit' ? 1 : on || s === 'login' ? 0 : 0.6;
+      lamp = on ? 1 : 0; screen = on ? 1 : 0; if (screenOff) setO(screenOff, 1 - screen); lean = s === 'limit' ? 1 : on || s === 'login' ? 0 : 0.6;
     }
     const warn = s === 'error' || s === 'blocked';
     if (warn && !alarmAnim) alarmAnim = alarm.animate([{ opacity: 0 }, { opacity: 0.55 }, { opacity: 0 }], { duration: 1300, iterations: Infinity });
