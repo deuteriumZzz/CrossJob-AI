@@ -334,7 +334,7 @@
   let motes = [], fxEnvs = [], burstSparks = [], rings = [], grains = [], arrivals = [];
   let chestSlots = [], chestFilled = 0, inputPtr = 0;
   // ответы компаний — в реальном времени, даже когда агент стоит
-  let flipT = -1, drums = null, modeSeen = false;
+  let drums = null;
   let clock = 0, nextScan = 0, replyQ = 0, nextReply = 0, rep = [], repliedEl = null;
 
   function setT(el, v) { if (el) el.setAttribute('transform', v); }
@@ -444,19 +444,6 @@
     // Рычаг запуска на цоколе: неподвижное основание с гнездом и качающийся рычаг
     const ped = q('hg-pedestal');
     if (ped) {
-      const root = mk('g', { id: 'hg-lever' }, ped);
-      setT(root, 'translate(822 690)');
-      mk('ellipse', { cx: 0, cy: 2, rx: 20, ry: 8.5, fill: '#1b130d', stroke: '#8f6a3b', 'stroke-width': 1.5 }, root);
-      mk('ellipse', { cx: 0, cy: 1, rx: 9.5, ry: 4, fill: '#0e0906', stroke: '#c99e5c', 'stroke-width': 1.3 }, root);
-      mk('circle', { cx: -13, cy: 2, r: 1.4, fill: '#b8894c' }, root);
-      mk('circle', { cx: 13, cy: 2, r: 1.4, fill: '#b8894c' }, root);
-      mk('path', { d: 'M-8 1H8', stroke: '#5a3e20', 'stroke-width': 2.4, 'stroke-linecap': 'round' }, root);
-      leverEl = mk('g', {}, root);
-      mk('path', { d: 'M0 0L0 -37', stroke: '#5e3d1f', 'stroke-width': 8.5, 'stroke-linecap': 'round' }, leverEl);
-      mk('path', { d: 'M0 0L0 -37', stroke: '#d9ae6a', 'stroke-width': 4.8, 'stroke-linecap': 'round' }, leverEl);
-      mk('circle', { cy: -40, r: 8.5, fill: '#f0c37a', stroke: '#6e4a25', 'stroke-width': 2 }, leverEl);
-      mk('circle', { cx: -2.3, cy: -42.3, r: 2.8, fill: '#fff2c8', opacity: 0.75 }, leverEl);
-      setT(leverEl, 'rotate(-24)');
       const lamp = mk('g', {}, ped);
       mk('rect', { x: 843, y: 661, width: 28, height: 14, rx: 4, fill: '#2b1f15', stroke: '#b8894c', 'stroke-width': 1.6 }, lamp);
       mk('circle', { cx: 857, cy: 668, r: 4.6, fill: '#3a2a1a' }, lamp);
@@ -712,9 +699,8 @@
     }
     // Рычаг на цоколе: качается вокруг пальца, основание остаётся на месте
     if (leverEl) {
-      const pk = flipT >= 0 ? (clock - flipT) / 0.5 : 1;
-      const ang = -24 + 42 * active + Math.sin(T * 26) * 3.2 * leverKick + (pk < 1 ? 46 * Math.sin(Math.PI * pk) : 0);
-      if (Math.abs(ang - lastLeverAng) > 0.035 || leverKick > 0.004 || pk < 1) {
+      const ang = -24 + 42 * active + Math.sin(T * 26) * 3.2 * leverKick;
+      if (Math.abs(ang - lastLeverAng) > 0.035 || leverKick > 0.004) {
         lastLeverAng = ang;
         setT(leverEl, 'rotate(' + ang.toFixed(2) + ')');
       }
@@ -1017,17 +1003,9 @@
     activeSlow += (active - activeSlow) * Math.min(1, dt * 4.2);
     T += dt * speed;
     clock += dt;
-    if (flipT >= 0 && E.core) { // оборот часов: разгон, полный круг, мягкая посадка с покачиванием
-      const k = (clock - flipT - 0.25) / 1.3;
-      if (k >= 1) { flipT = -1; E.core.removeAttribute('transform'); }
-      else if (k > 0) {
-        const e = k < 0.85 ? (1 - Math.cos(Math.PI * k / 0.85)) / 2 : 1, wob = k >= 0.85 ? Math.sin((k - 0.85) / 0.15 * Math.PI * 2) * 4 * (1 - k) / 0.15 : 0;
-        E.core.setAttribute('transform', 'rotate(' + (360 * e + wob).toFixed(2) + ' 672 372)');
-      }
-    }
     updateReplies(dt);
     update(dt);
-    if (!target && speed === 0 && active === 0 && activeSlow < 0.002 && leverKick < 0.01 && flipT < 0 && !repliesBusy()) { stopLoop(); return; } // агент стоит — сцена стоит
+    if (!target && speed === 0 && active === 0 && activeSlow < 0.002 && leverKick < 0.01 && !repliesBusy()) { stopLoop(); return; } // агент стоит — сцена стоит
     if (looping) rafId = window.requestAnimationFrame(frame);
   }
 
@@ -1036,8 +1014,6 @@
     const prev = mode;
     mode = m;
     if (m !== prev && !REDUCE) leverKick = 1;
-    if (m === 'sending' && prev !== 'sending' && E && modeSeen && !REDUCE) flipT = clock; // пуск: рычаг до упора, часы делают оборот (не при первой загрузке)
-    modeSeen = true;
     if (m !== prev) wake();
   }
   function wake() { if (!REDUCE && host && host.offsetWidth) startLoop(); }
@@ -1108,7 +1084,7 @@
   // ── Публичный API ──────────────────────────────────────────────────────────
   function unmount() {
     stopLoop();
-    clock = 0; replyQ = 0; rep = []; repliedEl = null; nextScan = 0; drums = null; flipT = -1;
+    clock = 0; replyQ = 0; rep = []; repliedEl = null; nextScan = 0; drums = null;
     if (io) { io.disconnect(); io = null; }
     cleanup.forEach(fn => { try { fn(); } catch (e) {} });
     cleanup = [];
@@ -1129,13 +1105,7 @@
     fxHtml = el.querySelector('.si-fx');
     host = el.closest('.sites-card') || el;
     bind();
-    repliedEl = null; drums = null; flipT = -1; modeSeen = false;
-    // часы целиком — в одну группу, чтобы рычаг мог их перевернуть
-    const core = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-    const inCards = svg.querySelector('#hg-input-cards');
-    inCards.parentNode.insertBefore(core, inCards);
-    ['hg-bottom-cap', 'hg-hourglass', 'hg-supports', 'hg-top-cap', 'hg-input-cards'].forEach(id => { const n = svg.querySelector('#' + id); if (n) core.appendChild(n); });
-    E.core = core;
+    repliedEl = null; drums = null;
 
     speed = mode === 'sending' ? 1 : 0;
     queue = []; nextCardT = 0;
