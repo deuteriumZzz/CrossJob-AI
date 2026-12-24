@@ -144,9 +144,9 @@ Besides Gemini and Groq you can connect ChatGPT, Claude, DeepSeek, OpenRouter an
 
 ## Before you run it
 
-- A job site may restrict your account for automated applications. Start with a small daily limit.
-- The app keeps your resume, keys and sessions unencrypted in `data_folder/` on your computer. The LLM receives the text of your resume, the openings and your chats.
-- You sign in to the job sites and solve captchas yourself. The app does not store your job site passwords.
+- You sign in to the job sites yourself. The app saves the session (cookies) so you don't have to sign in each time. It does not write the password anywhere.
+- Sessions, LLM keys, your Gmail app password and your resume sit unencrypted in `data_folder/` on your computer. Don't share that folder. The LLM receives the text of your resume, the openings and your chats.
+- Daily limits, random pauses between applications and a stop when a site refuses requests or shows a captcha protect your account from a ban. You solve the captcha. None of this is a full guarantee, so start with a small limit.
 - The project is in alpha. Job sites change their pages, and applying may stop working. If you spot a breakage, open an [issue](https://github.com/deuteriumZzz/CrossJob-AI/issues).
 
 ## Development
