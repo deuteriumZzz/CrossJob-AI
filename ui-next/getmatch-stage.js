@@ -11,10 +11,16 @@
 //   — вакансия проигрывается только по настоящему событию — verdicts(ok, cut):
 //     отклик — пакет летит по золотой дороге к офферу, отсев — маршрут тускнеет
 //     и путешественник спотыкается;
+//   — состояние площадки — state(s): старт — глаз на постаменте открывается,
+//     дорога загорается от постамента к офферу; поиск — путешественник смотрит
+//     по сторонам, станции подсвечиваются по очереди; отсев — пакет сворачивает
+//     на фиолетовое ответвление и тает в тумане; пауза — путешественник
+//     садится; ожидание — дорога тускнеет, светятся только точки маршрута;
+//     лимит — портфель набит листами; сбой — глаз мигает;
 //   — цифры в сцене — info(): статус и счёт выбиты на постаменте старта,
 //     «отсев» — на стене справа внизу. Неактивная площадка — сцена стоит.
 //
-// Наружу: window.GetMatchStage = { mount(el, props), update(props), unmount() }.
+// Наружу: window.GetMatchStage = { mount, update, info, verdicts, state, unmount }.
 (function () {
   'use strict';
 
@@ -192,6 +198,9 @@
   let walkAcc = 0;
   let motes = [], sparks = [], rings = [];
   let packet = { el: null, active: false, t0: 0, dur: 1.35, stage: -1 };
+  // Сценарии по состоянию — в реальном времени, даже когда смена стоит
+  let st = '', clock = 0, eyeK = 1, revealT = -1, sit = 0, night = 0, full = 0, stepK = 0, nextScan = 0, scanI = 0;
+  let eyeLid = null, reveal = null, papers = null, offer = null, fog = [], blinkAnim = null;
 
   // ── bind: ссылки на элементы, пулы и настройки ─────────────────────────────
   function bind() {
@@ -292,6 +301,36 @@
     mk('circle', { r: 4.5, fill: '#fff1c2' }, packet.el);
     packet.el.style.display = 'none';
 
+    // глаз: веко — само золотое яблоко со зрачком сжимается по вертикали
+    const eye = startEye;
+    if (eye) {
+      eyeLid = mk('g', {}, eye);
+      [...eye.children].slice(1).forEach(ch => { if (ch !== eyeLid) eyeLid.appendChild(ch); });
+    }
+    // дорога загорается от постамента к офферу
+    if (goldenRoute) {
+      reveal = goldenRoute.cloneNode(false);
+      reveal.removeAttribute('id');
+      reveal.setAttribute('fill', 'none'); reveal.setAttribute('stroke', '#ffe9b0'); reveal.setAttribute('stroke-width', '16');
+      reveal.setAttribute('stroke-linecap', 'round'); reveal.setAttribute('opacity', '0');
+      const L = E.routeLen || 1200;
+      reveal.setAttribute('stroke-dasharray', L + ' ' + L); reveal.setAttribute('stroke-dashoffset', L);
+      goldenRoute.parentNode.insertBefore(reveal, (E.routeHighlight || goldenRoute).nextSibling);
+    }
+    // портфель набит — листы торчат сверху (лимит)
+    if (E.briefcase) {
+      papers = mk('g', { opacity: 0 }, null);
+      [[1328, -6], [1356, 4], [1388, -3]].forEach(([x, r]) => mk('rect', { x, y: 158, width: 30, height: 36, rx: 3, fill: '#fff6e0', stroke: '#e9ac4c', 'stroke-width': 1.5, transform: `rotate(${r} ${x + 15} 190)` }, papers));
+      E.briefcase.insertBefore(papers, E.briefcase.firstChild);
+    }
+    // лист оффера с галочкой — взлетает из портфеля
+    offer = { el: mk('g', { style: 'display:none' }, E.fx), on: false };
+    mk('rect', { x: -20, y: -25, width: 40, height: 50, rx: 4, fill: '#fff6e0', stroke: '#f7bb58', 'stroke-width': 2 }, offer.el);
+    mk('path', { d: 'M-9 2l6 6 12-13', fill: 'none', stroke: '#3fbf7f', 'stroke-width': 4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, offer.el);
+    // туман на ответвлении
+    fog = [];
+    for (let i = 0; i < 6; i++) { const c = mk('circle', { r: 10, fill: '#a68be8', opacity: 0 }, E.fx); c.style.display = 'none'; fog.push({ el: c, on: false }); }
+
     T = 0; last = 0; tick = 0; walkAcc = 0;
     jobPulse = 0; checkPop = 0; destFlash = 0; routeDim = 0; stumble = 0;
     stationPulse = [0, 0, 0, 0]; activeStation = -1;
@@ -344,12 +383,13 @@
     return { x: lerp(438, 1470, p), y: lerp(624, 170, p) };
   }
 
-  function spawnPacket() {
+  function spawnPacket(cutTo) {
     if (!packet.el || REDUCE) return;
     packet.active = true;
     packet.t0 = T;
     packet.dur = 1.35;
     packet.stage = -1;
+    packet.cut = cutTo === undefined ? -1 : cutTo; // номер станции, куда свернёт отсеянный пакет
     packet.el.style.display = '';
     burstAt(438, 624, 4);
   }
@@ -375,9 +415,7 @@
           spawnPacket();
         } else {
           job.dueAt = T + 0.85;
-          if (!REDUCE) {
-            routeDim = 1; stumble = 1;
-          }
+          spawnPacket(job.station);
         }
       }
       if (job.decided && !job.done && T >= job.dueAt) {
@@ -397,6 +435,25 @@
   function updatePackets() {
     if (!packet.active || !packet.el) return;
     const t = (T - packet.t0) / packet.dur;
+    if (packet.cut >= 0) { // отсев: пакет сворачивает на фиолетовое ответвление и тает в тумане
+      const S0 = routePoint(0.18), S1 = STATIONS[packet.cut];
+      let x, y, op = 1;
+      if (t < 0.3) { const p0 = routePoint(0.18 * t / 0.3); x = p0.x; y = p0.y; }
+      else {
+        const k = clamp((t - 0.3) / 0.7, 0, 1), cx = (S0.x + S1.x) / 2, cy = Math.min(S0.y, S1.y) + 40;
+        x = (1 - k) * (1 - k) * S0.x + 2 * k * (1 - k) * cx + k * k * S1.x;
+        y = (1 - k) * (1 - k) * S0.y + 2 * k * (1 - k) * cy + k * k * S1.y;
+        op = 1 - k;
+        if (packet.stage < 0) { packet.stage = 0; stumble = 1; routeDim = 1; }
+        if (k > 0.6 && packet.stage < 1) { packet.stage = 1; fogAt(x, y); }
+      }
+      if (t >= 1) { packet.active = false; packet.el.style.display = 'none'; return; }
+      setT(packet.el, `translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(.8)`);
+      setO(packet.el, op.toFixed(3));
+      packet.el.firstChild.setAttribute('fill', t > 0.3 ? '#9b7fe0' : 'url(#cp-amber)');
+      return;
+    }
+    packet.el.firstChild.setAttribute('fill', 'url(#cp-amber)');
     if (t >= 1) {
       packet.active = false;
       packet.el.style.display = 'none';
@@ -404,6 +461,7 @@
         destFlash = 1; checkPop = 1; stationPulse[3] = 1;
         burstAt(DEST.x, DEST.y, 10);
         ringAt(DEST.x, DEST.y, '#ffe3a1', 68);
+        if (offer) { offer.on = true; offer.t0 = clock; offer.el.style.display = ''; } // из портфеля взлетает лист оффера
       }
       return;
     }
@@ -446,7 +504,7 @@
     // Финиш: маяк-оффер, карточка с галочкой и портфель.
     const dimF = 1 - 0.5 * clamp(routeDim, 0, 1);
     const pulse = 0.5 + 0.5 * Math.sin(t * 1.3);
-    setO(E.destGlow, (clamp(0.72 + 0.18 * pulse + 0.28 * destFlash + 0.08 * act, 0, 1) * dimF).toFixed(3));
+    setO(E.destGlow, (clamp(0.72 + 0.18 * pulse + 0.28 * destFlash + 0.08 * act + 0.25 * full, 0, 1) * dimF * (1 - 0.7 * night)).toFixed(3));
     const dgS = 1 + 0.05 * Math.sin(t * 1.4) + 0.12 * destFlash + 0.04 * act;
     setT(E.destGlow, `translate(1400 214) scale(${dgS.toFixed(3)}) translate(-1400 -214)`);
     const bob = Math.sin(t * 1.1) * 3 + act * Math.sin(t * 1.8) * 2;
@@ -489,12 +547,16 @@
     const amp = 1.1 + act * 2.5;
     const walkBob = -Math.abs(Math.sin(walkAcc)) * (0.9 + act * 1.6) + Math.sin(t * 1.5) * 0.55;
     const stumbleRot = Math.sin(t * 38) * stumble * 1.8;
-    setT(E.traveler, `translate(${(Math.sin(walkAcc * 0.5) * (0.8 + act * 1.2)).toFixed(2)} ${walkBob.toFixed(2)}) rotate(${stumbleRot.toFixed(2)} 488 660)`);
-    setT(E.legs, `rotate(${(s * amp).toFixed(2)} 488 552)`);
-    setT(E.torso, `rotate(${(-s * amp * 0.45).toFixed(2)} 490 552)`);
-    setT(E.arm, `rotate(${(-s * amp * 2.0).toFixed(2)} 505 492)`);
-    setT(E.head, `rotate(${(s * amp * 0.35).toFixed(2)} 487 476)`);
-    setT(E.backpack, `translate(0 ${(c * 0.5).toFixed(2)}) rotate(${(s * amp * 0.5).toFixed(2)} 470 505)`);
+    const step = Math.sin(Math.PI * stepK) * 14; // шаг вперёд на старте
+    const look = (st === 'run' && !jobs.length) ? Math.sin(clock * 1.7) * 7 : 0; // смотрит по сторонам
+    const drop = 20 * sit; // присел отдохнуть: бёдра ниже ровно на столько, на сколько сжаты ноги
+    setT(E.traveler, `translate(${(Math.sin(walkAcc * 0.5) * (0.8 + act * 1.2) + step).toFixed(2)} ${(walkBob - step * 0.25).toFixed(2)}) rotate(${stumbleRot.toFixed(2)} 488 660)`);
+    setT(E.legs, `translate(488 679) scale(1 ${(1 - drop / 127).toFixed(3)}) translate(-488 -679) rotate(${(s * amp + step * 1.2).toFixed(2)} 488 552)`);
+    setT(E.torso, `translate(0 ${drop.toFixed(1)}) rotate(${(-s * amp * 0.45 + 3 * sit).toFixed(2)} 490 552)`);
+    setT(E.arm, `translate(0 ${drop.toFixed(1)}) rotate(${(-s * amp * 2.0 + 8 * sit).toFixed(2)} 505 492)`);
+    setT(E.head, `translate(0 ${drop.toFixed(1)}) rotate(${(s * amp * 0.35 + look + 8 * sit).toFixed(2)} 487 476)`);
+    setT(E.backpack, `translate(${(-34 * sit).toFixed(1)} ${(c * 0.5 + 124 * sit).toFixed(2)}) rotate(${(s * amp * 0.5 - 6 * sit).toFixed(2)} 470 505)`); // рюкзак снят и стоит у ног
+    if (E.routeHighlight) setO(E.routeHighlight, (0.62 * (1 - night)).toFixed(3));
 
     // Пылинки в воздухе.
     for (let i = 0; i < motes.length; i++) {
@@ -527,6 +589,59 @@
       setT(s.el, `translate(${s.x.toFixed(1)} ${s.y.toFixed(1)})`);
       setO(s.el, Math.max(0, 1 - s.age / s.life).toFixed(2));
     }
+  }
+
+  function fogAt(x, y) {
+    fog.forEach((f, i) => { f.on = true; f.t0 = clock; f.x = x + rand(-26, 26); f.y = y + rand(-16, 16); f.r = rand(18, 34); f.el.style.display = ''; });
+  }
+  const isOn = () => st === 'run' || st === 'error' || st === 'blocked' || queue.length > 0 || jobs.length > 0 || packet.active;
+  const sitTarget = () => isOn() ? 0 : 1;
+  function ease(v, t, k, dt) { return Math.abs(t - v) > 0.003 ? v + (t - v) * Math.min(1, dt * k) : t; }
+  function updateScenes(dt) {
+    if (!E) return;
+    eyeK = ease(eyeK, isOn() || st === 'limit' ? 1 : 0.12, 5, dt);
+    sit = ease(sit, sitTarget(), 2.4, dt);
+    night = ease(night, st === 'sleep' ? 1 : 0, 1.6, dt);
+    full = ease(full, st === 'limit' ? 1 : 0, 3, dt);
+    stepK = Math.max(0, stepK - dt * 1.6);
+    if (eyeLid) setT(eyeLid, `scale(1 ${eyeK.toFixed(3)})`);
+    // дорога загорается от постамента к офферу
+    if (reveal) {
+      if (revealT >= 0) {
+        const k = (clock - revealT) / 1.3, L = E.routeLen || 1200;
+        reveal.setAttribute('stroke-dashoffset', (L * (1 - clamp(k, 0, 1))).toFixed(1));
+        setO(reveal, (k < 1 ? 0.75 : Math.max(0, 0.75 * (1 - (k - 1) / 0.6))).toFixed(3));
+        if (k >= 1.6) { revealT = -1; setO(reveal, 0); }
+      }
+    }
+    // ожидание: дорога тускнеет, светятся только точки маршрута
+    if (E.goldenRoute) setO(E.goldenRoute, (1 - 0.6 * night).toFixed(3));
+    if (papers) setO(papers, full.toFixed(3));
+    // поиск: станции подсвечиваются по очереди — сверка зарплаты, формата, грейда
+    if (st === 'run' && mode === 'sending' && !jobs.length && clock >= nextScan) {
+      stationPulse[scanI % 3] = 1; ringAt(STATIONS[scanI % 3].x, STATIONS[scanI % 3].y, '#c9b1ff', 44); scanI++; nextScan = clock + 1.1;
+    }
+    // лист оффера взлетает из портфеля
+    if (offer && offer.on) {
+      const k = clamp((clock - offer.t0) / 1.1, 0, 1);
+      setT(offer.el, `translate(${(1370 + 18 * k).toFixed(1)} ${(190 - 110 * (1 - Math.pow(1 - k, 2))).toFixed(1)}) rotate(${(-10 + 18 * k).toFixed(1)}) scale(${(0.6 + 0.5 * k).toFixed(3)})`);
+      setO(offer.el, (k < 0.75 ? 1 : (1 - k) / 0.25).toFixed(3));
+      if (k >= 1) { offer.on = false; offer.el.style.display = 'none'; }
+    }
+    fog.forEach(f => {
+      if (!f.on) return;
+      const k = (clock - f.t0) / 1.4;
+      if (k >= 1) { f.on = false; f.el.style.display = 'none'; return; }
+      f.el.setAttribute('cx', f.x.toFixed(1)); f.el.setAttribute('cy', (f.y - 14 * k).toFixed(1));
+      f.el.setAttribute('r', (f.r * (0.5 + k)).toFixed(1));
+      setO(f.el, (0.34 * Math.sin(Math.PI * k)).toFixed(3));
+    });
+  }
+  function scenesBusy() {
+    return Math.abs(eyeK - (isOn() || st === 'limit' ? 1 : 0.12)) > 0.003 || Math.abs(sit - sitTarget()) > 0.003 ||
+      Math.abs(night - (st === 'sleep' ? 1 : 0)) > 0.003 || Math.abs(full - (st === 'limit' ? 1 : 0)) > 0.003 ||
+      revealT >= 0 || stepK > 0 || (offer && offer.on) || fog.some(f => f.on) ||
+      sparks.some(q => q.active) || rings.some(q => q.active);
   }
 
   function update(dt) {
@@ -569,8 +684,10 @@
     if (actTarget && activeLevel > 0.997) activeLevel = 1;
     if (!actTarget && activeLevel < 0.002) activeLevel = 0;
     T += dt * speed;
+    clock += dt;
+    updateScenes(dt);
     update(dt);
-    if (!target && speed === 0 && activeLevel === 0) { stopLoop(); return; } // неактивна — сцена стоит
+    if (!target && speed === 0 && activeLevel === 0 && !scenesBusy()) { stopLoop(); return; } // неактивна — сцена стоит
     if (looping) rafId = window.requestAnimationFrame(frame);
   }
 
@@ -581,6 +698,19 @@
     if (m !== prev) wake();
   }
   function wake() { if (!REDUCE && host && host.offsetWidth) startLoop(); }
+
+  // Состояние площадки: run | sleep | off | limit | error | blocked | login. animate — был переход
+  function state(s, animate) {
+    const prev = st;
+    st = s;
+    if (!E || REDUCE || s === prev) return;
+    if (animate && s === 'run') { revealT = clock + 0.25; stepK = 1; nextScan = clock + 1.8; }
+    if (!animate) { eyeK = isOn() || s === 'limit' ? 1 : 0.12; sit = sitTarget(); night = s === 'sleep' ? 1 : 0; full = s === 'limit' ? 1 : 0; }
+    const warn = s === 'error' || s === 'blocked';
+    if (warn && eyeLid && !blinkAnim) blinkAnim = eyeLid.animate([{ opacity: 1 }, { opacity: 0.15 }, { opacity: 1 }, { opacity: 1 }], { duration: 900, iterations: Infinity });
+    if (!warn && blinkAnim) { blinkAnim.cancel(); blinkAnim = null; }
+    wake();
+  }
 
   function info(d) {
     if (!E || !d) return;
@@ -602,6 +732,8 @@
   // ── Публичный API ──────────────────────────────────────────────────────────
   function unmount() {
     stopLoop();
+    if (blinkAnim) { blinkAnim.cancel(); blinkAnim = null; }
+    st = ''; clock = 0; eyeK = 1; revealT = -1; sit = 0; night = 0; full = 0; stepK = 0; fog = [];
     if (io) { io.disconnect(); io = null; }
     cleanup.forEach(fn => { try { fn(); } catch (e) {} });
     cleanup = [];
@@ -670,5 +802,5 @@
     if (p.mode !== undefined) setMode(p.mode);
   }
 
-  window.GetMatchStage = { mount, update: updateProps, info, verdicts, unmount };
+  window.GetMatchStage = { mount, update: updateProps, info, verdicts, state, unmount };
 })();
