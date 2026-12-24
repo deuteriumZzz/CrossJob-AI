@@ -8,10 +8,11 @@
 //     смотрит по сторонам;
 //   — станции (монеты, Wi-Fi, рост) дышат, булавки покачиваются, столбики
 //     роста растут, ноутбук мерцает;
-//   — в режиме sending каждые intervalMs приходит вакансия: ~70% одобряются
-//     (пакет летит по золотой дороге через станции к офферу, галочка и
-//     портфель вспыхивают) , ~30% отсеиваются (маршрут тускнеет, всплывает
-//     причина, путешественник спотыкается).
+//   — вакансия проигрывается только по настоящему событию — verdicts(ok, cut):
+//     отклик — пакет летит по золотой дороге к офферу, отсев — маршрут тускнеет
+//     и путешественник спотыкается;
+//   — цифры в сцене — info(): статус и счёт выбиты на постаменте старта,
+//     «отсев» — на стене справа внизу. Неактивная площадка — сцена стоит.
 //
 // Наружу: window.GetMatchStage = { mount(el, props), update(props), unmount() }.
 (function () {
@@ -87,6 +88,12 @@
       <path d="M12 772q164-65 373-106l83 25c-142 64-307 139-456 215Z" fill="url(#cp-outset)"/>
       <path d="M353 683h286v246H371V789l-73 40v100h-47V856l-103 73H12v-23Z" fill="url(#cp-dark-wall)"/>
       <path d="M466 731q58 16 172-47v245H466Z" fill="#39344d" opacity=".5"/>
+      <g font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" text-anchor="middle">
+        <text id="gm-say" x="505" y="790" font-size="22" font-weight="700" fill="#f8bf57"></text>
+        <text id="gm-hint" x="505" y="812" font-size="12" fill="#c9b6e6" opacity=".85"></text>
+        <text id="gm-count" x="505" y="866" font-size="44" font-weight="700" fill="#ffe3a4">0</text>
+        <text x="505" y="890" font-family="Arial, sans-serif" font-size="13" letter-spacing="2" fill="#a99bc4">ОТПРАВЛЕНО</text>
+      </g>
       <ellipse cx="496" cy="685" rx="143" ry="67" fill="url(#cp-gold)" stroke="#f5c469" stroke-width="1.25"/>
       <path d="m487 665-79 50-47-2 111-49Z" fill="#956638" opacity=".22"/>
       <g id="cp-start-eye" transform="translate(498 708)">
@@ -146,6 +153,7 @@
     <g id="cp-foreground-hills">
       <path d="M1182 735l246-44v236l-246-109Z" fill="#303047"/>
       <path d="M1182 735l246 103v91h-246Z" fill="#242635"/>
+      <text id="gm-cut" transform="translate(1214 838) rotate(22)" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="15" font-weight="700" letter-spacing="1" fill="#7d7699">ОТСЕВ 0</text>
       <path d="M895 929c106-119 253-112 345 0Z" fill="url(#cp-hills)"/>
       <path d="M1390 929c22-128 133-225 271-219v219Z" fill="url(#cp-hills)"/>
     </g>
@@ -154,8 +162,7 @@
 </svg>`;
 
   const NS = 'http://www.w3.org/2000/svg';
-  const REASONS = ['не тот стек', 'ниже грейда', 'стоп-слово', 'не подходит формат'];
-  const APPROVED_CHANCE = 0.7;
+  let queue = []; // вердикты с сервера, по одной вакансии за раз
   const STATIONS = [{ x: 350, y: 256 }, { x: 815, y: 284 }, { x: 1511, y: 598 }];
   const DEST = { x: 1400, y: 214 };
 
@@ -349,15 +356,14 @@
 
   // ── Вакансии: каждые intervalMs — одобрена (70%) или отсеяна (30%) ─────────
   function updateJobs() {
-    const iv = Math.max(0.8, (Number.isFinite(props.intervalMs) ? props.intervalMs : 1800) / 1000);
-    if (mode === 'sending' && T >= nextJobT) {
+    if (queue.length && T >= nextJobT) {
       const st = seq % 3;
       seq++;
       activeStation = st;
       stationPulse[st] = Math.max(stationPulse[st], 0.7);
       jobPulse = 1;
-      jobs.push({ t0: T, approved: Math.random() < APPROVED_CHANCE, decided: false, done: false, dueAt: 0, station: st });
-      nextJobT = T + iv;
+      jobs.push({ t0: T, approved: queue.shift(), decided: false, done: false, dueAt: 0, station: st });
+      nextJobT = T + 1.8;
     }
     for (let i = 0; i < jobs.length; i++) {
       const job = jobs[i];
@@ -371,7 +377,6 @@
           job.dueAt = T + 0.85;
           if (!REDUCE) {
             routeDim = 1; stumble = 1;
-            chip(REASONS[(Math.random() * REASONS.length) | 0]);
           }
         }
       }
@@ -553,18 +558,19 @@
     const now = ts / 1000;
     const dt = last ? Math.min(0.1, now - last) : 0.016;
     last = now;
-    const target = mode === 'sending' ? 1 : mode === 'idle' ? 0.42 : 0;
+    const busy = queue.length > 0 || jobs.length > 0 || packet.active;
+    const target = mode === 'sending' || busy ? 1 : 0;
     if (target > speed) speed += (target - speed) * Math.min(1, dt * 3.2);
     else speed += (target - speed) * Math.min(1, dt * 5);
-    if (mode === 'paused' && speed < 0.003) speed = 0;
-    if (mode === 'idle' && Math.abs(speed - 0.42) < 0.002) speed = 0.42;
-    const actTarget = mode === 'sending' ? 1 : mode === 'idle' ? 0.26 : 0;
+    if (!target && speed < 0.003) speed = 0;
+    const actTarget = target;
     if (actTarget > activeLevel) activeLevel += (actTarget - activeLevel) * Math.min(1, dt * 2.6);
     else activeLevel += (actTarget - activeLevel) * Math.min(1, dt * 3.6);
     if (actTarget && activeLevel > 0.997) activeLevel = 1;
     if (!actTarget && activeLevel < 0.002) activeLevel = 0;
     T += dt * speed;
     update(dt);
+    if (!target && speed === 0 && activeLevel === 0) { stopLoop(); return; } // неактивна — сцена стоит
     if (looping) rafId = window.requestAnimationFrame(frame);
   }
 
@@ -572,14 +578,26 @@
     if (m !== 'idle' && m !== 'sending' && m !== 'paused') m = 'idle';
     const prev = mode;
     mode = m;
-    if (REDUCE) {
-      if (m === 'sending' && prev !== 'sending' && reducedNext <= T) reducedNext = T + 0.6;
-      return;
-    }
-    if (m === 'sending' && prev !== 'sending') {
-      if (prev === 'idle') nextJobT = T + 0.6;
-      else if (prev === 'paused' && nextJobT < T + 0.12) nextJobT = T + 0.12;
-    }
+    if (m !== prev) wake();
+  }
+  function wake() { if (!REDUCE && host && host.offsetWidth) startLoop(); }
+
+  function info(d) {
+    if (!E || !d) return;
+    const q = id => svg.querySelector('#' + id);
+    q('gm-count').textContent = d.limit ? d.sent + '/' + d.limit : String(d.sent || 0);
+    q('gm-cut').textContent = 'ОТСЕВ ' + (d.cut || 0);
+    q('gm-say').textContent = d.say || '';
+    q('gm-hint').textContent = d.hint || '';
+    q('gm-say').setAttribute('fill', d.warn ? '#ffb25a' : '#f8bf57');
+  }
+  function verdicts(ok, cut) {
+    const add = [];
+    for (let i = 0; i < Math.min(ok, 4); i++) add.push(true);
+    for (let i = 0; i < Math.min(cut, 3); i++) add.push(false);
+    queue = queue.concat(add).slice(-6);
+    if (!jobs.length && nextJobT < T) nextJobT = T;
+    wake();
   }
 
   // ── Публичный API ──────────────────────────────────────────────────────────
@@ -610,12 +628,11 @@
 
     if (REDUCE) {
       reducedTimer = setInterval(() => {
-        if (mode !== 'sending') return;
+        if (!queue.length) return;
         T += 0.2;
         if (T >= reducedNext) {
-          const iv = Math.max(0.8, (Number.isFinite(props.intervalMs) ? props.intervalMs : 1800) / 1000);
-          reducedNext = T + iv;
-          if (Math.random() < APPROVED_CHANCE) {
+          reducedNext = T + 1.8;
+          if (queue.shift()) {
             approvedCount++;
             try { props.onApprovedCountChange?.(approvedCount); } catch (e) { /* колбэк не должен ломать сцену */ }
           } else {
@@ -627,9 +644,12 @@
       return;
     }
 
-    speed = mode === 'sending' ? 1 : mode === 'idle' ? 0.42 : 0;
-    activeLevel = mode === 'sending' ? 1 : mode === 'idle' ? 0.26 : 0;
-    if (mode === 'sending') nextJobT = 0.6;
+    speed = mode === 'sending' ? 1 : 0;
+    activeLevel = speed;
+    queue = []; nextJobT = 0;
+    const fit = () => svg && svg.setAttribute('viewBox', host.clientWidth / Math.max(1, host.clientHeight) < 1.3 ? '230 60 620 881' : '0 0 1672 941');
+    fit();
+    if ('ResizeObserver' in window) { const ro = new ResizeObserver(fit); ro.observe(host); cleanup.push(() => ro.disconnect()); }
     update(0);
     if ('IntersectionObserver' in window) {
       io = new IntersectionObserver(entries => {
@@ -651,5 +671,5 @@
     if (p.mode !== undefined) setMode(p.mode);
   }
 
-  window.GetMatchStage = { mount, update: updateProps, unmount };
+  window.GetMatchStage = { mount, update: updateProps, info, verdicts, unmount };
 })();

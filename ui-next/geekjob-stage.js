@@ -6,11 +6,13 @@
 //   — комнаты дышат светом, рамки подсвечиваются, мониторы и растения колышутся;
 //   — персонаж дышит, наклоняет голову и тянется рукой к карточке вакансии;
 //   — карточка парит, её галочка пульсирует, связи между комнатами «текут»;
-//   — в режиме sending каждые intervalMs приходит вакансия: ~70% одобряются
-//     (галочка вспыхивает, по связям бежит импульс, подходящая комната
-//     подсвечивается) , ~30% отсеиваются (карточка тускнеет, всплывает причина).
+//   — вакансия проигрывается только по настоящему событию — verdicts(ok, cut):
+//     отклик — галочка вспыхивает и по связям бежит импульс, отсев — карточка
+//     тускнеет и вздрагивает;
+//   — цифры в сцене — info(): статус на мониторе выбранной комнаты, счёт на
+//     карточке вакансии, «отсев» на коробке. Неактивная площадка — сцена стоит.
 //
-// Наружу: window.GeekJobStage = { mount(el, props), update(props), unmount() }.
+// Наружу: window.GeekJobStage = { mount, update, info, verdicts, unmount }.
 (function () {
   'use strict';
 
@@ -89,7 +91,7 @@
         <use href="#gj-book-stack" transform="translate(428 115) rotate(-5) scale(.95)"/><use href="#gj-book-row" transform="translate(541 63) skewY(-6) scale(1.02 1.16)"/><use href="#gj-book-stack" transform="translate(753 85) rotate(-6) scale(1 1.03)"/><use href="#gj-book-row" transform="translate(875 40) skewY(-5) scale(.97 1.07)"/><use href="#gj-book-stack" transform="translate(946 65) rotate(-6) scale(.97 1.03)"/><use href="#gj-book-row" transform="translate(1166 15) skewY(-5) scale(.88 1.03)"/><use href="#gj-book-stack" transform="translate(1307 6) rotate(-6) scale(1.33 1.36)"/><rect x="1558" y="39" width="77" height="27" rx="4" transform="rotate(-5 1598 53)" fill="#2b3448"/>
         <use href="#gj-book-row" transform="translate(286 652) scale(1 .98)"/><use href="#gj-box" transform="translate(436 671) scale(1.05 .77)"/><use href="#gj-book-row" transform="translate(607 653) scale(.82 .98)"/>
         <use href="#gj-book-row" transform="translate(756 660) scale(.83 .96)"/><use href="#gj-book-row" transform="translate(849 660) scale(.68 .96)"/><use href="#gj-book-stack" transform="translate(969 673) scale(.96 1.12)"/><use href="#gj-book-row" transform="translate(1165 655) scale(1.04 1.04)"/><use href="#gj-box" transform="translate(1379 673) scale(.97 .82)"/><use href="#gj-book-row" transform="translate(1501 639) scale(1 1.23)"/>
-        <use href="#gj-book-row" transform="translate(286 792) scale(1 1.01)"/><use href="#gj-book-row" transform="translate(757 801) scale(.82 .95)"/><use href="#gj-book-row" transform="translate(866 805) scale(.65 .93)"/><use href="#gj-box" transform="translate(997 800)"/><use href="#gj-box" transform="translate(1170 808) scale(1.02 .94)"/><use href="#gj-book-row" transform="translate(1300 795) scale(.76 1.09)"/><use href="#gj-book-row" transform="translate(1433 806) scale(.89 1)"/>
+        <use href="#gj-book-row" transform="translate(286 792) scale(1 1.01)"/><use href="#gj-book-row" transform="translate(757 801) scale(.82 .95)"/><use href="#gj-book-row" transform="translate(866 805) scale(.65 .93)"/><use href="#gj-box" transform="translate(997 800)"/><text id="gj-cut" x="1049" y="858" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="13" font-weight="700" letter-spacing="1" fill="#8b94ad">ОТСЕВ 0</text><use href="#gj-box" transform="translate(1170 808) scale(1.02 .94)"/><use href="#gj-book-row" transform="translate(1300 795) scale(.76 1.09)"/><use href="#gj-book-row" transform="translate(1433 806) scale(.89 1)"/>
         <path d="m1094 661 14 2-21 83-12-2Zm17 0 14 2-21 84-13-2ZM664 151l19-89 12-3-17 94Z" fill="#353f54"/>
       </g>
     </g>
@@ -134,6 +136,9 @@
           <rect x="892" y="329" width="129" height="75" rx="4" fill="#62574a" stroke="#282622" stroke-width="2.5"/>
           <rect x="906" y="343" width="102" height="11" rx="2" fill="#a99279"/><circle cx="912" cy="348" r="1.6" fill="#6b5a4a"/><circle cx="918" cy="348" r="1.6" fill="#84705b"/>
           <path d="M906 358h43v37h-43Zm49 2h49v4h-49Zm0 9h45v3h-45Zm0 9h51v3h-51Zm0 9h37v3h-37Z" fill="#8b7a65" opacity=".61"/>
+          <rect x="892" y="329" width="129" height="75" rx="4" fill="#2a241d"/>
+          <text id="gj-say" x="956" y="360" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="15" font-weight="700" fill="#ffd27a"></text>
+          <text id="gj-hint" x="956" y="394" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="9" fill="#d9b98a" opacity=".85"></text>
           <path d="M945 414h21l4 20h-29Z" fill="#746657"/><rect x="928" y="432" width="55" height="5" rx="2" fill="#ae9779"/>
         </g>
         <g id="gj-selected-laptop">
@@ -189,7 +194,9 @@
         <rect x="28" y="40" width="42" height="31" rx="4" fill="#fff1d8"/>
         <path d="M29 50q20 8 40 0" fill="none" stroke="#fb831e" stroke-width="2.5"/><rect x="46" y="51" width="8" height="9" rx="2" fill="#fb831e"/>
       </g>
-      <path d="M106 29h129m-129 23h142m-142 24h78" fill="none" stroke="#9996ab" stroke-width="11.5" stroke-linecap="round" opacity=".89"/>
+      <text x="106" y="38" font-family="Arial, sans-serif" font-size="18" font-weight="600" fill="#6f6a86">Отправлено</text>
+      <text id="gj-count" x="106" y="84" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="40" font-weight="700" fill="#3b3550">0</text>
+      <rect x="106" y="100" width="80" height="7" rx="3.5" fill="#d8d2e4"/><rect id="gj-bar" x="106" y="100" width="0" height="7" rx="3.5" fill="#fb801c"/>
       <g id="gj-card-check"><rect x="196" y="91" width="64" height="33" rx="16" fill="#fb801c"/><path d="m218 107 7 7 12-12" fill="none" stroke="#fff1d8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
     <g id="gj-character" stroke-linejoin="round">
@@ -243,8 +250,7 @@
 </svg>`;
 
   const NS = 'http://www.w3.org/2000/svg';
-  const REASONS = ['не тот стек', 'ниже грейда', 'нет релокации', 'не подходит формат'];
-  const APPROVED_CHANCE = 0.7;
+  let queue = []; // вердикты с сервера, по одной вакансии за раз
   const CARD_BASE = { x: 814, y: 478, rot: -1.2 };
   const CHECK = { x: 1012, y: 581 };
 
@@ -383,15 +389,14 @@
 
   // ── Вакансии: каждые intervalMs — одобрена (70%) или отсеяна (30%) ─────────
   function updateJobs() {
-    const iv = Math.max(0.8, (Number.isFinite(props.intervalMs) ? props.intervalMs : 1800) / 1000);
-    if (mode === 'sending' && T >= nextJobT) {
+    if (queue.length && T >= nextJobT) {
       const room = seq % 3;
       seq++;
       activeRoom = room;
       roomPulse[room] = 1;
       jobPulse = 1;
-      jobs.push({ t0: T, approved: Math.random() < APPROVED_CHANCE, decided: false, done: false, dueAt: 0, room: room });
-      nextJobT = T + iv;
+      jobs.push({ t0: T, approved: queue.shift(), decided: false, done: false, dueAt: 0, room: room });
+      nextJobT = T + 1.8;
     }
     for (let i = 0; i < jobs.length; i++) {
       const job = jobs[i];
@@ -412,7 +417,6 @@
           job.dueAt = T + 0.85;
           if (!REDUCE) {
             cardDim = 1; cardShake = 1;
-            chip(REASONS[(Math.random() * REASONS.length) | 0]);
           }
         }
       }
@@ -555,18 +559,19 @@
     const now = ts / 1000;
     const dt = last ? Math.min(0.1, now - last) : 0.016;
     last = now;
-    const target = mode === 'sending' ? 1 : mode === 'idle' ? 0.42 : 0;
+    const busy = queue.length > 0 || jobs.length > 0;
+    const target = mode === 'sending' || busy ? 1 : 0;
     if (target > speed) speed += (target - speed) * Math.min(1, dt * 3.2);
     else speed += (target - speed) * Math.min(1, dt * 5);
-    if (mode === 'paused' && speed < 0.003) speed = 0;
-    if (mode === 'idle' && Math.abs(speed - 0.42) < 0.002) speed = 0.42;
-    const actTarget = mode === 'sending' ? 1 : mode === 'idle' ? 0.26 : 0;
+    if (!target && speed < 0.003) speed = 0;
+    const actTarget = target;
     if (actTarget > activeLevel) activeLevel += (actTarget - activeLevel) * Math.min(1, dt * 2.6);
     else activeLevel += (actTarget - activeLevel) * Math.min(1, dt * 3.6);
     if (actTarget && activeLevel > 0.997) activeLevel = 1;
     if (!actTarget && activeLevel < 0.002) activeLevel = 0;
     T += dt * speed;
     update(dt);
+    if (!target && speed === 0 && activeLevel === 0) { stopLoop(); return; } // неактивна — сцена стоит
     if (looping) rafId = window.requestAnimationFrame(frame);
   }
 
@@ -574,14 +579,27 @@
     if (m !== 'idle' && m !== 'sending' && m !== 'paused') m = 'idle';
     const prev = mode;
     mode = m;
-    if (REDUCE) {
-      if (m === 'sending' && prev !== 'sending' && reducedNext <= T) reducedNext = T + 0.6;
-      return;
-    }
-    if (m === 'sending' && prev !== 'sending') {
-      if (prev === 'idle') nextJobT = T + 0.6;
-      else if (prev === 'paused' && nextJobT < T + 0.12) nextJobT = T + 0.12;
-    }
+    if (m !== prev) wake();
+  }
+  function wake() { if (!REDUCE && host && host.offsetWidth) startLoop(); }
+
+  function info(d) {
+    if (!E || !d) return;
+    const q = id => svg.querySelector('#' + id);
+    q('gj-count').textContent = d.limit ? d.sent + '/' + d.limit : String(d.sent || 0);
+    q('gj-cut').textContent = 'ОТСЕВ ' + (d.cut || 0);
+    q('gj-bar').setAttribute('width', d.limit ? (80 * Math.min(1, d.sent / d.limit)).toFixed(1) : 0); // полоса до дневного лимита
+    svgWrap(q('gj-say'), d.say, 9, 17);
+    svgWrap(q('gj-hint'), d.hint, 18, 11);
+    q('gj-say').setAttribute('fill', d.warn ? '#ffb25a' : '#ffd27a');
+  }
+  function verdicts(ok, cut) {
+    const add = [];
+    for (let i = 0; i < Math.min(ok, 4); i++) add.push(true);
+    for (let i = 0; i < Math.min(cut, 3); i++) add.push(false);
+    queue = queue.concat(add).slice(-6);
+    if (!jobs.length && nextJobT < T) nextJobT = T;
+    wake();
   }
 
   // ── Публичный API ──────────────────────────────────────────────────────────
@@ -611,12 +629,11 @@
 
     if (REDUCE) {
       reducedTimer = setInterval(() => {
-        if (mode !== 'sending') return;
+        if (!queue.length) return;
         T += 0.2;
         if (T >= reducedNext) {
-          const iv = Math.max(0.8, (Number.isFinite(props.intervalMs) ? props.intervalMs : 1800) / 1000);
-          reducedNext = T + iv;
-          if (Math.random() < APPROVED_CHANCE) {
+          reducedNext = T + 1.8;
+          if (queue.shift()) {
             approvedCount++;
             try { props.onApprovedCountChange?.(approvedCount); } catch (e) { /* колбэк не должен ломать сцену */ }
           } else {
@@ -628,9 +645,12 @@
       return;
     }
 
-    speed = mode === 'sending' ? 1 : mode === 'idle' ? 0.42 : 0;
-    activeLevel = mode === 'sending' ? 1 : mode === 'idle' ? 0.26 : 0;
-    if (mode === 'sending') nextJobT = 0.6;
+    speed = mode === 'sending' ? 1 : 0;
+    activeLevel = speed;
+    queue = []; nextJobT = 0;
+    const fit = () => svg && svg.setAttribute('viewBox', host.clientWidth / Math.max(1, host.clientHeight) < 1.3 ? '560 120 640 821' : '0 0 1672 941');
+    fit();
+    if ('ResizeObserver' in window) { const ro = new ResizeObserver(fit); ro.observe(host); cleanup.push(() => ro.disconnect()); }
     update(0);
     if ('IntersectionObserver' in window) {
       io = new IntersectionObserver(entries => {
@@ -652,5 +672,5 @@
     if (p.mode !== undefined) setMode(p.mode);
   }
 
-  window.GeekJobStage = { mount, update: updateProps, unmount };
+  window.GeekJobStage = { mount, update: updateProps, info, verdicts, unmount };
 })();

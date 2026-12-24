@@ -6,6 +6,20 @@
    откликов или отсева. Неактивная площадка — неподвижная сцена.
    Сцена (stage) умеет: mount(el, {mode}), update({mode}), info(d), verdicts(ok, cut). */
 
+// Текст табло в SVG: слова по строкам не длиннее max символов, шаг строк dy.
+function svgWrap(el, text, max, dy) {
+  const out = [];
+  String(text || '').split(' ').forEach(w => {
+    const k = out.length - 1;
+    if (k >= 0 && (out[k] + ' ' + w).length <= max) out[k] += ' ' + w; else out.push(w);
+  });
+  el.textContent = '';
+  out.forEach((t, i) => {
+    const ts = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+    ts.setAttribute('x', el.getAttribute('x')); ts.setAttribute('dy', i ? dy : 0); ts.textContent = t; el.appendChild(ts);
+  });
+}
+
 function platformCard(p) {
   let root = null, art = null, timer = 0, busy = false, S = null;
   const stage = () => window[p.stage];

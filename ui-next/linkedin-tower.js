@@ -835,19 +835,10 @@
       if (on && !was && lamps.dataset.ready && !REDUCE) r.animate([{ opacity: 0.2 }, { opacity: 1 }, { opacity: 0.6 }, { opacity: 1 }], { duration: 900 });
     });
     lamps.dataset.ready = '1';
-    wrapLines(q('li-say'), d.say, 7, 17);
-    wrapLines(q('li-hint'), d.hint, 11, 11);
+    svgWrap(q('li-say'), d.say, 7, 17);
+    svgWrap(q('li-hint'), d.hint, 11, 11);
     q('li-say').setAttribute('fill', d.warn ? '#ffc061' : '#9fd0ff');
     q('li-hint').setAttribute('fill', d.warn ? '#ffd79a' : '#7fa7cc');
-  }
-  function wrapLines(el, text, max, dy) {
-    const out = [];
-    String(text || '').split(' ').forEach(w => {
-      const k = out.length - 1;
-      if (k >= 0 && (out[k] + ' ' + w).length <= max) out[k] += ' ' + w; else out.push(w);
-    });
-    el.textContent = '';
-    out.forEach((t, i) => { const ts = document.createElementNS('http://www.w3.org/2000/svg', 'tspan'); ts.setAttribute('x', el.getAttribute('x')); ts.setAttribute('dy', i ? dy : 0); ts.textContent = t; el.appendChild(ts); });
   }
   function verdicts(ok, cut) {
     const add = [];
@@ -884,7 +875,7 @@
 
     speed = mode === 'sending' ? 1 : 0;
     queue = []; jobs = []; nextCardT = 0;
-    const fit = () => svg && svg.setAttribute('viewBox', host.clientWidth / Math.max(1, host.clientHeight) < 1.3 ? '470 49 640 658' : '67 49 1210 658');
+    const fit = () => svg && svg.setAttribute('viewBox', host.clientWidth / Math.max(1, host.clientHeight) < 1.3 ? '430 49 660 658' : '67 49 1210 658');
     fit();
     if ('ResizeObserver' in window) { const ro = new ResizeObserver(fit); ro.observe(host); cleanup.push(() => ro.disconnect()); }
 
