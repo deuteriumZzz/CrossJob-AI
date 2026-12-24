@@ -6,7 +6,13 @@
 //   — лампа и монитор дышат, по экрану бежит скан-полоса, кнопка пульсирует;
 //   — оператор дышит и наклоняет голову, рука со штампом опускается на лист;
 //   — лист проигрывается только по настоящему событию — verdicts(ok, cut):
-//     отклик — зелёный штамп и лист в лоток, отсев — красный штамп и лист в корзину;
+//     отклик — зелёный штамп и лист в лоток, отсев — красный штамп, лист
+//     сминается в комок, бьётся о край корзины и падает внутрь;
+//   — состояние площадки — state(s): старт — лампа включается с морганием,
+//     монитор загорается, оператор поднимает голову; поиск — стопка резюме
+//     подрагивает; пауза и ожидание — лампа гаснет, оператор откидывается,
+//     монитор темнеет; лимит — оператор откидывается при горящей лампе;
+//     сбой — монитор мигает красным;
 //   — цифры в сцене — info(): статус на мониторе, счёт на зелёном лотке,
 //     «отсев» на корзине. Неактивная площадка — сцена стоит.
 //
@@ -429,6 +435,9 @@
   let trayFlash = 0, binFlash = 0, stampKick = 0, verdictNod = 0;
   let btnOkKick = 0, btnNoKick = 0, monitorKick = 0, stackKick = 0;
   let rings = [], sparks = [], motes = [], twinkles = [], leaves = [], steam = [];
+  // Сценарии по состоянию (state) — в реальном времени, даже когда смена стоит
+  let st = '', clock = 0, lamp = 1, screen = 1, lean = 0, lookK = 0, flickT = -1, nextShuffle = 0;
+  let ball = null, screenOff = null, alarm = null, alarmAnim = null;
 
   // ── Сборка слоёв и подготовка сцены ───────────────────────────────────────
   function bind() {
@@ -489,6 +498,14 @@
 
     // Скан-полоса на экране монитора
     if (E.monitorScreen) {
+      // шторка монитора: тёмный экран в ожидании; красная — при сбое
+      screenOff = mk('rect', { x: 0, y: 0, width: 264, height: 177, rx: 2, fill: '#0a131c', opacity: 0 }, E.monitorScreen);
+      alarm = mk('rect', { x: 0, y: 0, width: 264, height: 177, rx: 2, fill: '#e2452f', opacity: 0 }, E.monitorScreen);
+      // комок бумаги для отсева
+      ball = mk('g', { id: 'av-ball', style: 'display:none' }, E.fx);
+      mk('circle', { r: 30, fill: '#e3e8ee', stroke: '#8f9caa', 'stroke-width': 2 }, ball);
+      mk('path', { d: 'M-20-9q11 6 17-9m-8 26q8-13 23-9m-6-20q8 11 3 23M-23 9q11-3 14 11', fill: 'none', stroke: '#9aa6b3', 'stroke-width': 1.8, 'stroke-linecap': 'round' }, ball);
+      mk('path', { d: 'M6 9q8-3 13 4', fill: 'none', stroke: '#bf3026', 'stroke-width': 4, 'stroke-linecap': 'round' }, ball);
       E.monitorScan = mk('rect', { x: 2, y: 0, width: 260, height: 16, rx: 2, fill: 'url(#av-scan)', opacity: 0 }, E.monitorScreen);
     }
 
@@ -671,7 +688,13 @@
     const target = ok ? TRAY_SLOTS[j.slot] : BIN_SLOTS[j.slot];
     const mark = ok ? E.heldOk : E.heldNo;
     if (mark) setT(mark, '');
-    const clone = makeLandedClone(ok, target);
+    let clone;
+    if (ok) clone = makeLandedClone(ok, target);
+    else { // в корзине остаётся комок, а не ровный лист
+      clone = ball.cloneNode(true);
+      clone.removeAttribute('id'); clone.style.display = '';
+      setT(clone, 'translate(' + (DROP[0] + rand(-40, 30)).toFixed(1) + ' ' + (DROP[1] + rand(-8, 6)).toFixed(1) + ') rotate(' + rand(0, 360).toFixed(0) + ') scale(.9)');
+    }
     if (ok) {
       if (E.trayCards) {
         E.trayCards.appendChild(clone);
@@ -729,6 +752,8 @@
       setT(E.held, matStr(m));
       setO(E.held, e.toFixed(3));
       updateMarkPop(job, a);
+    } else if (!job.approved) {
+      flyBall(job, a);
     } else {
       const p = clamp((a - JOB.fly0) / (JOB.fly1 - JOB.fly0), 0, 1);
       const target = job.approved ? TRAY_SLOTS[job.slot] : BIN_SLOTS[job.slot];
@@ -741,6 +766,72 @@
       setMarkScale(job.approved, 1);
       if (p >= 1) landJob(job);
     }
+  }
+
+  // Отсев: лист сминается (0.2 с), комок летит дугой, бьётся о край корзины и падает внутрь
+  const BALL0 = [872, 468], RIM = [1112, 722], DROP = [1222, 764];
+  function flyBall(j, a) {
+    const k = a - JOB.fly0;
+    if (k < 0.2) { // сминается на месте
+      const e = smooth01(k / 0.2);
+      const m = M_HELD.slice();
+      m[0] *= 1 - 0.75 * e; m[1] *= 1 - 0.75 * e; m[2] *= 1 - 0.75 * e; m[3] *= 1 - 0.75 * e;
+      m[4] += 26 * e; m[5] += 50 * e;
+      setT(E.held, matStr(m)); setO(E.held, (1 - e).toFixed(3));
+      ball.style.display = '';
+      setT(ball, 'translate(' + BALL0[0] + ' ' + BALL0[1] + ') scale(' + (0.3 + 0.7 * e).toFixed(3) + ') rotate(' + (e * 90).toFixed(1) + ')');
+      return;
+    }
+    E.held.style.display = 'none';
+    let x, y, r = k * 720;
+    if (k < 0.72) { // дуга к краю корзины
+      const t = (k - 0.2) / 0.52, u = 1 - t;
+      x = u * u * BALL0[0] + 2 * u * t * 1010 + t * t * RIM[0];
+      y = u * u * BALL0[1] + 2 * u * t * 330 + t * t * RIM[1];
+    } else if (k < 1.12) { // отскок от края и падение внутрь
+      const t = (k - 0.72) / 0.4;
+      if (t < 0.05 && !j.rimHit) { j.rimHit = true; basketVel -= 70; spawnBurst(RIM[0], RIM[1], 'warm', 4, false); }
+      x = lerp(RIM[0], DROP[0], t);
+      y = lerp(RIM[1], DROP[1], t) - 62 * Math.sin(Math.PI * t);
+    } else {
+      ball.style.display = 'none';
+      landJob(j);
+      return;
+    }
+    setT(ball, 'translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ') rotate(' + r.toFixed(1) + ')');
+  }
+
+  // Свет, монитор и поза по состоянию площадки
+  function updateScenes(dt) {
+    const on = st === 'run' || st === 'limit' || st === 'error' || st === 'blocked' || (!!job || queue.length > 0);
+    const lampT = on ? 1 : 0;
+    if (flickT >= 0) { // лампа включается с морганием
+      const k = clock - flickT;
+      lamp = k < 0.55 ? (Math.sin(k * 55) > 0.2 ? 0.25 + k : 0.05) : 1;
+      if (k >= 0.55) flickT = -1;
+    } else if (Math.abs(lampT - lamp) > 0.003) lamp += (lampT - lamp) * Math.min(1, dt * 5);
+    else lamp = lampT;
+    const scrT = on ? 1 : st === 'sleep' ? 0.15 : 0;
+    if (Math.abs(scrT - screen) > 0.003) screen += (scrT - screen) * Math.min(1, dt * 3); else screen = scrT;
+    const leanT = st === 'limit' ? 1 : on ? 0 : st === 'login' ? 0 : 0.6;
+    if (Math.abs(leanT - lean) > 0.003) lean += (leanT - lean) * Math.min(1, dt * 2.4); else lean = leanT;
+    lookK = Math.max(0, lookK - dt * 1.3);
+    if (st === 'run' && !job && clock >= nextShuffle) { stackKick = 1; nextShuffle = clock + 2.4; } // поиск: стопка подрагивает
+    if (E.lampLight) E.lampLight.style.opacity = lamp.toFixed(3);
+    if (E.lampBulb) E.lampBulb.style.opacity = (0.15 + 0.85 * lamp).toFixed(3);
+    if (screenOff) setO(screenOff, (0.88 * (1 - screen)).toFixed(3));
+    // оператор: откидывается на стуле (лимит, пауза), поднимает голову на старте
+    const op = svg.querySelector('#rv-operator');
+    if (op) setT(op, 'rotate(' + (-3.2 * lean).toFixed(2) + ' 395 820) translate(' + (-10 * lean).toFixed(1) + ' 0)');
+    if (E.opHead && lookK > 0) setT(E.opHead, 'rotate(' + (-7 * Math.sin(Math.PI * lookK)).toFixed(2) + ' 405 445)');
+  }
+  function scenesBusy() {
+    return flickT >= 0 || lookK > 0 || ball.style.display !== 'none' ||
+      Math.abs(lamp - ((st === 'run' || st === 'limit' || st === 'error' || st === 'blocked') ? 1 : 0)) > 0.003 ||
+      Math.abs(screen - ((st === 'run' || st === 'limit' || st === 'error' || st === 'blocked') ? 1 : st === 'sleep' ? 0.15 : 0)) > 0.003 ||
+      Math.abs(lean - (st === 'limit' ? 1 : (st === 'run' || st === 'error' || st === 'blocked' || st === 'login') ? 0 : 0.6)) > 0.003 ||
+      sparks.some(p => p.active) || rings.some(r => r.active) ||
+      Math.abs(trayVel) > 0.5 || Math.abs(basketVel) > 0.5;
   }
 
   // ── Фон, свет, оператор, мелочи ─────────────────────────────────────────────
@@ -895,8 +986,10 @@
     if (!target && speed < 0.003) speed = 0;
     const sdt = dt * speed;
     T += sdt;
+    clock += dt;
     update(sdt);
-    if (!target && speed === 0) { stopLoop(); return; } // неактивна — сцена стоит
+    updateScenes(dt);
+    if (!target && speed === 0 && !scenesBusy()) { stopLoop(); return; } // неактивна — сцена стоит
     if (looping) rafId = window.requestAnimationFrame(frame);
   }
 
@@ -907,6 +1000,22 @@
     if (m !== prev) wake();
   }
   function wake() { if (!REDUCE && host && host.offsetWidth) startLoop(); }
+
+  // Состояние площадки: run | sleep | off | limit | error | blocked | login. animate — был переход, а не первая загрузка
+  function state(s, animate) {
+    const prev = st;
+    st = s;
+    if (!E || REDUCE || s === prev) return;
+    if (animate && s === 'run') { flickT = clock; lookK = 1; nextShuffle = clock + 1.2; }
+    if (!animate) { // первая загрузка — сразу в позу, без переходов
+      const on = s === 'run' || s === 'limit' || s === 'error' || s === 'blocked';
+      lamp = on ? 1 : 0; screen = on ? 1 : s === 'sleep' ? 0.15 : 0; lean = s === 'limit' ? 1 : on || s === 'login' ? 0 : 0.6;
+    }
+    const warn = s === 'error' || s === 'blocked';
+    if (warn && !alarmAnim) alarmAnim = alarm.animate([{ opacity: 0 }, { opacity: 0.55 }, { opacity: 0 }], { duration: 1300, iterations: Infinity });
+    if (!warn && alarmAnim) { alarmAnim.cancel(); alarmAnim = null; }
+    wake();
+  }
 
   function info(d) {
     if (!E || !d) return;
@@ -933,6 +1042,7 @@
   // ── Публичный API ──────────────────────────────────────────────────────────
   function unmount() {
     stopLoop();
+    if (alarmAnim) { alarmAnim.cancel(); alarmAnim = null; }
     if (io) { io.disconnect(); io = null; }
     cleanup.forEach(fn => { try { fn(); } catch (e) {} });
     cleanup = [];
@@ -950,6 +1060,7 @@
     nextJobT = 0; queue = [];
     reducedNext = 0.6;
     job = null; curDip = 0; traySlot = 0; binSlot = 0;
+    st = ''; clock = 0; lamp = 1; screen = 1; lean = 0; lookK = 0; flickT = -1; nextShuffle = 0;
     trayLanded = []; binLanded = [];
     trayY = 0; trayVel = 0; basketY = 0; basketVel = 0;
     trayFlash = 0; binFlash = 0; stampKick = 0; verdictNod = 0;
@@ -1005,5 +1116,5 @@
     if (p.mode !== undefined) setMode(p.mode);
   }
 
-  window.AvitoCheckStage = { mount, update: updateProps, info, verdicts, unmount };
+  window.AvitoCheckStage = { mount, update: updateProps, info, verdicts, state, unmount };
 })();
