@@ -5,12 +5,12 @@
 //   — окно мерцает огоньками, жалюзи и листья растения колышутся, над кружкой идёт пар;
 //   — лампа и монитор дышат, по экрану бежит скан-полоса, кнопка пульсирует;
 //   — оператор дышит и наклоняет голову, рука со штампом опускается на лист;
-//   — в режиме sending каждые intervalMs приходит резюме: ~70% одобряются
-//     (зелёный штамп «ОДОБРЕНО», лист летит в зелёный лоток и остаётся в стопке,
-//     вспышка лотка и +1 к одобренным), ~30% отсеиваются (красный штамп «ОТКАЗ»,
-//     лист падает в корзину, всплывает причина и +1 к отсеянным).
+//   — лист проигрывается только по настоящему событию — verdicts(ok, cut):
+//     отклик — зелёный штамп и лист в лоток, отсев — красный штамп и лист в корзину;
+//   — цифры в сцене — info(): статус на мониторе, счёт на зелёном лотке,
+//     «отсев» на корзине. Неактивная площадка — сцена стоит.
 //
-// Наружу: window.AvitoCheckStage = { mount(el, props), update(props), unmount() }.
+// Наружу: window.AvitoCheckStage = { mount, update, info, verdicts, unmount }.
 (function () {
   'use strict';
 
@@ -187,10 +187,10 @@
         <circle cx="6" cy="49" r="2" fill="#d7e0e8"/><path d="M12 49h22" stroke="#9da9b4" stroke-width="2.2"/>
         <path d="M51 31h30m-30 15h21m12 0h20m9 0h12m105-16h25" stroke="#c2cad3" stroke-width="3.2" stroke-linecap="round"/>
         <g id="rv-monitor-button"><rect x="218" y="41" width="37" height="9" rx="4.5" fill="#08a9e2"/></g>
-        <rect x="49" y="55" width="207" height="50" rx="5" fill="#f9fafc"/>
-        <rect x="49" y="111" width="138" height="52" rx="5" fill="#f9fafc"/>
-        <rect x="193" y="111" width="63" height="52" rx="5" fill="#f9fafc"/>
-        <g id="rv-monitor-status">
+        <rect x="49" y="55" width="207" height="108" rx="5" fill="#f9fafc"/>
+        <text id="av-say" x="152" y="96" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="24" font-weight="700" fill="#1d2a36"></text>
+        <text id="av-hint" x="152" y="136" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="12" fill="#5d6b78"></text>
+        <g id="rv-monitor-status" style="display:none">
           <circle cx="61" cy="124" r="7" fill="#b5bec9"/><circle cx="61" cy="146" r="7" fill="#b5bec9"/>
           <path d="M74 120h41m-41 7h28m-28 16h39m-39 7h30" stroke="#bbc5d0" stroke-width="3.3" stroke-linecap="round"/>
           <rect x="154" y="118" width="24" height="10" rx="4" fill="#9de6b7"/><rect x="154" y="141" width="24" height="10" rx="4" fill="#9de6b7"/>
@@ -234,6 +234,8 @@
       <path d="m1082 443 38 9 11 21 90 32 16-15 36 12 160-90v52l-160 97-191-68Z" fill="url(#rv-tray)" stroke="#07563a" stroke-width="2.8"/>
       <path d="m1084 443 35 10 10 22 92 31 16-15 36 13 158-91" fill="none" stroke="#54ff9d" stroke-width="3.5"/>
       <path d="M1273 507v51" stroke="#45cd93" stroke-width="1.5"/>
+      <text id="av-count" transform="translate(1162 510) rotate(21) skewX(18)" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="32" font-weight="700" fill="#c9ffe0">0</text>
+      <text transform="translate(1335 517) rotate(-30) skewX(-22)" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="2" fill="#8ff0bc">ОТПРАВЛЕНО</text>
     </g>
     <g id="rv-control-buttons" stroke-linejoin="round">
       <g id="rv-approve-button">
@@ -265,6 +267,7 @@
     <g id="rv-wastebasket" stroke-linejoin="round">
       <path d="M1086 772h272l-22 129h-226Z" fill="#263d4c" stroke="#101e29" stroke-width="3"/>
       <path d="m1096 794 34 17 11 77h-27Zm234 17 21-16-14 91h-21Z" fill="#526a78" opacity=".42"/>
+      <text id="av-cut" x="1222" y="868" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="16" font-weight="700" letter-spacing="1" fill="#8ea3b3">ОТСЕВ 0</text>
       <ellipse cx="1222" cy="773" rx="137" ry="62" fill="#101d28" stroke="#536b7d" stroke-width="4"/>
       <ellipse cx="1222" cy="774" rx="123" ry="51" fill="#071521" stroke="#263c4b" stroke-width="2"/>
       <g id="rv-basket-cards" clip-path="url(#rv-bin-interior)">
@@ -351,8 +354,7 @@
 </svg>`;
 
   const NS = 'http://www.w3.org/2000/svg';
-  const REASONS = ['не хватает опыта', 'не подходит график', 'нет нужного стека', 'резюме не заполнено'];
-  const APPROVED_CHANCE = 0.7;
+  let queue = []; // вердикты с сервера, по одному листу за раз
 
   // Тайминги одного резюме (секунды сцены)
   const JOB = {
@@ -619,11 +621,10 @@
 
   // ── Резюме: приход, штамп, вердикт, полёт в лоток или корзину ───────────────
   function startJob() {
-    const approved = Math.random() < APPROVED_CHANCE;
+    const approved = queue.shift();
     const slot = approved ? (traySlot++ % TRAY_SLOTS.length) : (binSlot++ % BIN_SLOTS.length);
     job = {
-      t0: T, approved: approved, verdict: false, landed: false, slot: slot,
-      reason: REASONS[(Math.random() * REASONS.length) | 0]
+      t0: T, approved: approved, verdict: false, landed: false, slot: slot
     };
     const iv = Number.isFinite(props.intervalMs) ? props.intervalMs / 1000 : 1.8;
     nextJobT = T + Math.max(1.84, iv);
@@ -651,7 +652,6 @@
     } else {
       btnNoKick = 1;
       spawnBurst(832, 522, 'warm', 9, true);
-      chip(j.reason);
     }
   }
 
@@ -708,8 +708,8 @@
   function updateJob(dt) {
     if (!job) {
       curDip += (0 - curDip) * Math.min(1, dt * 10);
-      if (E && E.held && E.held.style.display === 'none' && mode === 'idle') restoreIdleSheet();
-      if (mode === 'sending' && T >= nextJobT) startJob();
+      if (E && E.held && E.held.style.display === 'none' && !queue.length) restoreIdleSheet();
+      if (queue.length && T >= nextJobT) startJob();
       return;
     }
     const a = T - job.t0;
@@ -888,14 +888,15 @@
     const now = ts / 1000;
     const dt = last ? Math.min(0.1, now - last) : 0.016;
     last = now;
-    const target = mode === 'sending' ? 1 : mode === 'idle' ? 0.46 : 0;
+    const busy = queue.length > 0 || !!job;
+    const target = mode === 'sending' || busy ? 1 : 0;
     if (target > speed) speed += (target - speed) * Math.min(1, dt * 3.2);
     else speed += (target - speed) * Math.min(1, dt * 5);
-    if (mode === 'paused' && speed < 0.003) speed = 0;
-    if (mode === 'idle' && Math.abs(speed - 0.46) < 0.002) speed = 0.46;
+    if (!target && speed < 0.003) speed = 0;
     const sdt = dt * speed;
     T += sdt;
     update(sdt);
+    if (!target && speed === 0) { stopLoop(); return; } // неактивна — сцена стоит
     if (looping) rafId = window.requestAnimationFrame(frame);
   }
 
@@ -903,14 +904,31 @@
     if (m !== 'idle' && m !== 'sending' && m !== 'paused') m = 'idle';
     const prev = mode;
     mode = m;
-    if (REDUCE) {
-      if (m === 'sending' && prev !== 'sending' && reducedNext <= T) reducedNext = T + 0.6;
-      return;
-    }
-    if (m === 'sending' && prev !== 'sending') {
-      if (prev === 'idle') nextJobT = T + 0.55;
-      else if (prev === 'paused' && !job && nextJobT < T + 0.12) nextJobT = T + 0.12;
-    }
+    if (m !== prev) wake();
+  }
+  function wake() { if (!REDUCE && host && host.offsetWidth) startLoop(); }
+
+  function info(d) {
+    if (!E || !d) return;
+    const q = id => svg.querySelector('#' + id);
+    q('av-count').textContent = d.limit ? d.sent + '/' + d.limit : String(d.sent || 0);
+    q('av-cut').textContent = 'ОТСЕВ ' + (d.cut || 0);
+    // стопки настоящие: лоток — доля дневного лимита, корзина — отсев последнего захода
+    const show = (ids, k) => ids.forEach((id, i) => { const el = q(id); if (el) el.style.display = i < k ? '' : 'none'; });
+    const tk = !d.sent ? 0 : d.limit ? Math.max(1, Math.min(3, Math.ceil(d.sent / d.limit * 3))) : 3;
+    show(['rv-approved-card-front', 'rv-approved-card-middle', 'rv-approved-card-back'], Math.max(0, tk - trayLanded.length));
+    show(['rv-rejected-basket-front', 'rv-rejected-basket-back'], Math.max(0, Math.min(2, d.cut || 0) - binLanded.length));
+    q('av-say').textContent = d.say || '';
+    q('av-hint').textContent = d.hint || '';
+    q('av-say').setAttribute('fill', d.warn ? '#c0392b' : '#1d2a36');
+  }
+  function verdicts(ok, cut) {
+    const add = [];
+    for (let i = 0; i < Math.min(ok, 4); i++) add.push(true);
+    for (let i = 0; i < Math.min(cut, 3); i++) add.push(false);
+    queue = queue.concat(add).slice(-6);
+    if (!job && nextJobT < T) nextJobT = T;
+    wake();
   }
 
   // ── Публичный API ──────────────────────────────────────────────────────────
@@ -929,8 +947,8 @@
     props = Object.assign({ mode: 'idle', intervalMs: 1800, onApprovedCountChange: null, onRejectedCountChange: null }, p || {});
     mode = props.mode === 'sending' || props.mode === 'paused' ? props.mode : 'idle';
     approvedCount = 0; rejectedCount = 0;
-    T = 0; last = 0; tick = 0; speed = mode === 'sending' ? 1 : mode === 'idle' ? 0.46 : 0;
-    nextJobT = mode === 'sending' ? 0.6 : 0;
+    T = 0; last = 0; tick = 0; speed = mode === 'sending' ? 1 : 0;
+    nextJobT = 0; queue = [];
     reducedNext = 0.6;
     job = null; curDip = 0; traySlot = 0; binSlot = 0;
     trayLanded = []; binLanded = [];
@@ -945,15 +963,17 @@
     fxHtml = el.querySelector('.av-fx');
     host = el.closest('.avito-card') || el;
     bind();
+    const fit = () => svg && svg.setAttribute('viewBox', host.clientWidth / Math.max(1, host.clientHeight) < 1.3 ? '760 46 640 841' : '49 46 1574 841');
+    fit();
+    if ('ResizeObserver' in window) { const ro = new ResizeObserver(fit); ro.observe(host); cleanup.push(() => ro.disconnect()); }
 
     if (REDUCE) {
       reducedTimer = setInterval(() => {
-        if (mode !== 'sending') return;
+        if (!queue.length) return;
         T += 0.2;
         if (T >= reducedNext) {
-          const iv = Math.max(0.8, (Number.isFinite(props.intervalMs) ? props.intervalMs : 1800) / 1000);
-          reducedNext = T + iv;
-          if (Math.random() < APPROVED_CHANCE) {
+          reducedNext = T + 1.8;
+          if (queue.shift()) {
             approvedCount++;
             try { if (props.onApprovedCountChange) props.onApprovedCountChange(approvedCount); } catch (e) {}
           } else {
@@ -986,5 +1006,5 @@
     if (p.mode !== undefined) setMode(p.mode);
   }
 
-  window.AvitoCheckStage = { mount, update: updateProps, unmount };
+  window.AvitoCheckStage = { mount, update: updateProps, info, verdicts, unmount };
 })();
