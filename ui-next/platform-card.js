@@ -69,6 +69,7 @@ function platformCard(p) {
     if (!sg) return;
     // работает — движение; выключена — свет погашен; ждёт или просит вас — свет горит, всё стоит
     sg.update({ mode: next.state === 'run' ? 'sending' : next.state === 'off' || next.state === 'login' ? 'idle' : 'paused' });
+    sg.state?.(next.state, !!prev); // сцена сама играет старт, паузу, ожидание, лимит и сбой
     sg.info?.({ sent: next.sent, limit: next.limit, cut: next.cut, say: next.say, hint: next.hint, warn: ['login', 'blocked', 'limit', 'error'].includes(next.state) });
     if (prev) { // первая загрузка прошлое не проигрывает
       const ok = Math.max(0, next.sent - prev.sent);

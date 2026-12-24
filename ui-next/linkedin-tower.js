@@ -7,7 +7,13 @@
 //   — альпинист карабкается: тянется вверх по тросу, двигает руками и ногами,
 //     свободный трос и крюк следуют за ним, листы резюме в карманах чуть колышутся;
 //   — вакансия проигрывается только по настоящему событию — verdicts(ok, cut):
-//     отклик — искра взлетает к окну и вспышка, отсев — башня на миг тускнеет;
+//     отклик — альпинист рывком лезет выше, лист искрой уходит в окно, вспышка;
+//     отсев — одно из зажжённых окон города гаснет, трос вздрагивает;
+//   — состояние площадки — state(s): старт — по тросу снизу вверх бежит заряд,
+//     карабин щёлкает, маяк вспыхивает; поиск — маяк вращается и зажигает окна
+//     домов, по которым прошёл луч; пауза — заряд стекает вниз, свет гаснет;
+//     ожидание — выходит луна; лимит — альпинист у самого окна; сбой — маяк
+//     мигает янтарным;
 //   — цифры нарисованы в сцене — info(): счёт на кармане с резюме, статус на
 //     табло башни, «отсев» на цоколе. Неактивная площадка — сцена стоит.
 //
@@ -255,6 +261,9 @@
   let T = 0, last = 0, speed = 0, beaconFlash = 0, dimT = 0;
   let active = 0, climbAcc = 0, topCycle = -1, packetSeq = 0, pocketBump = 0, pocketSide = 0;
   let beam = null, tipGlow = null;
+  // Сценарии по состоянию площадки (state): часы реального времени и разовые эффекты
+  let st = '', clock = 0, chargeT = -1, drainT = -1, jumpK = 0, waveK = 0, hookK = 0, moon = 0;
+  let city = [], charge = null, chargeGlow = null, moonEl = null, alarm = null, alarmAnim = null;
   let px = 0, py = 0, tpx = 0, tpy = 0;
 
   // Пул анимируемых элементов (заполняется в bind)
@@ -384,12 +393,47 @@
     // Прожектор маяка: мягкий конус света, уходящий в ночное небо (без blur-фильтра)
     const defs = svg.querySelector('defs');
     const beamGrad = mk('linearGradient', { id: 'nt-beam-grad', x1: '1', y1: '0', x2: '0', y2: '0' }, defs);
-    mk('stop', { offset: '0', 'stop-color': '#7dccff', 'stop-opacity': '0.34' }, beamGrad);
-    mk('stop', { offset: '0.4', 'stop-color': '#4aa6ff', 'stop-opacity': '0.11' }, beamGrad);
+    mk('stop', { offset: '0', 'stop-color': '#8fd4ff', 'stop-opacity': '0.42' }, beamGrad);
+    mk('stop', { offset: '0.5', 'stop-color': '#4aa6ff', 'stop-opacity': '0.15' }, beamGrad);
     mk('stop', { offset: '1', 'stop-color': '#3a95ff', 'stop-opacity': '0' }, beamGrad);
-    beam = mk('polygon', { id: 'nt-beam', points: '0,0 -330,-84 -330,92', fill: 'url(#nt-beam-grad)', opacity: 0 }, null);
+    beam = mk('polygon', { id: 'nt-beam', points: '0,0 -720,-110 -720,140', fill: 'url(#nt-beam-grad)', opacity: 0 }, null);
     const towerEl = q('nt-tower');
     if (towerEl && towerEl.parentNode) towerEl.parentNode.insertBefore(beam, towerEl);
+
+    // Окна домов: зажигаются, когда по ним прошёл луч маяка (поиск вакансий в городе)
+    city = [];
+    const cityG = mk('g', { id: 'li-city' }, q('nt-skyline'));
+    const win = (d) => {
+      const el = mk('path', { d, fill: '#ffd27a', opacity: 0 }, cityG);
+      return el;
+    };
+    const addWin = (x, y, d) => {
+      const el = win(d);
+      city.push({ el, ang: Math.atan2(y - 229, x - 802) * 180 / Math.PI, op: 0, lit: -1e9, kill: -1 });
+    };
+    [578, 598, 618, 638].forEach((y0, r) => [379, 391, 404, 416].forEach((x, c) => {
+      if (r === 3 && c > 1) return;
+      const y = y0 + 3 * c;
+      addWin(x, y, 'm' + x + ' ' + y + ' 7 2v12l-7-2Z');
+    }));
+    for (let y = 532; y <= 672; y += 20) [189, 202, 215].forEach(x => addWin(x, y, 'M' + x + ' ' + y + 'h6v9h-6Z'));
+    for (let y = 568; y <= 688; y += 20) [1068, 1081, 1094, 1107].forEach(x => addWin(x, y, 'M' + x + ' ' + y + 'h6v9h-6Z'));
+    for (let y = 604; y <= 684; y += 20) [1152, 1166, 1180, 1194, 1238, 1252].forEach(x => addWin(x, y, 'M' + x + ' ' + y + 'h7v10h-7Z'));
+
+    // Заряд по тросу: на старте бежит от руки к окну, на паузе стекает обратно
+    const cab = q('nt-cable');
+    chargeGlow = mk('path', { d: 'M652 385 795 208', stroke: '#7fd6ff', 'stroke-width': 12, 'stroke-linecap': 'round', opacity: 0, 'stroke-dasharray': '46 400' }, cab);
+    charge = mk('path', { d: 'M652 385 795 208', stroke: '#f1fcff', 'stroke-width': 4, 'stroke-linecap': 'round', opacity: 0, 'stroke-dasharray': '34 400' }, cab);
+
+    // Луна для ожидания: выходит, когда площадка ждёт своего хода
+    moonEl = mk('g', { id: 'li-moon', opacity: 0 }, null);
+    q('nt-clouds').parentNode.insertBefore(moonEl, q('nt-clouds'));
+    mk('circle', { cx: 955, cy: 96, r: 48, fill: 'url(#nt-light)', opacity: 0.55 }, moonEl);
+    mk('circle', { cx: 955, cy: 96, r: 24, fill: '#dfeaf7' }, moonEl);
+    mk('circle', { cx: 965, cy: 89, r: 21, fill: '#15243b' }, moonEl);
+
+    // Тревога: маяк мигает янтарным, пока площадка просит проверку или упала
+    alarm = mk('path', { d: 'm779 264 2-46q1-22 21-30 19-6 19 17l-1 47Z', fill: '#ffb347', opacity: 0 }, q('nt-lantern'));
     // Маячок на шпиле
     tipGlow = mk('g', { id: 'nt-tip-glow', opacity: 0.5 }, E.fx);
     mk('circle', { r: 11, fill: 'url(#nt-light)' }, tipGlow);
@@ -496,7 +540,13 @@
 
     // Луч прожектора медленно обшаривает ночное небо, когда идёт подъём
     if (beam) {
-      const ang = -10 + Math.sin(T * 0.42 + 0.6) * 24;
+      const ang = -((T * 26) % 360); // маяк: оборот за ~14 с хода, луч сначала идёт вниз на город
+      const tip = ang + 180;
+      for (let i = 0; i < city.length; i++) {
+        const w = city[i];
+        let d = ((tip - w.ang) % 360 + 540) % 360 - 180;
+        if (active > 0.5 && st === 'run' && Math.abs(d) < 2.2 && w.kill < 0) w.lit = clock;
+      }
       const bo = active * (0.66 + 0.16 * Math.sin(T * 1.7)) * dim;
       setT(beam, 'translate(802 229) rotate(' + ang.toFixed(2) + ') scale(' + (0.86 + 0.14 * active + 0.03 * pulse).toFixed(3) + ' 1)');
       setO(beam, Math.max(0, bo).toFixed(3));
@@ -521,6 +571,56 @@
 
     beaconFlash *= Math.exp(-dt * 4.2);
     dimT *= Math.exp(-dt * 4.5);
+  }
+
+  // Разовые сцены по состоянию — в реальном времени, даже когда подъём стоит
+  function updateScenes(dt) {
+    // окна города: луч зажёг — горит ~8 с; отсев гасит одно окно с миганием
+    for (let i = 0; i < city.length; i++) {
+      const w = city[i];
+      let target = clock - w.lit < 8 && st === 'run' ? 0.85 : 0;
+      if (w.kill >= 0) {
+        const k = clock - w.kill;
+        target = k < 0.5 ? (Math.sin(k * 40) > 0 ? 0.9 : 0.15) : 0;
+        if (k >= 0.5) { w.kill = -1; w.lit = -1e9; }
+      }
+      const next = w.kill >= 0 ? target : w.op + (target - w.op) * Math.min(1, dt * (target > w.op ? 9 : 1.6));
+      if (Math.abs(next - w.op) > 0.004 || (next === 0 && w.op !== 0)) { w.op = next < 0.004 ? 0 : next; setO(w.el, w.op.toFixed(3)); }
+    }
+    // заряд по тросу (длина троса ~227)
+    const runCharge = (t0, up) => {
+      const k = (clock - t0) / 0.9;
+      if (k >= 1) return false;
+      const e = k * k * (3 - 2 * k);
+      const off = up ? 34 - e * 261 : -227 + e * 261;
+      charge.setAttribute('stroke-dashoffset', off.toFixed(1));
+      chargeGlow.setAttribute('stroke-dashoffset', (off + 6).toFixed(1));
+      const o = Math.sin(Math.PI * Math.min(1, k * 1.1));
+      setO(charge, (0.95 * o).toFixed(3)); setO(chargeGlow, (0.45 * o).toFixed(3));
+      return true;
+    };
+    if (chargeT >= 0 && !runCharge(chargeT, true)) {
+      chargeT = -1; setO(charge, 0); setO(chargeGlow, 0);
+      beaconFlash = 1; burstAt(802, 233, 12);
+    }
+    if (drainT >= 0 && !runCharge(drainT, false)) { drainT = -1; setO(charge, 0); setO(chargeGlow, 0); }
+    // луна
+    const mt = st === 'sleep' ? 1 : 0;
+    if (Math.abs(mt - moon) > 0.002) {
+      moon += (mt - moon) * Math.min(1, dt * 1.6);
+      if (Math.abs(mt - moon) <= 0.002) moon = mt;
+      setO(moonEl, moon.toFixed(3));
+      setT(moonEl, 'translate(0 ' + (26 * (1 - moon)).toFixed(1) + ')');
+    }
+    jumpK = Math.max(0, jumpK - dt * 1.1); // рывок длится ~0.9 с: вверх и мягко назад
+    waveK *= Math.exp(-dt * 3.8); if (waveK < 0.005) waveK = 0;
+    hookK *= Math.exp(-dt * 5); if (hookK < 0.005) hookK = 0;
+  }
+  function scenesBusy() {
+    return chargeT >= 0 || drainT >= 0 || jumpK > 0 || waveK > 0 || hookK > 0 ||
+      Math.abs((st === 'sleep' ? 1 : 0) - moon) > 0.002 ||
+      city.some(w => w.op > 0 || w.kill >= 0) ||
+      packets.some(p => p.active) || burstSparks.some(b => b.active) || rings.some(r => r.active);
   }
 
   function updateClimber(dt) {
@@ -555,7 +655,10 @@
         pull = 2;
       }
     }
-    const tx = -ROPE_UX * pull;              // к якорю: вверх-вправо вдоль троса
+    if (st === 'limit') { pull = 118; climbing = false; } // лимит — альпинист у самого окна
+    pull = Math.min(120, pull + 34 * Math.sin(Math.PI * Math.min(1, (1 - jumpK) * 1.6)) * (jumpK > 0 ? 1 : 0));    // рывок на отклик
+    const shake = Math.sin(clock * 46) * 5 * waveK; // трос вздрагивает на отсев
+    const tx = -ROPE_UX * pull + shake;        // к якорю: вверх-вправо вдоль троса
     const ty = -ROPE_UY * pull;
     const tr = 'translate(' + tx.toFixed(2) + ' ' + ty.toFixed(2) + ')';
     setT(E.climber, tr);
@@ -565,7 +668,7 @@
     setT(E.cableFrontDot, tr);
     const cyc2 = climbing ? climbAcc * 6.4 : T * 1.7;
     const hookSway = Math.sin(T * 1.15 + 0.5) * (climbing ? 6.0 : 4.0);
-    setT(E.hook, tr + ' rotate(' + hookSway.toFixed(2) + ' 515 529)');
+    setT(E.hook, tr + ' rotate(' + (hookSway - 24 * hookK * Math.cos(clock * 30)).toFixed(2) + ' 515 529)');
     // Рука на тросе почти не отрывается от точки хвата: амплитуда маленькая,
     // плечо вращения спрятано внутри силуэта, поэтому силуэт не рвётся.
     const armWave = climbing ? Math.sin(cyc2) * 2.0 : Math.sin(cyc2 * 0.8) * 1.0;
@@ -726,10 +829,18 @@
       if (!job.decided && age >= 0.9) {
         job.decided = true;
         if (job.approved) {
+          jumpK = 1;
           if (!REDUCE) spawnPacket();
           job.dueAt = T + 1.35;
         } else {
-          dimT = 1;
+          dimT = 1; waveK = 1;
+          const lit = city.filter(w => w.op > 0.3 && w.kill < 0);
+          const w = lit.length ? lit[(Math.random() * lit.length) | 0] : city[(Math.random() * city.length) | 0];
+          // гаснет целый столбик окон этого дома — с красным миганием
+          if (w) city.filter(v => Math.abs(v.ang - w.ang) < 1.6).forEach(v => {
+            v.kill = clock; v.el.setAttribute('fill', '#ff7a5c');
+            setTimeout(() => v.el.setAttribute('fill', '#ffd27a'), 650);
+          });
           job.dueAt = T + 0.85;
         }
       }
@@ -802,8 +913,10 @@
     if (actTarget && active > 0.997) active = 1;
     if (!actTarget && active < 0.002) active = 0;
     T += dt * speed;
+    clock += dt;
     update(dt);
-    if (!target && speed === 0 && active === 0) { stopLoop(); return; } // неактивна — сцена стоит
+    updateScenes(dt);
+    if (!target && speed === 0 && active === 0 && !scenesBusy()) { stopLoop(); return; } // неактивна — сцена стоит
     if (looping) rafId = window.requestAnimationFrame(frame);
   }
 
@@ -814,6 +927,22 @@
     if (m !== prev) wake();
   }
   function wake() { if (!REDUCE && host && host.offsetWidth) startLoop(); }
+
+  // Состояние площадки: run | sleep | off | limit | error | blocked | login. animate — был переход, а не первая загрузка
+  function state(s, animate) {
+    const prev = st;
+    st = s;
+    if (!E || s === prev) return;
+    if (animate && !REDUCE) {
+      if (s === 'run') { chargeT = clock; hookK = 1; drainT = -1; }
+      else if (prev === 'run') { drainT = clock; chargeT = -1; }
+    }
+    const warn = s === 'error' || s === 'blocked';
+    if (warn && !alarmAnim && !REDUCE) alarmAnim = alarm.animate([{ opacity: 0 }, { opacity: 0.85 }, { opacity: 0 }], { duration: 1400, iterations: Infinity });
+    if (!warn && alarmAnim) { alarmAnim.cancel(); alarmAnim = null; }
+    if (REDUCE) setO(moonEl, s === 'sleep' ? 1 : 0);
+    wake();
+  }
 
   function info(d) {
     if (!E || !d) return;
@@ -855,6 +984,7 @@
     cleanup.forEach(fn => { try { fn(); } catch (e) {} });
     cleanup = [];
     if (reducedTimer) { clearInterval(reducedTimer); reducedTimer = 0; }
+    if (alarmAnim) { alarmAnim.cancel(); alarmAnim = null; }
     E = null; svg = null; fxHtml = null; host = null; root = null;
   }
 
@@ -874,6 +1004,7 @@
 
     speed = mode === 'sending' ? 1 : 0;
     queue = []; jobs = []; nextCardT = 0;
+    st = ''; clock = 0; chargeT = -1; drainT = -1; jumpK = 0; waveK = 0; hookK = 0; moon = 0;
     const fit = () => svg && svg.setAttribute('viewBox', host.clientWidth / Math.max(1, host.clientHeight) < 1.3 ? '430 49 660 658' : '67 49 1210 658');
     fit();
     if ('ResizeObserver' in window) { const ro = new ResizeObserver(fit); ro.observe(host); cleanup.push(() => ro.disconnect()); }
@@ -919,5 +1050,5 @@
     if (p.mode !== undefined) setMode(p.mode);
   }
 
-  window.LinkedInTowerStage = { mount, update: updateProps, info, verdicts, unmount };
+  window.LinkedInTowerStage = { mount, update: updateProps, info, verdicts, state, unmount };
 })();
