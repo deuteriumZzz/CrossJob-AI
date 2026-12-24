@@ -407,18 +407,16 @@
       const el = win(d);
       city.push({ el, ang: Math.atan2(y - 229, x - 802) * 180 / Math.PI, op: 0, lit: -1e9, kill: -1 });
     };
-    [578, 598, 618, 638].forEach((y0, r) => [379, 391, 404, 416].forEach((x, c) => {
-      if (r === 3 && c > 1) return;
-      const y = y0 + 3 * c;
-      addWin(x, y, 'm' + x + ' ' + y + ' 7 2v12l-7-2Z');
-    }));
+    for (let y = 532; y <= 672; y += 20) [189, 202, 215].forEach(x => addWin(x, y, 'M' + x + ' ' + y + 'h6v9h-6Z'));
     for (let y = 568; y <= 688; y += 20) [1068, 1081, 1094, 1107].forEach(x => addWin(x, y, 'M' + x + ' ' + y + 'h6v9h-6Z'));
-    // башня со шпилем слева в фоне — счётчик: комната за отклик, снизу вверх, слева направо
+    // дом с окнами левее башни — счётчик: комната за отклик, снизу вверх, слева направо
     rooms = [];
-    for (let y = 672; y >= 532; y -= 20) [189, 202, 215].forEach(x => {
-      const glow = mk('rect', { x: x - 3, y: y - 3, width: 12, height: 15, rx: 3, fill: '#ffc861', opacity: 0 }, cityG);
-      rooms.push({ el: mk('path', { d: 'M' + x + ' ' + y + 'h6v9h-6Z', fill: '#ffd27a', opacity: 0 }, cityG), glow, on: false });
-    });
+    [638, 618, 598, 578].forEach((y0, r) => [379, 391, 404, 416].forEach((x, c) => {
+      if (r === 0 && c > 1) return;
+      const y = y0 + 3 * c;
+      const glow = mk('path', { d: 'm' + (x - 3) + ' ' + (y - 3) + ' 13 3v17l-13-3Z', fill: '#ffc861', opacity: 0 }, cityG);
+      rooms.push({ el: mk('path', { d: 'm' + x + ' ' + y + ' 7 2v12l-7-2Z', fill: '#ffd27a', opacity: 0 }, cityG), glow, on: false });
+    }));
     for (let y = 604; y <= 684; y += 20) [1152, 1166, 1180, 1194, 1238, 1252].forEach(x => addWin(x, y, 'M' + x + ' ' + y + 'h7v10h-7Z'));
 
     // Заряд по тросу: на старте бежит от руки к окну, на паузе стекает обратно
