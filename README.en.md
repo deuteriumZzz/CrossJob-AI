@@ -2,8 +2,8 @@
 
 <h1>CrossJob-AI</h1>
 
-<p><b>Finds jobs, writes the letters and applies for you.</b><br>
-A desktop app that runs on your computer: seven job sources, one resume, one window.</p>
+<p><b>A desktop app that applies to jobs for you.</b><br>
+It matches openings to your resume, writes the letters and keeps up with recruiters.</p>
 
 [![CI](https://github.com/deuteriumZzz/CrossJob-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/deuteriumZzz/CrossJob-AI/actions/workflows/ci.yml)
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](requirements.txt)
@@ -11,42 +11,46 @@ A desktop app that runs on your computer: seven job sources, one resume, one win
 
 [Quick start](#quick-start) · [Guide (RU)](docs/GUIDE.md) · [Releases](https://github.com/deuteriumZzz/CrossJob-AI/releases) · [Русский](README.md)
 
-<img src="assets/cover.webp" alt="Home: every job source has its own live scene showing what the bot is doing" width="100%">
+<img src="assets/cover.webp" alt="Home screen at work: GetMatch, Avito, LinkedIn, GeekJob and Habr in turn" width="100%">
 
 </div>
 
 ## What it does
 
-- **Screens.** An LLM reads the full posting, compares it with your resume and scores it from 1 to 10. If a job is skipped, you see why.
-- **Writes letters.** One per job, using only facts from your resume. In English for LinkedIn, in Russian elsewhere.
-- **Applies.** On click, on schedule or around the clock, with daily limits and pauses.
-- **Fills in forms.** LinkedIn Easy Apply, Google Forms and Yandex Forms. If it doesn't know an answer, it doesn't make one up.
-- **Handles chats.** hh and Telegram conversations in one window, with draft replies.
-- **Writes to companies.** Finds HR emails and sends letters through your Gmail.
+You upload a resume and set your filters. CrossJob collects openings and hands them to an LLM, which compares each one with your resume and scores it from 1 to 10. For a good match the app writes a letter based on facts from your resume. For the rest it shows you the reason it skipped them.
+
+```mermaid
+flowchart LR
+    A[Jobs] --> B[Your filters]
+    B --> C[Score 1–10]
+    C -->|fits| D[Letter]
+    C -->|doesn't| X[Reason shown]
+    D --> E[Application]
+    E --> F[Chat, form,<br>interview]
+```
+
+It can also:
+
+- apply on click, on a schedule or around the clock, with a daily limit and pauses;
+- fill in LinkedIn, Google and Yandex forms (if your resume has no answer, it shows you the question);
+- pull hh and Telegram chats into one window and draft replies;
+- look up HR emails on company websites and write to them through your Gmail.
 
 ## Job sources
 
-| Source | Applying | Letter |
-|---|---|---|
-| HeadHunter | automatic | with the application, then chat |
-| Habr Career | automatic | with the application |
-| LinkedIn | automatic, Easy Apply | in the form, in English |
-| GetMatch | automatic | with the application |
-| GeekJob | automatic | with the application |
-| Avito Jobs | automatic | in the employer chat |
-| Telegram channels | draft or automatic, your choice | direct message |
+Applications go out on HeadHunter, Habr Career, GetMatch, GeekJob, Avito and LinkedIn. On LinkedIn the app uses Easy Apply and writes in English. Elsewhere it writes in Russian.
 
-Plus company websites: the app finds openings, emails and application forms.
+In Telegram channels it finds openings and prepares a message for the recruiter. You send it yourself, or turn on auto-send and let the bot do it.
 
 ## What it looks like
 
 <table>
   <tr>
-    <td width="50%"><img src="assets/chat.webp" alt="Chats from hh and Telegram in one list"><br><b>Chats.</b> One list, with the ones waiting for you marked.</td>
-    <td width="50%"><img src="assets/analytics.webp" alt="Analytics: application funnel"><br><b>Analytics.</b> From application to offer, by day and by source.</td>
+    <td width="50%"><img src="assets/chat.webp" alt="Chats from hh and Telegram in one list"><br>Chats from hh and Telegram. New messages are marked in red.</td>
+    <td width="50%"><img src="assets/analytics.webp" alt="Analytics: application funnel"><br>See who viewed your applications, who replied and who invited you.</td>
   </tr>
   <tr>
-    <td colspan="2"><img src="assets/agent.webp" alt="LinkedIn settings with the form-filling agent"><br><b>Agents.</b> Link fills in LinkedIn forms and remembers the answers that were accepted.</td>
+    <td colspan="2"><img src="assets/agent.webp" alt="LinkedIn settings with the form-filling agent"><br>The Link agent fills in LinkedIn forms and remembers the answers a form accepted.</td>
   </tr>
 </table>
 
@@ -64,48 +68,32 @@ pip install -r requirements.txt -r requirements-desktop.txt
 python -m backend.desktop
 ```
 
-The app takes it from there:
+On first launch the app asks for an LLM key, job titles and a job site login. [Gemini](https://aistudio.google.com) and [Groq](https://console.groq.com) both offer free keys. Add your resume in Settings, go back to the home screen and click the scene of a job site to start.
 
-1. Paste an LLM key. A free one from [Gemini](https://aistudio.google.com) or [Groq](https://console.groq.com) is enough to start.
-2. Upload your resume as a PDF.
-3. Sign in to the job sources and click the card you want to run.
+For a trial run, switch off «Отправлять отклики» (send applications) in that site's settings, and the app will search without applying. hh has no such switch: applications go out as soon as you start it.
 
-Keep sending switched off at first: the app will find jobs and write letters without submitting anything.
+> [Releases](https://github.com/deuteriumZzz/CrossJob-AI/releases) has macOS and Windows builds, but the latest one (v0.3.3-alpha) is older than this code. Run from source to get the new interface.
 
-> Prebuilt macOS and Windows apps are in [Releases](https://github.com/deuteriumZzz/CrossJob-AI/releases). The latest one, v0.3.3-alpha, is older than this code: for the new interface, run from source.
-
-## How it works
-
-```mermaid
-flowchart LR
-    A[Jobs] --> B[Your filters]
-    B --> C[Score 1–10]
-    C -->|fits| D[Letter]
-    C -->|doesn't| X[Reason shown]
-    D --> E[Application]
-    E --> F[Chat, form,<br>interview]
-```
-
-Use any of five LLM providers: Gemini, Groq, ChatGPT, Claude or DeepSeek. You can also connect OpenRouter, other routers or your own endpoint. If one stops responding, the next one takes over.
+Besides Gemini and Groq you can connect ChatGPT, Claude, DeepSeek, OpenRouter and other routers, or your own endpoint. Add two, and the app switches to the second when the first one fails.
 
 ## Before you run it
 
-- **Your data stays with you.** Resume, keys and sessions live in `data_folder/` on your computer, unencrypted. The LLM receives the text of your resume, the postings and the chats.
-- **You sign in yourself.** Job site passwords are not stored, and captchas are left to you.
-- **There is a risk.** Job sites may restrict accounts that apply automatically. Limits and pauses lower that risk but don't remove it. Start small.
-- **This is an alpha.** Sites change and things break. Please open an [issue](https://github.com/deuteriumZzz/CrossJob-AI/issues).
+- A job site may restrict your account for automated applications. Start with a small daily limit.
+- The app keeps your resume, keys and sessions unencrypted in `data_folder/` on your computer. The LLM receives the text of your resume, the openings and your chats.
+- You sign in to the job sites and solve captchas yourself. The app does not store your job site passwords.
+- The project is in alpha. Job sites change their pages, and applying may stop working. If you spot a breakage, open an [issue](https://github.com/deuteriumZzz/CrossJob-AI/issues).
 
 ## Development
 
-`backend/` is FastAPI and the job sources, `frontend/` is plain JS with no build step, `tests/` holds the tests.
+The FastAPI server and job site code live in `backend/`, the plain JS interface in `frontend/`. The interface needs no build step.
 
 ```bash
 python -m pytest tests -q
 black --check . && mypy backend
 ```
 
-Setup, scheduler and packaging are covered in the [guide](docs/GUIDE.md) (in Russian).
+The [guide](docs/GUIDE.md) (in Russian) covers settings, the scheduler and packaging.
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE): free for any noncommercial use. Commercial use needs the author's permission.
+[PolyForm Noncommercial 1.0.0](LICENSE). Free for noncommercial use. For commercial use, ask the author.
