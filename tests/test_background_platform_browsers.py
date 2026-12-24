@@ -24,7 +24,7 @@ def test_automated_browser_is_headless(
     chrome = Mock(return_value=driver)
     monkeypatch.setattr(undetected_chromedriver, "Chrome", chrome)
     monkeypatch.setattr(module, "clear_profile_cache", Mock())
-    monkeypatch.setattr(module, "_installed_chrome_major_version", lambda: 123)
+    monkeypatch.setattr(module, "installed_chrome_major_version", lambda: 123)
     monkeypatch.setattr(module, "stealth_driver_path", lambda major: "driver")
     monkeypatch.setattr(
         module,
@@ -45,7 +45,7 @@ def test_visible_browser_requires_explicit_choice(
     chrome = Mock(return_value=Mock())
     monkeypatch.setattr(undetected_chromedriver, "Chrome", chrome)
     monkeypatch.setattr(module, "clear_profile_cache", Mock())
-    monkeypatch.setattr(module, "_installed_chrome_major_version", lambda: 123)
+    monkeypatch.setattr(module, "installed_chrome_major_version", lambda: 123)
     monkeypatch.setattr(module, "stealth_driver_path", lambda major: "driver")
     monkeypatch.setattr(
         module,
@@ -105,3 +105,17 @@ def test_stealth_driver_is_downloaded_once(tmp_path, monkeypatch):
     assert Patcher(executable_path=first).is_binary_patched()
     assert [p.name for p in tmp_path.iterdir()] == [first.rsplit("/", 1)[-1]]
     assert chrome_module.stealth_driver_path(None) is None
+
+
+def test_windows_chrome_version_comes_from_its_folder(monkeypatch, tmp_path):
+    import undetected_chromedriver as uc
+
+    from backend.browser import chrome
+
+    for name in ("150.0.7800.10", "151.0.7922.34", "SetupMetrics"):
+        (tmp_path / name).mkdir()
+    monkeypatch.setattr(chrome.sys, "platform", "win32")
+    monkeypatch.setattr(
+        uc, "find_chrome_executable", lambda: str(tmp_path / "chrome.exe")
+    )
+    assert chrome.installed_chrome_major_version() == 151

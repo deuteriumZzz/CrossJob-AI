@@ -85,12 +85,20 @@ def test_kill_stale_browser_processes_targets_known_profile_markers(
     monkeypatch.setattr(
         desktop_app.subprocess,
         "run",
-        lambda cmd, check=False: calls.append(cmd),
+        lambda cmd, **_: calls.append(cmd),
     )
+    monkeypatch.setattr(desktop_app.sys, "platform", "darwin")
     desktop_app._kill_stale_browser_processes()
     patterns = [cmd[-1] for cmd in calls]
     assert patterns == [".chrome_profile_", ".linkedin_profile"]
     assert all(cmd[:2] == ["pkill", "-f"] for cmd in calls)
+
+    calls.clear()  # в Windows pkill нет, приложение падало при старте
+    monkeypatch.setattr(desktop_app.sys, "platform", "win32")
+    desktop_app._kill_stale_browser_processes()
+    assert [cmd[0] for cmd in calls] == ["powershell", "powershell"]
+    assert "*.chrome_profile_*" in calls[0][-1]
+    assert "*.linkedin_profile*" in calls[1][-1]
 
 
 def test_main_probes_setup_status_not_status(monkeypatch):

@@ -20,6 +20,13 @@ if __name__ == "__main__":
     # вместо него открывалось второе окно CrossJob.
     multiprocessing.freeze_support()
 
+    # У оконного .exe нет консоли: stdout и stderr там None, и сервер падал
+    # на настройке журнала.
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
     # Собранное приложение запускает само себя как hh-воркер на каждый
     # запрос к hh: окно и сервер ему не нужны.
     if sys.argv[1:2] == ["--hh-worker"]:

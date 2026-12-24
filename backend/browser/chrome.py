@@ -3,7 +3,9 @@ import ctypes.util
 import io
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -20,6 +22,30 @@ from selenium.webdriver.chrome.service import Service as ChromeService
 from webdriver_manager.chrome import ChromeDriverManager
 
 from backend.core.logging import logger
+
+
+def installed_chrome_major_version() -> Optional[int]:
+    """undetected-chromedriver иногда берёт драйвер под версию новее
+    установленного Chrome (вживую: драйвер под 152, браузер 151.x),
+    поэтому узнаём версию сами и передаём её как version_main."""
+    import undetected_chromedriver as uc
+
+    try:
+        chrome = uc.find_chrome_executable()
+        if sys.platform == "win32":
+            # `chrome.exe --version` не печатает версию, а открывает окно;
+            # версия есть в имени папки рядом: Application/151.0.7922.34
+            versions = [
+                int(folder.name.split(".")[0])
+                for folder in Path(chrome).parent.glob("*.*.*.*")
+                if folder.is_dir()
+            ]
+            return max(versions, default=None)
+        output = subprocess.check_output([chrome, "--version"], timeout=10)
+        match = re.search(r"(\d+)\.", output.decode())
+        return int(match.group(1)) if match else None
+    except Exception:
+        return None
 
 
 def clear_stale_chrome_lock(profile_dir: Path, force: bool = False) -> None:

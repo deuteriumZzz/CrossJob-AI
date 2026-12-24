@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -67,7 +68,23 @@ def _kill_stale_browser_processes() -> None:
     webdriver_manager на всю систему, не только для этого проекта, так
     что широкий pkill по нему рискует задеть чужой Selenium-процесс."""
     for pattern in (".chrome_profile_", ".linkedin_profile"):
-        subprocess.run(["pkill", "-f", pattern], check=False)
+        if sys.platform == "win32":  # pkill там нет
+            command = [
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\""
+                f" | Where-Object CommandLine -Like '*{pattern}*'"
+                " | ForEach-Object { Stop-Process $_.ProcessId -Force }",
+            ]
+        else:
+            command = ["pkill", "-f", pattern]
+        subprocess.run(
+            command,
+            check=False,
+            # чтобы на Windows не мелькало чёрное окно
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
 
 
 def _free_port() -> int:

@@ -23,3 +23,5 @@ selenium==4.9.1
 telethon~=1.36
 webdriver-manager==4.0.2
 undetected-chromedriver==3.5.5
+# Часовые пояса: в Windows своих нет.
+tzdata; sys_platform == "win32"

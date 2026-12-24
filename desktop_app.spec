@@ -88,7 +88,8 @@ pyz = PYZ(a.pure, a.zipped_data)
 exe = EXE(
     pyz,
     a.scripts,
-    [],
+    # Windows пишет файлы и вывод в своей кодировке, а не в UTF-8
+    [("X utf8", None, "OPTION")],
     exclude_binaries=True,
     name="CrossJob-AI",
     debug=False,

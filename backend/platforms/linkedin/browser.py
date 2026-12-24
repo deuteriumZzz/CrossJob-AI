@@ -1,33 +1,13 @@
-import re
-import subprocess
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from backend.browser.chrome import (
     center_window,
     clear_profile_cache,
+    installed_chrome_major_version,
     launch_chrome_with_retry,
     stealth_driver_path,
 )
-
-
-def _installed_chrome_major_version() -> Optional[int]:
-    """undetected-chromedriver's own auto-detection иногда подсовывает
-    chromedriver под версию новее реально установленного Chrome
-    (подтверждено живым запуском: driver под 152, браузер 151.x) —
-    достаём версию сами через `--version` и передаём явно как
-    version_main, вместо того чтобы полагаться на автоопределение UC."""
-    import undetected_chromedriver as uc
-
-    try:
-        output = subprocess.check_output(
-            [uc.find_chrome_executable(), "--version"],
-            timeout=10,
-        ).decode()
-        match = re.search(r"(\d+)\.", output)
-        return int(match.group(1)) if match else None
-    except Exception:
-        return None
 
 
 def init_linkedin_browser(profile_dir: Path, *, headless: bool = True) -> Any:
@@ -47,7 +27,7 @@ def init_linkedin_browser(profile_dir: Path, *, headless: bool = True) -> Any:
     Apple, так что диалогов не просит."""
     profile_dir.mkdir(parents=True, exist_ok=True)
     clear_profile_cache(profile_dir)
-    version_main = _installed_chrome_major_version()
+    version_main = installed_chrome_major_version()
 
     def _build() -> Any:
         import undetected_chromedriver as uc

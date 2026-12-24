@@ -1,31 +1,16 @@
-import re
-import subprocess
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from backend.browser.chrome import (
     center_window,
     clear_profile_cache,
+    installed_chrome_major_version,
     launch_chrome_with_retry,
     stealth_driver_path,
 )
 
 BUSY_PAGE_SECONDS = 40
-
-
-def _installed_chrome_major_version() -> Optional[int]:
-    import undetected_chromedriver as uc
-
-    try:
-        output = subprocess.check_output(
-            [uc.find_chrome_executable(), "--version"],
-            timeout=10,
-        ).decode()
-        match = re.search(r"(\d+)\.", output)
-        return int(match.group(1)) if match else None
-    except Exception:
-        return None
 
 
 def init_avito_browser(profile_dir: Path, *, headless: bool = True) -> Any:
@@ -37,7 +22,7 @@ def init_avito_browser(profile_dir: Path, *, headless: bool = True) -> Any:
     не подтверждён."""
     profile_dir.mkdir(parents=True, exist_ok=True)
     clear_profile_cache(profile_dir)
-    version_main = _installed_chrome_major_version()
+    version_main = installed_chrome_major_version()
 
     def _build() -> Any:
         import undetected_chromedriver as uc

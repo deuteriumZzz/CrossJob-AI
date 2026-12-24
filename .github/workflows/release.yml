@@ -4,6 +4,9 @@ name: Build desktop app
 # macos-и-windows) — поэтому здесь matrix из macos-latest и
 # windows-latest, каждый собирает свой .app/.exe на своей ОС.
 #
+# Mac две: macos-latest это Apple Silicon, такая сборка на Intel не
+# открывается.
+#
 # Тег вида v1.2.3 собирает и публикует релиз на GitHub с обоими
 # архивами. Ручной запуск (workflow_dispatch, без тега) только
 # собирает и прикладывает артефакты к самому запуску — удобно
@@ -12,6 +15,9 @@ on:
   push:
     tags:
       - "v*"
+    # Пробная сборка с проверкой запуска, без релиза.
+    branches:
+      - "build/**"
   workflow_dispatch: {}
 
 permissions:
@@ -36,10 +42,13 @@ jobs:
     needs: [create-release]
     if: always() && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: macos-latest
             asset_name: CrossJob-AI-macOS.zip
+          - os: macos-15-intel
+            asset_name: CrossJob-AI-macOS-Intel.zip
           - os: windows-latest
             asset_name: CrossJob-AI-Windows.zip
     runs-on: ${{ matrix.os }}
@@ -63,6 +72,16 @@ jobs:
 
       - name: Build with PyInstaller
         run: pyinstaller desktop_app.spec
+
+      - name: Launch macOS build
+        if: runner.os == 'macOS'
+        run: python -m scripts.smoke_build dist/CrossJob-AI.app/Contents/MacOS/CrossJob-AI
+
+      - name: Launch Windows build
+        if: runner.os == 'Windows'
+        env:
+          PYTHONUTF8: "1"
+        run: python -m scripts.smoke_build dist/CrossJob-AI/CrossJob-AI.exe
 
       - name: Package macOS build
         if: runner.os == 'macOS'
