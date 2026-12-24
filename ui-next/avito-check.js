@@ -175,6 +175,10 @@
       <path d="M669 146q5-25 21-36 22-14 44 6 15 14 19 32-40 19-84-2Z" fill="url(#rv-coat)" stroke="#101e27" stroke-width="2"/>
       <ellipse cx="711" cy="148" rx="42" ry="11" fill="#ffc667" stroke="#a56e39" stroke-width="2"/>
       <path id="av-lamp-bulb" d="M698 138q-1 12 13 12t14-12Z" fill="#fff3b2"/>
+      <g id="av-chain">
+        <path d="M738 154v46" stroke="#b39463" stroke-width="2" stroke-dasharray="2.5 2" stroke-linecap="round"/>
+        <circle cx="738" cy="204" r="4.5" fill="#d7b378" stroke="#6b5434" stroke-width="1.5"/>
+      </g>
     </g>
 
     <g id="rv-monitor">
@@ -243,8 +247,17 @@
       <path d="m1082 443 38 9 11 21 90 32 16-15 36 12 160-90v52l-160 97-191-68Z" fill="url(#rv-tray)" stroke="#07563a" stroke-width="2.8"/>
       <path d="m1084 443 35 10 10 22 92 31 16-15 36 13 158-91" fill="none" stroke="#54ff9d" stroke-width="3.5"/>
       <path d="M1273 507v51" stroke="#45cd93" stroke-width="1.5"/>
-      <text id="av-count" transform="translate(1162 510) rotate(21) skewX(18)" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="32" font-weight="700" fill="#c9ffe0">0</text>
-      <text transform="translate(1335 517) rotate(-30) skewX(-22)" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="2" fill="#8ff0bc">ОТПРАВЛЕНО</text>
+      <g id="av-counter" transform="translate(1162 492) rotate(21) skewX(18)">
+        <g id="av-counter-body">
+        <rect x="-52" y="-24" width="104" height="44" rx="7" fill="#2b2117" stroke="#c79a55" stroke-width="2.5"/>
+        <rect x="-46" y="-19" width="92" height="34" rx="4" fill="#0f0c09"/>
+        <g id="av-wheels"></g>
+        <path d="M-46-2h92" stroke="#000" stroke-width="1" opacity=".35"/>
+        <rect x="-46" y="-19" width="92" height="9" fill="#000" opacity=".3"/>
+        <rect x="-46" y="6" width="92" height="9" fill="#000" opacity=".3"/>
+        <text id="av-limit" x="0" y="35" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="14" font-weight="700" fill="#8ff0bc" opacity=".85"></text>
+        </g>
+      </g>
     </g>
     <g id="rv-control-buttons" stroke-linejoin="round">
       <g id="rv-approve-button">
@@ -441,6 +454,7 @@
   let btnOkKick = 0, btnNoKick = 0, monitorKick = 0, stackKick = 0;
   let rings = [], sparks = [], motes = [], twinkles = [], leaves = [], steam = [];
   // Сценарии по состоянию (state) — в реальном времени, даже когда смена стоит
+  let pullT = -1;
   let st = '', clock = 0, lamp = 1, screen = 1, lean = 0, lookK = 0, flickT = -1, nextShuffle = 0;
   let heldK = 1, steamK = 1, mugKick = 0, ripple = null;
   let ball = null, screenOff = null, alarm = null, alarmAnim = null;
@@ -452,7 +466,7 @@
     E = {
       windowScene: q('rv-window-scene'), windowTwinkle: q('av-window-twinkle'),
       blinds: q('rv-blinds'), certificates: q('rv-certificates'),
-      lampLight: q('rv-lamp-light'), lampBulb: q('av-lamp-bulb'),
+      lampLight: q('rv-lamp-light'), lampBulb: q('av-lamp-bulb'), chain: q('av-chain'),
       monitor: q('rv-monitor'), monitorScreen: q('rv-monitor-screen'),
       monitorButton: q('rv-monitor-button'), monitorStatus: q('rv-monitor-status'),
       stackTop: q('rv-stack-top-resume'), mug: q('rv-mug'),
@@ -812,7 +826,14 @@
   function updateScenes(dt) {
     const on = st === 'run' || st === 'limit' || st === 'error' || st === 'blocked' || (!!job || queue.length > 0);
     const lampT = on ? 1 : 0;
-    if (flickT >= 0) { // лампа включается с морганием
+    // цепочка лампы: дёрнули — щелчок, потом свет
+    if (pullT >= 0) {
+      const k = (clock - pullT) / 0.45;
+      if (E.chain) setT(E.chain, k >= 1 ? '' : 'translate(0 ' + (16 * Math.sin(Math.PI * Math.min(1, k))).toFixed(1) + ')');
+      if (k >= 1) pullT = -1;
+    }
+    if (flickT >= 0 && clock < flickT) { /* цепочку ещё тянут */ }
+    else if (flickT >= 0) { // лампа включается с морганием
       const k = clock - flickT;
       lamp = k < 0.55 ? (Math.sin(k * 55) > 0.2 ? 0.25 + k : 0.05) : 1;
       if (k >= 0.55) flickT = -1;
@@ -849,7 +870,7 @@
     if (E.opHead && lookK > 0) setT(E.opHead, 'rotate(' + (-7 * Math.sin(Math.PI * lookK)).toFixed(2) + ' 405 445)');
   }
   function scenesBusy() {
-    return flickT >= 0 || lookK > 0 || mugKick > 0 ||
+    return pullT >= 0 || flickT >= 0 || lookK > 0 || mugKick > 0 ||
       (!job && heldK !== ((st === 'run' || st === 'limit' || st === 'error' || st === 'blocked') ? 1 : 0)) ||
       Math.abs(steamK - ((st === 'run' || st === 'limit') ? 1 : 0)) > 0.003 || ball.style.display !== 'none' ||
       Math.abs(lamp - ((st === 'run' || st === 'limit' || st === 'error' || st === 'blocked') ? 1 : 0)) > 0.003 ||
@@ -1030,7 +1051,8 @@
     const prev = st;
     st = s;
     if (!E || REDUCE || s === prev) return;
-    if (animate && s === 'run') { flickT = clock; lookK = 1; nextShuffle = clock + 1.2; }
+    if (animate && s === 'run') { pullT = clock; flickT = clock + 0.22; lookK = 1; nextShuffle = clock + 1.2; }
+    else if (animate && (prev === 'run' || prev === 'limit') && (s === 'off' || s === 'sleep')) pullT = clock; // дёрнул — свет погас
     if (!animate) { // первая загрузка — сразу в позу, без переходов
       const on = s === 'run' || s === 'limit' || s === 'error' || s === 'blocked';
       lamp = on ? 1 : 0; screen = on ? 1 : 0; if (screenOff) setO(screenOff, 1 - screen);
@@ -1046,7 +1068,40 @@
   function info(d) {
     if (!E || !d) return;
     const q = id => svg.querySelector('#' + id);
-    q('av-count').textContent = d.limit ? d.sent + '/' + d.limit : String(d.sent || 0);
+    // нумератор: колёсики с цифрами прокручиваются до нового числа
+    const W = q('av-wheels'), val = Math.max(0, Math.min(999, d.sent || 0));
+    if (!W.childNodes.length) {
+      const cp = mk('clipPath', { id: 'av-wheel-clip' }, W); mk('rect', { x: -46, y: -19, width: 92, height: 34 }, cp);
+      for (let w = 0; w < 3; w++) {
+        const g = mk('g', { 'clip-path': 'url(#av-wheel-clip)' }, W);
+        if (w) mk('path', { d: 'M' + (-46 + w * 30.7) + ' -19v34', stroke: '#3a2c1d', 'stroke-width': 2 }, g);
+        const col = mk('g', {}, g);
+        for (let n = 0; n <= 10; n++) {
+          const t = mk('text', { x: -30.6 + w * 30.7, y: 9 + n * 34, 'text-anchor': 'middle', 'font-family': "'JetBrains Mono', 'PT Mono', ui-monospace, monospace", 'font-size': 26, 'font-weight': 700, fill: '#f3e2bd' }, col);
+          t.textContent = n % 10;
+        }
+        col.style.transition = REDUCE ? 'none' : 'transform .7s cubic-bezier(.3,1.35,.5,1)';
+      }
+    }
+    const digits = String(val).padStart(3, '0');
+    Array.from(W.querySelectorAll(':scope > g')).forEach((g, w) => {
+      const col = g.lastChild, dgt = +digits[w], was = col.dataset.d;
+      if (was === String(dgt)) return;
+      col.dataset.d = dgt;
+      if (was !== undefined && dgt < +was && val > +(W.dataset.v || 0) && !REDUCE) {
+        // вперёд через 9 → 0, как у настоящего нумератора, потом тихо на место
+        col.style.transform = 'translateY(' + (-10 * 34) + 'px)';
+        col.addEventListener('transitionend', () => {
+          if (col.dataset.d !== String(dgt)) return;
+          col.style.transition = 'none'; col.style.transform = 'translateY(' + (-dgt * 34) + 'px)';
+          col.getBoundingClientRect(); col.style.transition = 'transform .7s cubic-bezier(.3,1.35,.5,1)';
+        }, { once: true });
+      } else col.style.transform = 'translateY(' + (-dgt * 34) + 'px)';
+    });
+    if (W.dataset.v && +W.dataset.v < val && !REDUCE) // щёлк: нумератор вздрагивает
+      q('av-counter-body').animate([{ transform: 'translateY(0)' }, { transform: 'translateY(3px)' }, { transform: 'translateY(0)' }], { duration: 260 });
+    W.dataset.v = val;
+    q('av-limit').textContent = d.limit ? 'из ' + d.limit : '';
     // стопки настоящие: лоток — доля дневного лимита, корзина — отсев последнего захода
     const show = (ids, k) => ids.forEach((id, i) => { const el = q(id); if (el) el.style.display = i < k ? '' : 'none'; });
     const tk = !d.sent ? 0 : d.limit ? Math.max(1, Math.min(3, Math.ceil(d.sent / d.limit * 3))) : 3;
@@ -1086,7 +1141,7 @@
     nextJobT = 0; queue = [];
     reducedNext = 0.6;
     job = null; curDip = 0; traySlot = 0; binSlot = 0;
-    st = ''; clock = 0; lamp = 1; screen = 1; lean = 0; lookK = 0; flickT = -1; nextShuffle = 0;
+    pullT = -1; st = ''; clock = 0; lamp = 1; screen = 1; lean = 0; lookK = 0; flickT = -1; nextShuffle = 0;
     heldK = 1; steamK = 1; mugKick = 0;
     trayLanded = []; binLanded = [];
     trayY = 0; trayVel = 0; basketY = 0; basketVel = 0;
