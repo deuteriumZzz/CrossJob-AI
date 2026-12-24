@@ -42,6 +42,7 @@
     <linearGradient id="cp-paper" x2=".48" y2="1"><stop stop-color="#ffe1b0"/><stop offset="1" stop-color="#f6c57f"/></linearGradient>
     <linearGradient id="cp-clothes" x2=".7" y2=".88"><stop stop-color="#313344"/><stop offset="1" stop-color="#1b1f2d"/></linearGradient>
     <filter id="cp-soft-glow" x="-.2" y="-.45" width="1.4" height="1.9"><feGaussianBlur stdDeviation="20"/></filter>
+    <radialGradient id="gm-lamp-glow"><stop stop-color="#ffd98a" stop-opacity=".95"/><stop offset=".45" stop-color="#ffc861" stop-opacity=".45"/><stop offset="1" stop-color="#ffc861" stop-opacity="0"/></radialGradient>
     <g id="cp-pin"><path d="M0 33C-12 20-25 12-25-7a25 25 0 0 1 50 0C25 12 12 20 0 33Z" fill="#292637" stroke="#a888db" stroke-width="2.5"/></g>
     <g id="cp-coin"><path d="M-13 0h26v6c0 7-26 7-26 0Z" fill="#bc8140"/><ellipse rx="13" ry="5.6" fill="#f8bf57" stroke="#d29949" stroke-width=".8"/></g>
   </defs>
@@ -97,8 +98,6 @@
       <g font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" text-anchor="middle">
         <text id="gm-say" x="505" y="790" font-size="22" font-weight="700" fill="#f8bf57"></text>
         <text id="gm-hint" x="505" y="812" font-size="12" fill="#c9b6e6" opacity=".85"></text>
-        <text id="gm-count" x="505" y="866" font-size="44" font-weight="700" fill="#ffe3a4">0</text>
-        <text x="505" y="890" font-family="Arial, sans-serif" font-size="13" letter-spacing="2" fill="#a99bc4">ОТПРАВЛЕНО</text>
       </g>
       <ellipse cx="496" cy="685" rx="143" ry="67" fill="url(#cp-gold)" stroke="#f5c469" stroke-width="1.25"/>
       <path d="m487 665-79 50-47-2 111-49Z" fill="#956638" opacity=".22"/>
@@ -154,7 +153,16 @@
       <g id="cp-traveler-head"><path d="M475 449h22v25l-24 4Z" fill="#30303a"/><path d="M474 459q-10-9-5-21-2-5 4-9l-1 6q8-14 22-9l7 2 3-3 1 6q4 3 0 10h-4l2 10-3 11q-11 8-26-3Z" fill="#242533"/></g>
       <path id="cp-traveler-torso" d="M467 467q16-8 36 6 12 12 11 38l-4 41q-18 18-53 5l-4-49q-3-28 14-41Z" stroke="#343143" stroke-width="1.5"/>
       <g id="cp-traveler-backpack"><path d="M460 488q8-15 15-16 11-1 24 7-12 2-19 16l-7 47-26-5q-6-1-5-9l2-30q1-10 16-10Z" fill="#bf8837"/><path d="m443 520 31 6-2 5-30-6" fill="#332b2b"/><path d="M443 527l34 5-1 13q-1 6-7 5l-22-5q-6-1-5-8Z" fill="#cb8f39"/><path d="M475 492q13-16 22-14" fill="none" stroke="#c4944e" stroke-width="4"/></g>
-      <path id="cp-traveler-arm" d="M498 485q11-2 15 16l3 22q6 17 4 24-3 8-10 14l-11-11q3-8-1-19l-4-21q-3-17 4-25Z" stroke="#343446" stroke-width="1.3"/>
+      <g id="cp-traveler-arm">
+        <path d="M498 485q11-2 15 16l3 22q6 17 4 24-3 8-10 14l-11-11q3-8-1-19l-4-21q-3-17 4-25Z" stroke="#343446" stroke-width="1.3"/>
+        <g id="gm-lantern">
+          <circle id="gm-lantern-glow" cx="506" cy="582" r="42" fill="url(#gm-lamp-glow)" opacity="0"/>
+          <path d="M499 566q7-9 14 0" fill="none" stroke="#2a2638" stroke-width="2.4"/>
+          <path d="M500 570h12l2 4-2 18h-12l-2-18Z" fill="#3b3352" stroke="#1d1a27" stroke-width="1.6"/>
+          <rect id="gm-lantern-flame" x="502.5" y="575" width="7" height="13" rx="3" fill="#ffe7a8" opacity=".25"/>
+          <path d="M499 592h14" stroke="#1d1a27" stroke-width="2.2" stroke-linecap="round"/>
+        </g>
+      </g>
     </g>
     <g id="cp-foreground-hills">
       <path d="M1182 735l246-44v236l-246-109Z" fill="#303047"/>
@@ -184,6 +192,7 @@
   }
   function setT(el, v) { if (el) el.setAttribute('transform', v); }
   function setO(el, v) { if (el) el.setAttribute('opacity', v); }
+  function smooth(t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
 
   // ── Состояние стадии ───────────────────────────────────────────────────────
   let mode = 'idle';
@@ -199,6 +208,7 @@
   let motes = [], sparks = [], rings = [];
   let packet = { el: null, active: false, t0: 0, dur: 1.35, stage: -1 };
   // Сценарии по состоянию — в реальном времени, даже когда смена стоит
+  let raiseT = -1, lantK = 0, posts = [];
   let st = '', clock = 0, eyeK = 1, revealT = -1, sit = 0, night = 0, full = 0, stepK = 0, nextScan = 0, scanI = 0;
   let eyeLid = null, reveal = null, papers = null, offer = null, fog = [], blinkAnim = null;
 
@@ -226,7 +236,7 @@
       head: q('cp-traveler-head'),
       torso: q('cp-traveler-torso'),
       backpack: q('cp-traveler-backpack'),
-      arm: q('cp-traveler-arm'),
+      arm: q('cp-traveler-arm'), lantern: q('gm-lantern'), lantGlow: q('gm-lantern-glow'), lantFlame: q('gm-lantern-flame'),
       eyePupil: startEye ? startEye.querySelectorAll('ellipse')[1] : null,
       coinsPin: q('cp-coins-pin'),
       coinLeft: q('cp-coin-stack-left'),
@@ -553,7 +563,18 @@
     setT(E.traveler, `translate(${(Math.sin(walkAcc * 0.5) * (0.8 + act * 1.2) + step).toFixed(2)} ${(walkBob - step * 0.25).toFixed(2)}) rotate(${stumbleRot.toFixed(2)} 488 660)`);
     setT(E.legs, `translate(488 679) scale(1 ${(1 - drop / 127).toFixed(3)}) translate(-488 -679) rotate(${(s * amp + step * 1.2).toFixed(2)} 488 552)`);
     setT(E.torso, `translate(0 ${drop.toFixed(1)}) rotate(${(-s * amp * 0.45 + 3 * sit).toFixed(2)} 490 552)`);
-    setT(E.arm, `translate(0 ${drop.toFixed(1)}) rotate(${(-s * amp * 2.0 + 8 * sit).toFixed(2)} 505 492)`);
+    // старт: поднимает фонарь вперёд и вверх — освещает дорогу, потом опускает
+    let raise = 0;
+    if (raiseT >= 0) {
+      const k = (clock - raiseT) / 1.9;
+      raise = k < 0.25 ? smooth(k / 0.25) : k < 0.7 ? 1 : 1 - smooth((k - 0.7) / 0.3);
+      if (k >= 1) { raiseT = -1; raise = 0; }
+    }
+    const armRot = -s * amp * 2.0 + 8 * sit - 115 * raise;
+    setT(E.arm, `translate(0 ${drop.toFixed(1)}) rotate(${armRot.toFixed(2)} 505 492)`);
+    if (E.lantern) setT(E.lantern, `rotate(${(-armRot).toFixed(2)} 506 566)`); // фонарь висит отвесно
+    if (E.lantGlow) { setO(E.lantGlow, (lantK * (0.55 + 0.35 * raise + 0.08 * Math.sin(clock * 5.3))).toFixed(3)); setT(E.lantGlow, `translate(506 582) scale(${(1 + 1.6 * raise).toFixed(3)}) translate(-506 -582)`); }
+    if (E.lantFlame) setO(E.lantFlame, (0.25 + 0.75 * lantK).toFixed(3));
     setT(E.head, `translate(0 ${drop.toFixed(1)}) rotate(${(s * amp * 0.35 + look + 8 * sit).toFixed(2)} 487 476)`);
     setT(E.backpack, `translate(${(-34 * sit).toFixed(1)} ${(c * 0.5 + 124 * sit).toFixed(2)}) rotate(${(s * amp * 0.5 - 6 * sit).toFixed(2)} 470 505)`); // рюкзак снят и стоит у ног
     if (E.routeHighlight) setO(E.routeHighlight, (0.62 * (1 - night)).toFixed(3));
@@ -604,6 +625,7 @@
     night = ease(night, st === 'sleep' ? 1 : 0, 1.6, dt);
     full = ease(full, st === 'limit' ? 1 : 0, 3, dt);
     stepK = Math.max(0, stepK - dt * 1.6);
+    lantK = ease(lantK, isOn() || st === 'limit' ? 1 : 0, 3, dt);
     if (eyeLid) setT(eyeLid, `scale(1 ${eyeK.toFixed(3)})`);
     // дорога загорается от постамента к офферу
     if (reveal) {
@@ -638,7 +660,8 @@
     });
   }
   function scenesBusy() {
-    return Math.abs(eyeK - (isOn() || st === 'limit' ? 1 : 0.12)) > 0.003 || Math.abs(sit - sitTarget()) > 0.003 ||
+    return raiseT >= 0 || Math.abs(lantK - (isOn() || st === 'limit' ? 1 : 0)) > 0.003 ||
+      Math.abs(eyeK - (isOn() || st === 'limit' ? 1 : 0.12)) > 0.003 || Math.abs(sit - sitTarget()) > 0.003 ||
       Math.abs(night - (st === 'sleep' ? 1 : 0)) > 0.003 || Math.abs(full - (st === 'limit' ? 1 : 0)) > 0.003 ||
       revealT >= 0 || stepK > 0 || (offer && offer.on) || fog.some(f => f.on) ||
       sparks.some(q => q.active) || rings.some(q => q.active);
@@ -704,8 +727,8 @@
     const prev = st;
     st = s;
     if (!E || REDUCE || s === prev) return;
-    if (animate && s === 'run') { revealT = clock + 0.25; stepK = 1; nextScan = clock + 1.8; }
-    if (!animate) { eyeK = isOn() || s === 'limit' ? 1 : 0.12; sit = sitTarget(); night = s === 'sleep' ? 1 : 0; full = s === 'limit' ? 1 : 0; }
+    if (animate && s === 'run') { revealT = clock + 0.25; stepK = 1; raiseT = clock + 0.15; nextScan = clock + 1.8; }
+    if (!animate) { eyeK = isOn() || s === 'limit' ? 1 : 0.12; lantK = isOn() || s === 'limit' ? 1 : 0; sit = sitTarget(); night = s === 'sleep' ? 1 : 0; full = s === 'limit' ? 1 : 0; }
     const warn = s === 'error' || s === 'blocked';
     if (warn && eyeLid && !blinkAnim) blinkAnim = eyeLid.animate([{ opacity: 1 }, { opacity: 0.15 }, { opacity: 1 }, { opacity: 1 }], { duration: 900, iterations: Infinity });
     if (!warn && blinkAnim) { blinkAnim.cancel(); blinkAnim = null; }
@@ -715,7 +738,35 @@
   function info(d) {
     if (!E || !d) return;
     const q = id => svg.querySelector('#' + id);
-    q('gm-count').textContent = d.limit ? d.sent + '/' + d.limit : String(d.sent || 0);
+    // вехи вдоль золотой дороги: столбик за долю дневного лимита, последний — у офиса
+    const n = Math.max(1, Math.min(10, d.limit || 10));
+    const lit = d.limit ? Math.min(n, Math.round(d.sent / d.limit * n)) : Math.min(n, d.sent || 0);
+    if (posts.length !== n && E.routeLen) {
+      posts.forEach(p => p.g.remove()); posts = [];
+      let pMax = 0, xMax = -1; // дорога — замкнутый контур: идём по её верхнему краю до дальней точки
+      for (let i = 0; i <= 200; i++) { const pt = E.goldenRoute.getPointAtLength(i / 200 * E.routeLen); if (pt.x > xMax) { xMax = pt.x; pMax = i / 200; } }
+      for (let i = 0; i < n; i++) {
+        const pt = E.goldenRoute.getPointAtLength((0.1 + 0.86 * (i + 1) / n) * pMax * E.routeLen);
+        const sc = 1.15 - 0.45 * (i + 1) / n; // дальше — меньше
+        const g = mk('g', { transform: `translate(${pt.x.toFixed(1)} ${(pt.y - 6).toFixed(1)}) scale(${sc.toFixed(2)})` }, E.goldenRoute.parentNode);
+        const glow = mk('circle', { cx: 0, cy: -38, r: 22, fill: 'url(#gm-lamp-glow)', opacity: 0 }, g);
+        mk('path', { d: 'M0 0v-32', stroke: '#2c2740', 'stroke-width': 4, 'stroke-linecap': 'round' }, g);
+        const lamp = mk('circle', { cx: 0, cy: -38, r: 6.5, stroke: '#2c2740', 'stroke-width': 2 }, g);
+        lamp.style.transformBox = 'fill-box'; lamp.style.transformOrigin = 'center';
+        posts.push({ g, glow, lamp, on: null });
+      }
+    }
+    posts.forEach((p, i) => {
+      const on = i < lit, was = p.on;
+      if (on === was) return;
+      p.on = on;
+      p.lamp.setAttribute('fill', on ? '#ffe7a8' : '#4a4266');
+      setO(p.glow, on ? 0.45 : 0);
+      if (on && was === false && !REDUCE) { // новая веха: фонарь вспыхивает
+        p.lamp.animate([{ transform: 'scale(.4)' }, { transform: 'scale(1.7)' }, { transform: 'scale(1)' }], { duration: 600, easing: 'ease-out' });
+        p.glow.animate([{ opacity: 0 }, { opacity: 1 }, { opacity: 0.45 }], { duration: 1100 });
+      }
+    });
     q('gm-say').textContent = d.say || '';
     q('gm-hint').textContent = d.hint || '';
     q('gm-say').setAttribute('fill', d.warn ? '#ffb25a' : '#f8bf57');
@@ -733,7 +784,7 @@
   function unmount() {
     stopLoop();
     if (blinkAnim) { blinkAnim.cancel(); blinkAnim = null; }
-    st = ''; clock = 0; eyeK = 1; revealT = -1; sit = 0; night = 0; full = 0; stepK = 0; fog = [];
+    raiseT = -1; lantK = 0; posts = []; st = ''; clock = 0; eyeK = 1; revealT = -1; sit = 0; night = 0; full = 0; stepK = 0; fog = [];
     if (io) { io.disconnect(); io = null; }
     cleanup.forEach(fn => { try { fn(); } catch (e) {} });
     cleanup = [];
