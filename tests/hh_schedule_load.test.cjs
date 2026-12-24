@@ -21,7 +21,7 @@ test('HH server settings restore only keys absent from local storage', async () 
     ST: { city: ['local'] },
     LETTER_KEYS: [],
     localStorage: { getItem: () => JSON.stringify({ city: ['local'] }) },
-    hhApi: async () => ({ params: { city: ['server'], salary: 120000, only_with_salary: true, careful: true, period: 7, top_lat: 0, premium: true } }),
+    hhApi: async () => ({ params: { city: ['server'], salary: 120000, only_with_salary: true, careful: true, period: 7, top_lat: 0, no_magic: true } }),
   };
   vm.createContext(context);
   vm.runInContext(nativeCode + loadCode + '\nglobalThis.load = schLoad;', context);
@@ -31,5 +31,5 @@ test('HH server settings restore only keys absent from local storage', async () 
   assert.equal(context.ST.show_no_salary, false);
   assert.equal(context.ST.period, '7');
   assert.equal(context.ST.top_lat, 0);
-  assert.equal(context.ST.premium, true);
+  assert.equal(context.ST.no_magic, true);
 });
