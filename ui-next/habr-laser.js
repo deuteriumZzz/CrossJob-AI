@@ -309,8 +309,15 @@
       <path id="tray-front" d="M967 492h352v124H966Z" fill="url(#box)" stroke="#10202a" stroke-width="4" stroke-linejoin="round"/>
       <path id="tray-flash" d="M967 492h352v124H966Z" fill="none" stroke="url(#tray-flash-grad)" stroke-width="3" opacity="0"/>
       <path d="M967 615V492h352" fill="none" stroke="#527482" stroke-width="3"/>
-      <text x="1107" y="522" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" font-weight="600" fill="#deedf2" opacity=".82">Отправлено</text>
-      <text id="tray-count" x="1107" y="572" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="40" font-weight="700" fill="#9fe8ec">0</text>
+      <text x="1004" y="600" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="13" font-weight="700" letter-spacing="3" fill="#4f7482" opacity=".9">ОТПРАВЛЕНО</text>
+      <g id="tray-tag" transform="rotate(-6 1170 520)">
+        <path d="M1170 480v30" stroke="#8fb8c4" stroke-width="2"/>
+        <rect x="1104" y="508" width="132" height="70" rx="4" fill="#e6f1ec" stroke="#9fb8b4" stroke-width="1.5"/>
+        <path d="M1104 524h132" stroke="#c9dad5" stroke-width="1"/>
+        <rect x="1160" y="500" width="20" height="14" rx="3" fill="url(#chrome)" stroke="#2a4752" stroke-width="1.5"/>
+        <text x="1170" y="545" text-anchor="middle" font-family="Caveat, 'Segoe Print', cursive" font-size="17" fill="#4d6a70">сегодня</text>
+        <text id="tray-count" x="1170" y="572" text-anchor="middle" font-family="Caveat, 'Segoe Print', cursive" font-size="30" font-weight="700" fill="#1d3d47">0</text>
+      </g>
     </g>
 
     <g id="sparks" fill="none" stroke-linecap="round">
@@ -993,6 +1000,7 @@
     const pTarget = mode === 'idle' && !busy ? 0 : 1;
     power += (pTarget - power) * Math.min(1, dt * 4.5);
     update(dt);
+    if (!targetSpeed && speed === 0 && Math.abs(pTarget - power) < 0.003 && !pressClock) { stopLoop(); return; } // неактивна — стоит
     if (looping) rafId = window.requestAnimationFrame(frame);
   }
 
@@ -1008,7 +1016,11 @@
   // ── Публичный API (общий для сцен площадок) ──────────────────────────────
   function info(d) {
     if (!E || !d) return;
-    E.trayCount.textContent = d.limit ? d.sent + '/' + d.limit : String(d.sent || 0);
+    E.trayCount.textContent = d.limit ? d.sent + ' из ' + d.limit : String(d.sent || 0);
+    // стопка в ящике растёт по-настоящему: пусто — 0, доверху — дневной лимит
+    const kids = Array.from(E.trayStack.children), n = kids.length;
+    const k = !d.sent ? 0 : d.limit ? Math.max(1, Math.min(n, Math.ceil(d.sent / d.limit * n))) : n;
+    kids.forEach((f, i) => { f.style.display = i >= n - k ? '' : 'none'; });
     if (E.platenCut) E.platenCut.textContent = 'ОТСЕВ ' + (d.cut || 0);
     lines(E.headSay, d.say, 7, 18);
     lines(E.headHint, d.hint, 11, 12);
@@ -1107,7 +1119,7 @@
     const next = Object.assign({}, props, p);
     props = next;
     if (p.mode !== undefined) setMode(p.mode);
-    if (p.intervalMs !== undefined) props.intervalMs = p.intervalMs;
+    if (!REDUCE && host && host.offsetWidth) startLoop();
   }
 
   window.HabrLaserStage = { mount, update: updateProps, info, verdicts, unmount };
