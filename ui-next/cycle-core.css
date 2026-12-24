@@ -73,3 +73,8 @@
   .cyc.is-on .cyc-trail, .cyc.is-on .cyc-node.now, .cyc.is-busy .cyc-core { animation: none; }
   .cyc-mark { transition: none; }
 }
+
+/* Карточка площадки на Главной: не подключена — серая, спит, запустить нельзя (нажатие ведёт в настройки) */
+[data-pc-state] .pc-stage { transition: filter .6s ease; }
+[data-pc-state=login] .pc-stage { filter: grayscale(1) brightness(.55) contrast(.9); }
+[data-pc-state=login] .pc-stage:hover { filter: grayscale(1) brightness(.68) contrast(.9); }

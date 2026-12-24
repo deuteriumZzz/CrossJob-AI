@@ -40,7 +40,7 @@ function platformCard(p) {
     const manual = !!(runNow.running && runNow.current_source === p.id);
     const running = manual || !!(st.now && st.now.source === p.id);
     let state, say, hint = 'нажмите — пуск';
-    if (!connected) { state = 'login'; say = 'НУЖЕН ВХОД'; hint = 'нажмите — войти'; }
+    if (!connected) { state = 'login'; say = ''; hint = ''; } // не подключена — карточка серая и спит, без подписей
     else if (row.paused) { state = 'blocked'; say = 'ПРОВЕРКА'; hint = 'нажмите — снять'; }
     else if (running) { state = 'run'; say = 'ПОИСК…'; hint = 'нажмите — пауза'; }
     else if (limit && sent >= limit) { state = 'limit'; say = 'ЛИМИТ'; hint = 'до 00:00'; }
@@ -54,7 +54,7 @@ function platformCard(p) {
   }
 
   const SAY = {
-    login: 'не подключена, нажмите, чтобы войти', blocked: 'просит проверку на сайте, нажмите, чтобы снять паузу',
+    login: 'не подключена, нажмите, чтобы открыть её настройки', blocked: 'просит проверку на сайте, нажмите, чтобы снять паузу',
     run: 'ищет и откликается, нажмите для паузы', limit: 'дневной лимит исчерпан до полуночи',
     error: 'последний заход со сбоем, нажмите, чтобы повторить', sleep: 'ждёт своего хода, нажмите, чтобы запустить сейчас',
     off: 'выключена, нажмите, чтобы запустить'
@@ -68,7 +68,7 @@ function platformCard(p) {
     const sg = stage();
     if (!sg) return;
     // работает — движение; выключена — свет погашен; ждёт или просит вас — свет горит, всё стоит
-    sg.update({ mode: next.state === 'run' ? 'sending' : next.state === 'off' ? 'idle' : 'paused' });
+    sg.update({ mode: next.state === 'run' ? 'sending' : next.state === 'off' || next.state === 'login' ? 'idle' : 'paused' });
     sg.info?.({ sent: next.sent, limit: next.limit, cut: next.cut, say: next.say, hint: next.hint, warn: ['login', 'blocked', 'limit', 'error'].includes(next.state) });
     if (prev) { // первая загрузка прошлое не проигрывает
       const ok = Math.max(0, next.sent - prev.sent);
@@ -88,7 +88,11 @@ function platformCard(p) {
 
   async function tap() {
     if (!S || busy) return;
-    if (S.state === 'login') { window.openPlatformAuthLogin?.(p.id); return; }
+    if (S.state === 'login') { // запустить нечего — ведём в настройки площадки, там вход
+      if (typeof window.show === 'function') window.show('set');
+      window.CJSettingsHub?.openTab(p.tab);
+      return;
+    }
     if (S.state === 'limit') { window.toast?.('Лимит ' + p.name + ' на сегодня исчерпан. Продолжу после 00:00'); return; }
     busy = true; root.classList.add('is-busy');
     try {

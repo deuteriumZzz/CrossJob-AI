@@ -121,7 +121,6 @@
       <path d="m559 473 137 21 78-38" fill="none" stroke="#6493a2" stroke-width="1.5"/>
       <path d="m603 424 84 12 48-24v47l-48 23-84-15Z" fill="url(#iron)"/>
       <path d="m687 437 48-25v47l-48 23Z" fill="#132631"/>
-      <text id="platen-cut" transform="translate(611 452) rotate(8)" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="13" font-weight="700" letter-spacing="1" fill="#86b4c1" stroke="none" opacity=".85">ОТСЕВ 0</text>
       <path d="m568 412 79-26 124 14-80 30Z" fill="url(#rim)"/>
       <path d="m568 412 123 18v16l-123-18Z" fill="url(#iron)"/>
       <path d="m691 430 80-30v16l-80 30Z" fill="#172b37"/>
@@ -1021,7 +1020,6 @@
     const kids = Array.from(E.trayStack.children), n = kids.length;
     const k = !d.sent ? 0 : d.limit ? Math.max(1, Math.min(n, Math.ceil(d.sent / d.limit * n))) : n;
     kids.forEach((f, i) => { f.style.display = i >= n - k ? '' : 'none'; });
-    if (E.platenCut) E.platenCut.textContent = 'ОТСЕВ ' + (d.cut || 0);
     lines(E.headSay, d.say, 7, 18);
     lines(E.headHint, d.hint, 11, 12);
     E.headSay.setAttribute('fill', d.warn ? '#ffc061' : '#bafdfa');

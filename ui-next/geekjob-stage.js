@@ -91,7 +91,7 @@
         <use href="#gj-book-stack" transform="translate(428 115) rotate(-5) scale(.95)"/><use href="#gj-book-row" transform="translate(541 63) skewY(-6) scale(1.02 1.16)"/><use href="#gj-book-stack" transform="translate(753 85) rotate(-6) scale(1 1.03)"/><use href="#gj-book-row" transform="translate(875 40) skewY(-5) scale(.97 1.07)"/><use href="#gj-book-stack" transform="translate(946 65) rotate(-6) scale(.97 1.03)"/><use href="#gj-book-row" transform="translate(1166 15) skewY(-5) scale(.88 1.03)"/><use href="#gj-book-stack" transform="translate(1307 6) rotate(-6) scale(1.33 1.36)"/><rect x="1558" y="39" width="77" height="27" rx="4" transform="rotate(-5 1598 53)" fill="#2b3448"/>
         <use href="#gj-book-row" transform="translate(286 652) scale(1 .98)"/><use href="#gj-box" transform="translate(436 671) scale(1.05 .77)"/><use href="#gj-book-row" transform="translate(607 653) scale(.82 .98)"/>
         <use href="#gj-book-row" transform="translate(756 660) scale(.83 .96)"/><use href="#gj-book-row" transform="translate(849 660) scale(.68 .96)"/><use href="#gj-book-stack" transform="translate(969 673) scale(.96 1.12)"/><use href="#gj-book-row" transform="translate(1165 655) scale(1.04 1.04)"/><use href="#gj-box" transform="translate(1379 673) scale(.97 .82)"/><use href="#gj-book-row" transform="translate(1501 639) scale(1 1.23)"/>
-        <use href="#gj-book-row" transform="translate(286 792) scale(1 1.01)"/><use href="#gj-book-row" transform="translate(757 801) scale(.82 .95)"/><use href="#gj-book-row" transform="translate(866 805) scale(.65 .93)"/><use href="#gj-box" transform="translate(997 800)"/><text id="gj-cut" x="1049" y="858" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="13" font-weight="700" letter-spacing="1" fill="#8b94ad">ОТСЕВ 0</text><use href="#gj-box" transform="translate(1170 808) scale(1.02 .94)"/><use href="#gj-book-row" transform="translate(1300 795) scale(.76 1.09)"/><use href="#gj-book-row" transform="translate(1433 806) scale(.89 1)"/>
+        <use href="#gj-book-row" transform="translate(286 792) scale(1 1.01)"/><use href="#gj-book-row" transform="translate(757 801) scale(.82 .95)"/><use href="#gj-book-row" transform="translate(866 805) scale(.65 .93)"/><use href="#gj-box" transform="translate(997 800)"/><use href="#gj-box" transform="translate(1170 808) scale(1.02 .94)"/><use href="#gj-book-row" transform="translate(1300 795) scale(.76 1.09)"/><use href="#gj-book-row" transform="translate(1433 806) scale(.89 1)"/>
         <path d="m1094 661 14 2-21 83-12-2Zm17 0 14 2-21 84-13-2ZM664 151l19-89 12-3-17 94Z" fill="#353f54"/>
       </g>
     </g>
@@ -587,7 +587,6 @@
     if (!E || !d) return;
     const q = id => svg.querySelector('#' + id);
     q('gj-count').textContent = d.limit ? d.sent + '/' + d.limit : String(d.sent || 0);
-    q('gj-cut').textContent = 'ОТСЕВ ' + (d.cut || 0);
     q('gj-bar').setAttribute('width', d.limit ? (80 * Math.min(1, d.sent / d.limit)).toFixed(1) : 0); // полоса до дневного лимита
     svgWrap(q('gj-say'), d.say, 9, 17);
     svgWrap(q('gj-hint'), d.hint, 18, 11);

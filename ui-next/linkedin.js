@@ -10,5 +10,5 @@ function linkedinCard() {
   </div>`;
 }
 
-const LinkedInScene = platformCard({ id: 'linkedin', name: 'LinkedIn', stage: 'LinkedInTowerStage', card: 'linkedinCard', art: 'liArt', mount: 'liTowerRoot' });
+const LinkedInScene = platformCard({ tab: 'linkedin', id: 'linkedin', name: 'LinkedIn', stage: 'LinkedInTowerStage', card: 'linkedinCard', art: 'liArt', mount: 'liTowerRoot' });
 function initLinkedInCard() { LinkedInScene.init(); }

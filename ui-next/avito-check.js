@@ -267,7 +267,7 @@
     <g id="rv-wastebasket" stroke-linejoin="round">
       <path d="M1086 772h272l-22 129h-226Z" fill="#263d4c" stroke="#101e29" stroke-width="3"/>
       <path d="m1096 794 34 17 11 77h-27Zm234 17 21-16-14 91h-21Z" fill="#526a78" opacity=".42"/>
-      <text id="av-cut" x="1222" y="868" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="16" font-weight="700" letter-spacing="1" fill="#8ea3b3">ОТСЕВ 0</text>
+      
       <ellipse cx="1222" cy="773" rx="137" ry="62" fill="#101d28" stroke="#536b7d" stroke-width="4"/>
       <ellipse cx="1222" cy="774" rx="123" ry="51" fill="#071521" stroke="#263c4b" stroke-width="2"/>
       <g id="rv-basket-cards" clip-path="url(#rv-bin-interior)">
@@ -912,7 +912,6 @@
     if (!E || !d) return;
     const q = id => svg.querySelector('#' + id);
     q('av-count').textContent = d.limit ? d.sent + '/' + d.limit : String(d.sent || 0);
-    q('av-cut').textContent = 'ОТСЕВ ' + (d.cut || 0);
     // стопки настоящие: лоток — доля дневного лимита, корзина — отсев последнего захода
     const show = (ids, k) => ids.forEach((id, i) => { const el = q(id); if (el) el.style.display = i < k ? '' : 'none'; });
     const tk = !d.sent ? 0 : d.limit ? Math.max(1, Math.min(3, Math.ceil(d.sent / d.limit * 3))) : 3;

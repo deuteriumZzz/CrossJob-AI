@@ -10,5 +10,5 @@ function habrCard() {
   </div>`;
 }
 
-const HabrScene = platformCard({ id: 'habr_career', name: 'Хабр Карьера', stage: 'HabrLaserStage', card: 'habrCard', art: 'hbArt', mount: 'habrPressRoot' });
+const HabrScene = platformCard({ tab: 'habr', id: 'habr_career', name: 'Хабр Карьера', stage: 'HabrLaserStage', card: 'habrCard', art: 'hbArt', mount: 'habrPressRoot' });
 function initHabrCard() { HabrScene.init(); }

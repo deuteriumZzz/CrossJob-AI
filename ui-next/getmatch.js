@@ -10,5 +10,5 @@ function getmatchCard() {
   </div>`;
 }
 
-const GetMatchScene = platformCard({ id: 'getmatch', name: 'GetMatch', stage: 'GetMatchStage', card: 'getmatchCard', art: 'getmatchArt', mount: 'getmatchRoot' });
+const GetMatchScene = platformCard({ tab: 'getmatch', id: 'getmatch', name: 'GetMatch', stage: 'GetMatchStage', card: 'getmatchCard', art: 'getmatchArt', mount: 'getmatchRoot' });
 function initGetMatchCard() { GetMatchScene.init(); }

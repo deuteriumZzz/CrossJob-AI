@@ -1084,15 +1084,6 @@
     <rect x="412" y="185" width="226" height="22" rx="3" fill="#040705" stroke="#000"/>
     <g clip-path="url(#cvh-marq-clip)"><text x="418" y="201" class="cvh-marq"></text></g>
   </g>
-  <g class="cvh-bin">
-    <g class="cvh-tag">
-      <path d="M760 549V566" stroke="#3a4a5c" stroke-width="3" stroke-linecap="round"/>
-      <path d="M732 580 760 566 788 580" fill="none" stroke="#8c7b5a" stroke-width="1.6"/>
-      <circle cx="760" cy="566" r="2.8" fill="#9aa1ad"/>
-      <rect x="718" y="578" width="84" height="36" rx="5" fill="#1f2328" stroke="#6e5a3e" stroke-width="3.5"/>
-      <text x="760" y="603" class="cvh-chalk">отсев <tspan class="cvh-cut">0</tspan></text>
-    </g>
-  </g>
 </svg>`;
   const MARQ_W = 214, MARQ_FS = 14;
   const SAY = {
@@ -1136,7 +1127,6 @@
       if (!REDUCE && !first) H.lit.animate([{ opacity: 1, filter: 'brightness(2.2)' }, { opacity: 1, filter: 'none' }], { duration: 520, easing: 'ease-out' });
     }
     H.lim.textContent = ('/' + H.limit).padEnd(4, ' ');
-    if (H.cut.textContent !== String(cut)) H.cut.textContent = cut;
     const what = S.st === 'wait' ? 'hh просит капчу — ввести символы' : S.st === 'run' ? 'идут отклики — поставить на паузу'
       : S.st === 'limit' ? 'лимит дня исчерпан' : 'на паузе — запустить отклики';
     host.setAttribute('aria-label', 'hh.ru: ' + what + '. Сегодня ' + sent + ' из ' + H.limit + ', отсеяно ' + cut);

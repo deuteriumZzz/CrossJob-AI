@@ -153,7 +153,7 @@
     <g id="cp-foreground-hills">
       <path d="M1182 735l246-44v236l-246-109Z" fill="#303047"/>
       <path d="M1182 735l246 103v91h-246Z" fill="#242635"/>
-      <text id="gm-cut" transform="translate(1214 838) rotate(22)" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="15" font-weight="700" letter-spacing="1" fill="#7d7699">ОТСЕВ 0</text>
+      
       <path d="M895 929c106-119 253-112 345 0Z" fill="url(#cp-hills)"/>
       <path d="M1390 929c22-128 133-225 271-219v219Z" fill="url(#cp-hills)"/>
     </g>
@@ -586,7 +586,6 @@
     if (!E || !d) return;
     const q = id => svg.querySelector('#' + id);
     q('gm-count').textContent = d.limit ? d.sent + '/' + d.limit : String(d.sent || 0);
-    q('gm-cut').textContent = 'ОТСЕВ ' + (d.cut || 0);
     q('gm-say').textContent = d.say || '';
     q('gm-hint').textContent = d.hint || '';
     q('gm-say').setAttribute('fill', d.warn ? '#ffb25a' : '#f8bf57');

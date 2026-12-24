@@ -10,5 +10,5 @@ function avitoCard() {
   </div>`;
 }
 
-const AvitoScene = platformCard({ id: 'avito', name: 'Avito Работа', stage: 'AvitoCheckStage', card: 'avitoCard', art: 'avitoArt', mount: 'avitoRoot' });
+const AvitoScene = platformCard({ tab: 'avito', id: 'avito', name: 'Avito Работа', stage: 'AvitoCheckStage', card: 'avitoCard', art: 'avitoArt', mount: 'avitoRoot' });
 function initAvitoCard() { AvitoScene.init(); }

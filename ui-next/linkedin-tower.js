@@ -167,7 +167,7 @@
         <path d="m878 568 43-19 98 36 20 122H892Z" fill="#172a40" stroke="#29435d" stroke-width="2.5"/>
         <path d="m921 549 98 36 20 122h-98Z" fill="#0b1727"/>
         <path d="m933 580 12 3 27 124h-12Zm22 6 10 3 26 118h-11Zm21 5 9 3 24 113h-9Zm20 6 8 3 23 107h-7Z" fill="#38516a" opacity=".69"/>
-        <text id="li-cut" transform="translate(884 650) rotate(-24)" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="12" font-weight="700" letter-spacing="1" fill="#6f8db0" opacity=".85">ОТСЕВ 0</text>
+        
       </g>
     </g>
 
@@ -819,7 +819,6 @@
     if (!E || !d) return;
     const q = id => svg.querySelector('#' + id);
     q('li-count').textContent = d.limit ? d.sent + '/' + d.limit : String(d.sent || 0);
-    q('li-cut').textContent = 'ОТСЕВ ' + (d.cut || 0);
     // окошки-огни: полный ряд — дневной лимит; новый отклик зажигает следующее
     const lamps = q('li-lamps'), n = Math.max(1, Math.min(12, d.limit || 12));
     const lit = d.limit ? Math.min(n, Math.round(d.sent / d.limit * n)) : 0;

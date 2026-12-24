@@ -10,5 +10,5 @@ function geekjobCard() {
   </div>`;
 }
 
-const GeekJobScene = platformCard({ id: 'geekjob', name: 'GeekJob', stage: 'GeekJobStage', card: 'geekjobCard', art: 'geekjobArt', mount: 'geekjobRoot' });
+const GeekJobScene = platformCard({ tab: 'geekjob', id: 'geekjob', name: 'GeekJob', stage: 'GeekJobStage', card: 'geekjobCard', art: 'geekjobArt', mount: 'geekjobRoot' });
 function initGeekJobCard() { GeekJobScene.init(); }
