@@ -51,6 +51,15 @@ def _no_ai_waiting(monkeypatch):
     patience.reset()
 
 
+@pytest.fixture(autouse=True)
+def _telegram_may_send(monkeypatch):
+    """Приложение, поднятое в одном тесте, закрывает отправку в Telegram
+    на весь процесс. Каждый тест начинает с открытой."""
+    from backend.platforms.telegram import gateway
+
+    monkeypatch.setattr(gateway, "_send_gate", lambda kind: True)
+
+
 @pytest.fixture
 def client():
     from fastapi.testclient import TestClient
