@@ -963,7 +963,7 @@
     fxHtml = el.querySelector('.av-fx');
     host = el.closest('.avito-card') || el;
     bind();
-    const fit = () => svg && svg.setAttribute('viewBox', host.clientWidth / Math.max(1, host.clientHeight) < 1.3 ? '760 46 640 841' : '49 46 1574 841');
+    const fit = () => svg && svg.setAttribute('viewBox', host.clientWidth / Math.max(1, host.clientHeight) < 1.3 ? '720 46 640 841' : '49 46 1574 841');
     fit();
     if ('ResizeObserver' in window) { const ro = new ResizeObserver(fit); ro.observe(host); cleanup.push(() => ro.disconnect()); }
 

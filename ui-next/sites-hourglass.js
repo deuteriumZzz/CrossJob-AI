@@ -7,11 +7,12 @@
 //   — фоновые карточки и листы парят, конверты-результаты покачиваются по краям,
 //     конверты внутри часов кружатся и падают к сундуку, крышка сундука приподнимается;
 //   — звёзды, искры и созвездия мерцают, атмосферное свечение пульсирует;
-//   — в режиме sending каждые intervalMs приходит анкета: ~70% одобряются
-//     (светящийся конверт падает в сундук, вспышка и искры, +1 к анкетам),
-//     ~30% отсеиваются (чип с причиной, +1 к отсеянным).
+//   — песок течёт, пока агент правда работает; конверт падает в сундук только
+//     когда на сервере выросло число отправленных писем — verdicts(ok);
+//   — цифры выбиты на постаменте — info(): писем ушло и сколько ответили.
+//     Агент стоит — сцена стоит.
 //
-// Наружу: window.SitesHourglassStage = { mount(el, props), update(props), unmount() }.
+// Наружу: window.SitesHourglassStage = { mount, update, info, verdicts, unmount }.
 (function () {
   'use strict';
 
@@ -108,6 +109,10 @@
       <path d="m477 622 195 84 195-84-195 74Z" fill="#a2825c" opacity=".55"/>
       <path d="m503 660 6 19 12 5 11 18m294-42 2 18-13 18-5 19m38-42-16 11m-163 29-10-16" fill="none" stroke="#1a2025" stroke-width="1.5" opacity=".72"/>
       <ellipse cx="676" cy="617" rx="148" ry="45" fill="#101921" opacity=".72"/>
+      <g font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-weight="700" fill="#c9a874" opacity=".9">
+        <text id="si-sent" transform="translate(500 683) rotate(19.3)" font-size="16" letter-spacing="1">ПИСЕМ 0</text>
+        <text id="si-replied" transform="translate(706 721) rotate(-19.3)" font-size="14" letter-spacing="1">ОТВЕТИЛИ 0</text>
+      </g>
     </g>
     <g id="hg-gears">
       <use id="hg-gear-left" href="#hg-gear-shape" transform="translate(541 426) scale(1.16) rotate(-5)" opacity=".84"/>
@@ -308,8 +313,7 @@
     return e;
   }
 
-  const REASONS = ['не та форма', 'стоп-слово', 'нет нужного поля', 'дубликат'];
-  const APPROVED_CHANCE = 0.7;
+  let queue = []; // письма, ушедшие на сервере, по одному конверту
 
   // ── Состояние стадии ───────────────────────────────────────────────────────
   let mode = 'idle';                  // idle | sending | paused
@@ -886,11 +890,10 @@
     setTimeout(() => c.remove(), 1700);
   }
   function updateJobs() {
-    if (mode === 'sending' && T >= nextCardT) {
-      jobs.push({ t0: T, approved: Math.random() < (props.approvedChance ?? APPROVED_CHANCE), decided: false, done: false, dueAt: 0 });
+    if (queue.length && T >= nextCardT) {
+      jobs.push({ t0: T, approved: queue.shift(), decided: false, done: false, dueAt: 0 });
       if (!REDUCE) { triggerInputCard(); spawnArrival(); }
-      const iv = Math.max(0.8, (Number.isFinite(props.intervalMs) ? props.intervalMs : 1800) / 1000);
-      nextCardT = T + iv;
+      nextCardT = T + 1.8;
     }
     for (let i = 0; i < jobs.length; i++) {
       const job = jobs[i];
@@ -902,7 +905,6 @@
           job.dueAt = T + 1.15;
         } else {
           dimT = 1;
-          chip(REASONS[(Math.random() * REASONS.length) | 0]);
           job.dueAt = T + 0.85;
         }
       }
@@ -960,12 +962,12 @@
     const now = ts / 1000;
     const dt = last ? Math.min(0.1, now - last) : 0.016;
     last = now;
-    const target = mode === 'sending' ? 1 : mode === 'idle' ? 0.42 : 0;
+    const busy = queue.length > 0 || jobs.length > 0;
+    const target = mode === 'sending' || busy ? 1 : 0;
     if (target > speed) speed += (target - speed) * Math.min(1, dt * 3.2);
     else speed += (target - speed) * Math.min(1, dt * 5);
-    if (mode === 'paused' && speed < 0.003) speed = 0;
-    if (mode === 'idle' && Math.abs(speed - 0.42) < 0.002) speed = 0.42;
-    const actTarget = mode === 'sending' ? 1 : mode === 'idle' ? 0.12 : 0;
+    if (!target && speed < 0.003) speed = 0;
+    const actTarget = target;
     if (actTarget > active) active += (actTarget - active) * Math.min(1, dt * 2.4);
     else active += (actTarget - active) * Math.min(1, dt * 3.4);
     if (actTarget && active > 0.997) active = 1;
@@ -973,6 +975,7 @@
     activeSlow += (active - activeSlow) * Math.min(1, dt * 4.2);
     T += dt * speed;
     update(dt);
+    if (!target && speed === 0 && active === 0 && activeSlow < 0.002 && leverKick < 0.01) { stopLoop(); return; } // агент стоит — сцена стоит
     if (looping) rafId = window.requestAnimationFrame(frame);
   }
 
@@ -981,10 +984,20 @@
     const prev = mode;
     mode = m;
     if (m !== prev && !REDUCE) leverKick = 1;
-    if (m === 'sending' && prev !== 'sending') {
-      if (prev === 'idle') nextCardT = T + 0.7;
-      else if (prev === 'paused' && nextCardT < T) nextCardT = T + 0.1;
-    }
+    if (m !== prev) wake();
+  }
+  function wake() { if (!REDUCE && host && host.offsetWidth) startLoop(); }
+
+  function info(d) {
+    if (!E || !d) return;
+    svg.querySelector('#si-sent').textContent = 'ПИСЕМ ' + (d.sent || 0);
+    svg.querySelector('#si-replied').textContent = 'ОТВЕТИЛИ ' + (d.replied || 0);
+  }
+  function verdicts(ok) {
+    for (let i = 0; i < Math.min(ok, 4); i++) queue.push(true);
+    queue = queue.slice(-6);
+    if (!jobs.length && nextCardT < T) nextCardT = T;
+    wake();
   }
 
   // ── Публичный API ──────────────────────────────────────────────────────────
@@ -1011,12 +1024,15 @@
     host = el.closest('.sites-card') || el;
     bind();
 
-    speed = mode === 'sending' ? 1 : mode === 'idle' ? 0.42 : 0;
-    if (mode === 'sending' && nextCardT === 0) nextCardT = 0.7;
+    speed = mode === 'sending' ? 1 : 0;
+    queue = []; nextCardT = 0;
+    const fit = () => svg && svg.setAttribute('viewBox', host.clientWidth / Math.max(1, host.clientHeight) < 1.3 ? '402 66 540 672' : '42 66 1260 672');
+    fit();
+    if ('ResizeObserver' in window) { const ro = new ResizeObserver(fit); ro.observe(host); cleanup.push(() => ro.disconnect()); }
 
     if (REDUCE) {
       reducedTimer = setInterval(() => {
-        if (mode === 'sending') { T += 0.2; updateJobs(); }
+        if (queue.length || jobs.length) { T += 0.2; updateJobs(); }
       }, 200);
       return;
     }
@@ -1041,5 +1057,5 @@
     if (p.mode !== undefined) setMode(p.mode);
   }
 
-  window.SitesHourglassStage = { mount, update: updateProps, unmount };
+  window.SitesHourglassStage = { mount, update: updateProps, info, verdicts, unmount };
 })();
