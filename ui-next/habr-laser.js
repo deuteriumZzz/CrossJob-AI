@@ -4,13 +4,13 @@
 // onRejectedCountChange, но графика — векторный SVG (см. demo/laser-stand/source.svg),
 // а анимация — свой движок на requestAnimationFrame без библиотек.
 //
-// В режиме sending каждые intervalMs (по умолчанию 1800 мс) рождается вакансия:
-// ~70% проходят фильтр — документ летит по дуге в ящик «Отправлено» (папка/код),
-// на лету появляется галочка, ящик вспыхивает, счётчик одобренных растёт;
-// ~30% отсеиваются — над сценой всплывает причина, лист резюме вздрагивает,
-// счётчик отсеянных растёт. paused замораживает сцену с горящим лучом, idle — без луча.
+// Лист под лазером появляется только по настоящему событию — verdicts(ok, cut):
+// прошёл фильтр — документ летит по дуге в ящик «Отправлено»; отсеян — луч
+// прожигает лист насквозь. Цифры и статус нарисованы в самой сцене — info():
+// счёт на ящике, слово на экране пульта, «отсев» на станине.
+// sending — луч и подача работают, paused — замерло, idle — свет погашен.
 //
-// Наружу: window.HabrLaserStage = { mount(el, props), update(props), unmount() }.
+// Наружу: window.HabrLaserStage = { mount, update, info, verdicts, unmount }.
 (function () {
   'use strict';
 
@@ -121,7 +121,7 @@
       <path d="m559 473 137 21 78-38" fill="none" stroke="#6493a2" stroke-width="1.5"/>
       <path d="m603 424 84 12 48-24v47l-48 23-84-15Z" fill="url(#iron)"/>
       <path d="m687 437 48-25v47l-48 23Z" fill="#132631"/>
-      <path d="M628 441q4 15 23 23m-12-15 4 13m1-6 9 9m4-4 4 5m-2-10-4 10 22 5" fill="none" stroke="#709aa8" stroke-width="1" opacity=".58"/>
+      <text id="platen-cut" transform="translate(611 452) rotate(8)" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="13" font-weight="700" letter-spacing="1" fill="#86b4c1" stroke="none" opacity=".85">ОТСЕВ 0</text>
       <path d="m568 412 79-26 124 14-80 30Z" fill="url(#rim)"/>
       <path d="m568 412 123 18v16l-123-18Z" fill="url(#iron)"/>
       <path d="m691 430 80-30v16l-80 30Z" fill="#172b37"/>
@@ -145,6 +145,8 @@
       <path d="m576 196 124 7m-109 11 105 7" fill="none" stroke="#81b2be" stroke-width="1.4"/>
       <path d="M596 23h75v118q0 12-11 12h-53q-11 0-11-12Z" fill="#233c48"/>
       <path d="M600 31v109q0 8 8 8h50q7 0 7-8V35" fill="none" stroke="#3e5f6d" stroke-width="1.5"/>
+      <text id="head-say" x="633" y="62" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="14" font-weight="700" stroke="none" fill="#bafdfa"></text>
+      <text id="head-hint" x="633" y="104" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="8.5" stroke="none" fill="#8fe0e6" opacity=".75"></text>
       <g fill="#395360" stroke-width="1.1">
         <circle cx="606" cy="137" r="3"/><circle cx="655" cy="139" r="3"/><circle cx="580" cy="186" r="3"/><circle cx="691" cy="190" r="3"/><circle cx="716" cy="190" r="2.5"/><circle cx="763" cy="185" r="3"/>
       </g>
@@ -307,9 +309,8 @@
       <path id="tray-front" d="M967 492h352v124H966Z" fill="url(#box)" stroke="#10202a" stroke-width="4" stroke-linejoin="round"/>
       <path id="tray-flash" d="M967 492h352v124H966Z" fill="none" stroke="url(#tray-flash-grad)" stroke-width="3" opacity="0"/>
       <path d="M967 615V492h352" fill="none" stroke="#527482" stroke-width="3"/>
-      <text x="1107" y="524" text-anchor="middle" font-family="Arial, sans-serif" font-size="21" font-weight="600" fill="#deedf2">Отправлено</text>
-      <text id="tray-count" x="1272" y="512" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="13" font-weight="600" fill="#9fe8ec" opacity=".85">0</text>
-      <text x="1272" y="525" text-anchor="end" font-family="Arial, sans-serif" font-size="7.5" font-weight="600" letter-spacing="1.1" fill="#9fe8ec" opacity=".42">ОТКЛИКОВ</text>
+      <text x="1107" y="522" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" font-weight="600" fill="#deedf2" opacity=".82">Отправлено</text>
+      <text id="tray-count" x="1107" y="572" text-anchor="middle" font-family="'JetBrains Mono', 'PT Mono', ui-monospace, monospace" font-size="40" font-weight="700" fill="#9fe8ec">0</text>
     </g>
 
     <g id="sparks" fill="none" stroke-linecap="round">
@@ -339,8 +340,7 @@
     return [a * x0 + b * x1 + c * x2 + d * x3, a * y0 + b * y1 + c * y2 + d * y3];
   };
 
-  const REASONS = ['не тот стек', 'стоп-слово', 'офис без удалёнки', 'ниже грейда'];
-  const APPROVED_CHANCE = 0.7;
+  let queue = []; // вердикты с сервера, по одному листу за раз
 
   // ── Состояние стадии ───────────────────────────────────────────────────────
   let mode = 'idle';                  // idle | sending | paused
@@ -703,7 +703,7 @@
     const press = pressClock > 0 ? Math.sin(Math.PI * clamp(pressClock, 0, 1)) : 0;
     // При запуске оператор наклоняется к пульту — его собственная рука ложится на кнопку
     E.opTorso.setAttribute('transform', 'rotate(' + (lean + press * 2.5).toFixed(2) + ' 205 560) translate(0 ' + (breath + press * 1.2).toFixed(2) + ')');
-    const scBase = 0.16 + 0.84 * power + press * 0.14;
+    const scBase = 0.72 + 0.28 * power + press * 0.14; // слова на экране читаются и в покое
     E.opScreen.setAttribute('opacity', Math.min(1, scBase * (0.9 + 0.1 * Math.sin(T * 1.6) + 0.08 * press)).toFixed(3));
     E.opScreenGlow.setAttribute('opacity', Math.min(1, power * (0.28 + 0.12 * (0.5 + 0.5 * Math.sin(T * 1.4))) + press * 0.18).toFixed(3));
     const sp = (T / 2.4) % 1;
@@ -752,15 +752,11 @@
     fx.append(c);
     setTimeout(() => c.remove(), 1700);
   }
-  function spawnCardJob() {
-    jobs.push({ t0: T, approved: Math.random() < APPROVED_CHANCE, decided: false, done: false, dueAt: 0 });
-  }
   function updateJobs() {
-    if (mode === 'sending' && T >= nextCardT) {
-      spawnCardJob();
+    if (queue.length && T >= nextCardT) {
+      jobs.push({ t0: T, approved: queue.shift(), decided: false, done: false, dueAt: 0 });
       cutJob = jobs[jobs.length - 1];
-      const iv = Math.max(0.6, (Number.isFinite(props.intervalMs) ? props.intervalMs : 1800) / 1000);
-      nextCardT = T + iv;
+      nextCardT = T + 1.8;
     }
     for (let i = 0; i < jobs.length; i++) {
       const job = jobs[i];
@@ -772,7 +768,6 @@
           job.dueAt = T + 1.35;
         } else {
           rejT = 1;
-          chip(REASONS[(Math.random() * REASONS.length) | 0]);
           job.dueAt = T + 0.85;
         }
       }
@@ -808,6 +803,7 @@
       cutLine: q('hb-cut-line'), cutGlow: q('hb-cut-glow'), cutDot: q('hb-cut-dot'), cutDotHalo: q('hb-cut-halo'), cutDotCore: q('hb-cut-core'),
       laserHead: q('laser-head'), laserLeds: [],
       trayStack: q('tray-stack'), trayFlash: q('tray-flash'), trayCount: q('tray-count'),
+      platenCut: q('platen-cut'), headSay: q('head-say'), headHint: q('head-hint'),
       flightLayer: q('flight'),
       flashA: q('flash-a'), flashB: q('flash-b'), sparkHalo: q('spark-halo'), sparkRaysA: q('spark-rays-a'),
       sparkRaysB: q('spark-rays-b'), sparkGlint: q('spark-glint'), sparkDots: q('spark-dots'),
@@ -987,13 +983,14 @@
     const dt = last ? Math.min(0.1, now - last) : 0.016;
     last = now;
     RT += dt;
-    const targetSpeed = mode === 'sending' ? 1 : 0;
+    const busy = queue.length > 0 || jobs.length > 0 || (cutJob && T - cutJob.t0 < 1.7);
+    const targetSpeed = mode === 'sending' || busy ? 1 : 0;
     if (targetSpeed > speed) speed += (1 - speed) * Math.min(1, dt * 3.2);
     else speed += (0 - speed) * Math.min(1, dt * 5);
     if (!targetSpeed && speed < 0.003) speed = 0;
     if (targetSpeed && speed > 0.997) speed = 1;
     T += dt * speed;
-    const pTarget = mode === 'idle' ? 0 : 1;
+    const pTarget = mode === 'idle' && !busy ? 0 : 1;
     power += (pTarget - power) * Math.min(1, dt * 4.5);
     update(dt);
     if (looping) rafId = window.requestAnimationFrame(frame);
@@ -1005,25 +1002,37 @@
     mode = m;
     if (m === 'sending' && prev !== 'sending') {
       if (!REDUCE) pressClock = 0.001;
-      if (prev === 'idle') nextCardT = T + 0.7; // даём «нажать кнопку» до первой вакансии
-      else if (prev === 'paused' && nextCardT < T) nextCardT = T + 0.1;
     }
   }
 
   // ── Публичный API (общий для сцен площадок) ──────────────────────────────
-  function observerSync(el, root) {
-    const sentEl = (root || el).querySelector('#hbSent');
-    if (!sentEl) {
-      if (E && E.trayCount) E.trayCount.textContent = '0';
-      return;
-    }
-    const sync = () => {
-      const m = (sentEl.textContent || '').match(/\d+/);
-      if (E && E.trayCount) E.trayCount.textContent = m ? m[0] : '0';
-    };
-    sync();
-    sentObs = new MutationObserver(sync);
-    sentObs.observe(sentEl, { childList: true, characterData: true, subtree: true });
+  function info(d) {
+    if (!E || !d) return;
+    E.trayCount.textContent = d.limit ? d.sent + '/' + d.limit : String(d.sent || 0);
+    if (E.platenCut) E.platenCut.textContent = 'ОТСЕВ ' + (d.cut || 0);
+    lines(E.headSay, d.say, 7, 18);
+    lines(E.headHint, d.hint, 11, 12);
+    E.headSay.setAttribute('fill', d.warn ? '#ffc061' : '#bafdfa');
+    E.headHint.setAttribute('fill', d.warn ? '#ffd79a' : '#8fe0e6');
+  }
+  // Панель лазерной головы узкая: слова переносятся по строкам.
+  function lines(el, text, max, dy) {
+    if (!el) return;
+    const out = [];
+    String(text || '').split(' ').forEach(w => {
+      const k = out.length - 1;
+      if (k >= 0 && (out[k] + ' ' + w).length <= max) out[k] += ' ' + w; else out.push(w);
+    });
+    el.textContent = '';
+    out.forEach((t, i) => mk('tspan', { x: el.getAttribute('x'), dy: i ? dy : 0 }, el).textContent = t);
+  }
+  function verdicts(ok, cut) {
+    const add = [];
+    for (let i = 0; i < Math.min(ok, 4); i++) add.push(true);
+    for (let i = 0; i < Math.min(cut, 3); i++) add.push(false);
+    queue = queue.concat(add).slice(-6);
+    if (!jobs.length && nextCardT < T) nextCardT = T;
+    if (!looping && host && host.offsetWidth) startLoop();
   }
 
   function unmount() {
@@ -1043,15 +1052,17 @@
     mode = props.mode === 'sending' || props.mode === 'paused' ? props.mode : 'idle';
     approvedCount = props.approved0 || 0;
     rejectedCount = 0;
-    jobs = []; nextCardT = 0; speed = mode === 'sending' ? 1 : 0; power = mode === 'idle' ? 0 : 1; last = 0;
+    jobs = []; queue = []; nextCardT = 0; speed = mode === 'sending' ? 1 : 0; power = mode === 'idle' ? 0 : 1; last = 0;
 
     el.innerHTML = SVG + '<div class="fx" aria-hidden="true"></div>';
     svg = el.querySelector('svg.ls-svg');
     fx = el.querySelector('.fx');
     host = el.closest('.habr-card') || el;
     bind(host);
+    const fit = () => svg && svg.setAttribute('viewBox', host.clientWidth / Math.max(1, host.clientHeight) < 1.3 ? '545 36 690 685' : '56 36 1232 685');
+    fit();
+    if ('ResizeObserver' in window) { const ro = new ResizeObserver(fit); ro.observe(host); cleanup.push(() => ro.disconnect()); }
 
-    observerSync(el, host);
 
     if (!REDUCE) {
       const onMove = e => {
@@ -1066,14 +1077,13 @@
       cleanup.push(() => host && host.removeEventListener && host.removeEventListener('pointerleave', onLeave));
     }
 
-    if (mode === 'sending' && nextCardT === 0) nextCardT = 0.7;
     if (REDUCE) {
       // Статичный кадр: лист под вертикальным лучом; логика счётчиков идёт без анимации.
       power = 1; speed = 0;
       cutJob = { approved: true, t0: -0.62 };
       update(0);
       reducedTimer = setInterval(() => {
-        if (mode === 'sending') { T += 0.2; updateJobs(); }
+        if (queue.length || jobs.length) { T += 0.2; updateJobs(); }
       }, 200);
       return;
     }
@@ -1100,5 +1110,5 @@
     if (p.intervalMs !== undefined) props.intervalMs = p.intervalMs;
   }
 
-  window.HabrLaserStage = { mount, update: updateProps, unmount };
+  window.HabrLaserStage = { mount, update: updateProps, info, verdicts, unmount };
 })();
