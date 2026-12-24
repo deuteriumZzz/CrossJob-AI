@@ -9,10 +9,13 @@
 //   — звёзды, искры и созвездия мерцают, атмосферное свечение пульсирует;
 //   — песок течёт, пока агент правда работает; конверт падает в сундук только
 //     когда на сервере выросло число отправленных писем — verdicts(ok);
+//   — пока агент ищет, карточки сайтов по одной въезжают в верхний лоток;
+//   — пришёл ответ компании — replies(n): из сундука вверх вылетает
+//     светящийся конверт, надпись «ОТВЕТИЛИ» вспыхивает;
 //   — цифры выбиты на постаменте — info(): писем ушло и сколько ответили.
 //     Агент стоит — сцена стоит.
 //
-// Наружу: window.SitesHourglassStage = { mount, update, info, verdicts, unmount }.
+// Наружу: window.SitesHourglassStage = { mount, update, info, verdicts, replies, unmount }.
 (function () {
   'use strict';
 
@@ -333,6 +336,8 @@
   let upperBits = [], fallEnvs = [], bgCards = [], inCards = [], outEnvs = [];
   let motes = [], fxEnvs = [], burstSparks = [], rings = [], grains = [], arrivals = [];
   let chestSlots = [], chestFilled = 0, inputPtr = 0;
+  // ответы компаний — в реальном времени, даже когда агент стоит
+  let clock = 0, nextScan = 0, replyQ = 0, nextReply = 0, rep = [], repliedEl = null;
 
   function setT(el, v) { if (el) el.setAttribute('transform', v); }
   function setO(el, v) { if (el) el.setAttribute('opacity', v); }
@@ -890,6 +895,10 @@
     setTimeout(() => c.remove(), 1700);
   }
   function updateJobs() {
+    if (mode === 'sending' && !queue.length && !jobs.length && T >= nextScan) { // агент перебирает сайты
+      if (!REDUCE) triggerInputCard();
+      nextScan = T + 2.6;
+    }
     if (queue.length && T >= nextCardT) {
       jobs.push({ t0: T, approved: queue.shift(), decided: false, done: false, dueAt: 0 });
       if (!REDUCE) { triggerInputCard(); spawnArrival(); }
@@ -920,6 +929,40 @@
       }
     }
     if (jobs.some(j => j.done)) jobs = jobs.filter(j => !j.done);
+  }
+
+  // ── Ответ компании: из сундука вылетает светящийся конверт ─────────────────
+  function makeReply() {
+    const g = mk('g', { style: 'display:none' }, E.fx || svg);
+    mk('circle', { r: 46, fill: 'url(#hg-speck)', opacity: 0.85 }, g);
+    mk('rect', { x: -24, y: -16, width: 48, height: 32, rx: 4, fill: '#eafff2', stroke: '#7ef0b0', 'stroke-width': 2.4 }, g);
+    mk('path', { d: 'M-22-13 0 4l22-17', fill: 'none', stroke: '#5ad79a', 'stroke-width': 2.4, 'stroke-linejoin': 'round' }, g);
+    return { el: g, on: false };
+  }
+  function updateReplies(dt) {
+    if (replyQ > 0 && clock >= nextReply) {
+      let r = rep.find(x => !x.on);
+      if (!r) { r = makeReply(); rep.push(r); }
+      replyQ--; nextReply = clock + 1.1;
+      r.on = true; r.t0 = clock; r.side = Math.random() < 0.5 ? -1 : 1; r.el.style.display = '';
+      lid = 1; bump = 1; burstAt(674, 506, 10);
+      if (repliedEl) repliedEl.animate([{ fill: '#8dffc0' }, { fill: '#8dffc0', offset: 0.6 }, { fill: repliedEl.getAttribute('fill') || '#e9c27a' }], { duration: 1800 });
+    }
+    rep.forEach(r => {
+      if (!r.on) return;
+      const k = (clock - r.t0) / 1.7;
+      if (k >= 1) { r.on = false; r.el.style.display = 'none'; return; }
+      const e = 1 - Math.pow(1 - k, 2);
+      const x = 674 + r.side * (40 * Math.sin(Math.PI * k) + 70 * e), y = 506 - 430 * e;
+      setT(r.el, 'translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ') rotate(' + (r.side * (-12 + 20 * Math.sin(k * 9))).toFixed(1) + ') scale(' + (0.7 + 0.5 * Math.sin(Math.PI * Math.min(1, k * 1.4))).toFixed(3) + ')');
+      setO(r.el, (k < 0.1 ? k / 0.1 : k > 0.8 ? (1 - k) / 0.2 : 1).toFixed(3));
+    });
+  }
+  const repliesBusy = () => replyQ > 0 || rep.some(r => r.on) || lid > 0.01 || burstSparks.some(q => q.active) || rings.some(q => q.active);
+  function replies(n) {
+    replyQ = Math.min(4, replyQ + Math.min(n, 4));
+    if (nextReply < clock) nextReply = clock;
+    wake();
   }
 
   // ── Кадр ───────────────────────────────────────────────────────────────────
@@ -974,8 +1017,10 @@
     if (!actTarget && active < 0.002) active = 0;
     activeSlow += (active - activeSlow) * Math.min(1, dt * 4.2);
     T += dt * speed;
+    clock += dt;
+    updateReplies(dt);
     update(dt);
-    if (!target && speed === 0 && active === 0 && activeSlow < 0.002 && leverKick < 0.01) { stopLoop(); return; } // агент стоит — сцена стоит
+    if (!target && speed === 0 && active === 0 && activeSlow < 0.002 && leverKick < 0.01 && !repliesBusy()) { stopLoop(); return; } // агент стоит — сцена стоит
     if (looping) rafId = window.requestAnimationFrame(frame);
   }
 
@@ -1003,6 +1048,7 @@
   // ── Публичный API ──────────────────────────────────────────────────────────
   function unmount() {
     stopLoop();
+    clock = 0; replyQ = 0; rep = []; repliedEl = null; nextScan = 0;
     if (io) { io.disconnect(); io = null; }
     cleanup.forEach(fn => { try { fn(); } catch (e) {} });
     cleanup = [];
@@ -1023,6 +1069,7 @@
     fxHtml = el.querySelector('.si-fx');
     host = el.closest('.sites-card') || el;
     bind();
+    repliedEl = svg.querySelector('#si-replied');
 
     speed = mode === 'sending' ? 1 : 0;
     queue = []; nextCardT = 0;
@@ -1057,5 +1104,5 @@
     if (p.mode !== undefined) setMode(p.mode);
   }
 
-  window.SitesHourglassStage = { mount, update: updateProps, info, verdicts, unmount };
+  window.SitesHourglassStage = { mount, update: updateProps, info, verdicts, replies, unmount };
 })();

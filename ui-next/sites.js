@@ -12,7 +12,7 @@ function sitesCard() {
 }
 
 const SitesScene = (() => {
-  let root = null, timer = 0, prev = null;
+  let root = null, timer = 0, prev = null, prevReplied = null;
   const g = id => document.getElementById(id);
   function paint(o) {
     if (!root) return;
@@ -26,7 +26,8 @@ const SitesScene = (() => {
     st.update({ mode: state === 'run' ? 'sending' : 'idle' });
     st.info({ sent, replied });
     if (prev !== null && sent > prev) st.verdicts(sent - prev); // первая загрузка прошлое не проигрывает
-    prev = sent;
+    if (prevReplied !== null && replied > prevReplied) st.replies?.(replied - prevReplied); // пришёл ответ компании
+    prev = sent; prevReplied = replied;
   }
   async function refresh() {
     clearTimeout(timer);
