@@ -61,12 +61,12 @@ class HHSession:
 
     def status(self, config_dir: Path, since: int = 0) -> dict[str, Any]:
         saved = config_dir / "resumes.json"
-        resumes = (
-            json.loads(saved.read_text(encoding="utf-8"))
-            if saved.exists()
-            else None
-        )
-        with self._lock:
+        with self._lock:  # иначе вход уже «done», а резюме ещё не видны
+            resumes = (
+                json.loads(saved.read_text(encoding="utf-8"))
+                if saved.exists()
+                else None
+            )
             return {
                 **self._state,
                 "events": self._events[since:],
