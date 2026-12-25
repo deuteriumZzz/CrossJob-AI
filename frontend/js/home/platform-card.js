@@ -55,7 +55,8 @@ function platformCard(p) {
     else if (row.paused) { state = 'blocked'; say = 'ПРОВЕРКА'; hint = 'нажмите — снять'; }
     else if (running) { state = 'run'; say = 'ПОИСК…'; hint = 'нажмите — пауза'; }
     else if (limit && sent >= limit) { state = 'limit'; say = 'ЛИМИТ'; hint = 'до 00:00'; }
-    else if (row.status === 'error') { state = 'error'; say = 'СБОЙ'; hint = 'нажмите — ещё раз'; }
+    else if (row.status === 'error' && new Date((row.last_error || {}).until) > new Date()) { state = 'sleep'; say = 'ПАУЗА ДО ' + hm(row.last_error.until); hint = 'просит подождать'; }
+    else if (row.status === 'error' && (row.last_error || {}).kind !== 'wait') { state = 'error'; say = 'СБОЙ'; hint = 'нажмите — ещё раз'; }
     else if (row.schedule_enabled) {
       state = 'sleep';
       say = st.continuous_cycle_enabled ? 'ЖДУ ХОДА' : row.next_run ? 'СПЛЮ ДО ' + hm(row.next_run) : 'ЖДУ';

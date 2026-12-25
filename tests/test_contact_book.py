@@ -1,4 +1,5 @@
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 from backend.api import context
@@ -291,6 +292,31 @@ def test_dossier_reports_hunter_api_errors(monkeypatch):
     monkeypatch.setattr(dossier, "hunter_hr_contacts", raise_status(401))
     result = dossier.collect_dossier(card, hunter_key="")
     assert result["hunter_error"] == ""
+
+
+def test_error_text_is_plain_words_without_addresses():
+    url = "for url 'https://www.linkedin.com/jobs/search/?keywords=Python'"
+    for raw, words in (
+        (f"Redirect response '303 See Other' {url}", "перенаправила"),
+        (f"Client error '403 Forbidden' {url}", "не пустил"),
+        (f"Server error '502 Bad Gateway' {url}", "На стороне сайта"),
+        ("The read operation timed out", "не ответил вовремя"),
+        ("[Errno 8] nodename nor servname provided", "Нет связи"),
+        ("'NoneType' object has no attribute 'text'", "Внутренний сбой"),
+        ("GeekJob не ответил: https://geekjob.ru/x?a=1", "GeekJob не ответил"),
+    ):
+        got = errors_service.classify_error(raw)
+        assert words in got["summary"], raw
+        assert "http" not in got["summary"] and got["detail"] == raw
+
+
+def test_rate_limit_says_until_when():
+    raw = "LinkedIn returned HTTP 429, HTTP cooldown until 1798187520"
+    got = errors_service.classify_error(raw)
+    until = datetime.fromtimestamp(1798187520).astimezone()
+    assert got["kind"] == "wait" and got["until"] == until.isoformat()
+    assert f"Жду до {until:%H:%M}" in got["summary"]
+    assert "подождать" in errors_service.classify_error("HTTP 429")["summary"]
 
 
 def test_classify_error_does_not_mistake_stack_addresses_for_401():

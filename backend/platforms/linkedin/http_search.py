@@ -49,6 +49,11 @@ _last_request = 0.0
 _blocked_until = 0.0
 
 
+def _until(delay: float) -> str:
+    """Время конца паузы: из него карточка пишет «жду до 11:32»."""
+    return f"HTTP cooldown until {time.time() + delay:.0f}"
+
+
 def request_search_page(client: httpx.Client, params: dict) -> str:
     return _request_page(client, SEARCH_URL, params)
 
@@ -58,7 +63,9 @@ def _request_page(client: httpx.Client, url: str, params: dict) -> str:
     global _last_request, _blocked_until
     with _request_lock:
         if time.monotonic() < _blocked_until:
-            raise PlatformBlockedError("LinkedIn requests are cooling down")
+            raise PlatformBlockedError(
+                "LinkedIn: " + _until(_blocked_until - time.monotonic())
+            )
         time.sleep(
             max(0.0, _REQUEST_INTERVAL - (time.monotonic() - _last_request))
         )
@@ -73,11 +80,21 @@ def _request_page(client: httpx.Client, url: str, params: dict) -> str:
                 if response.status_code in (401, 403)
                 else response.headers.get("Retry-After")
             )
-            _blocked_until = time.monotonic() + retry_after_delay(retry_after)
+            delay = retry_after_delay(retry_after)
+            _blocked_until = time.monotonic() + delay
             note_rate_limit("linkedin", retry_after)
             raise PlatformBlockedError(
-                f"LinkedIn returned HTTP {response.status_code}"
+                f"LinkedIn returned HTTP {response.status_code}, "
+                + _until(delay)
             )
+        if (
+            int(params.get("start") or 0) > 0
+            and response.is_redirect
+            and response.headers.get("Location", "").startswith(url)
+        ):
+            # Страницы кончились: LinkedIn отправляет на первую (вживую
+            # 25.12). Это конец выдачи, а не сбой всего захода.
+            return ""
         response.raise_for_status()
         try:
             raise_if_blocked(response)

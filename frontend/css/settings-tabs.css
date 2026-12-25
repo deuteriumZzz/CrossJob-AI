@@ -297,7 +297,7 @@
 .sh-dist-meter i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #FF3B30, #FF7A45); }
 .sh-dist-status { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: #A5ABB8; min-width: 0; }
 .sh-dist-status span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sh-dist-status .sh-status-dot.err { background: #FF5B52; box-shadow: 0 0 0 3px rgba(255, 91, 82, .12); }
+.sh-status-dot.err { background: #FF5B52; box-shadow: 0 0 0 3px rgba(255, 91, 82, .12); }
 .sh-dist-next { font-size: 11px; color: #7F8595; line-height: 1.3; }
 
 /* HH tab */
@@ -488,6 +488,13 @@
 .sh-ph-main { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 3px; }
 .sh-ph-main b { color: var(--sh-text); font: 650 15px/1.25 var(--f); letter-spacing: -.01em; }
 .sh-ph-main small { display: inline-flex; align-items: center; gap: 7px; color: var(--sh-text-3); font: 450 11.5px/1.35 var(--f); }
+.sh-ph-main small { overflow-wrap: anywhere; }
+.sh-ph-err {
+  flex: 1 1 100%; display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 9px 12px;
+  border: 1px solid rgba(255, 159, 10, .28); border-radius: 10px; background: rgba(255, 159, 10, .08);
+  color: var(--sh-text); font: 450 12px/1.45 var(--f); overflow-wrap: anywhere;
+}
+.sh-ph-err svg { flex: none; margin-top: 1px; color: #FF9F0A; }
 .sh-ph-today { display: grid; grid-template-columns: auto auto auto; align-items: center; gap: 4px 8px; }
 .sh-ph-k { grid-column: 1 / -1; color: var(--sh-text-3); font: 600 11px/1 var(--fm); letter-spacing: .08em; text-transform: uppercase; }
 .sh-ph-num { color: var(--sh-text-2, #B9BECA); font-size: 12px; }

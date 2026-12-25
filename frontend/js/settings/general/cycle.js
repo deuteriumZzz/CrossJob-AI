@@ -60,6 +60,10 @@ export function sourceState(id) {
   else if (enabled) {
     const raw = isHH ? 'ok' : stRow.status;
     if (raw === 'ok') { stateWord = 'работает'; stateKind = 'ok'; }
+    else if (raw === 'error' && (stRow.last_error || {}).kind === 'wait') {
+      const until = new Date(stRow.last_error.until), wait = until > new Date();
+      stateWord = wait ? 'пауза до ' + until.toTimeString().slice(0, 5) : 'ждёт хода'; stateKind = wait ? 'warn' : 'ok';
+    }
     else if (raw === 'error') { stateWord = 'ошибка'; stateKind = 'err'; }
     else if (raw === 'blocked' || stRow.paused) { stateWord = 'пауза'; stateKind = 'warn'; }
     else { stateWord = 'ещё не запускалась'; }
@@ -71,6 +75,7 @@ export function sourceState(id) {
     isHH, connected, enabled, limit, applied, override, continuous, stateWord, stateKind, nextText,
     overrideVal: override ? (src.daily_application_limit ?? limit) : '',
     togglePath: isHH ? 'hh.schedule.apply' : 'sources.' + id + '.schedule_enabled',
+    waiting: stateKind === 'warn' && (stRow.last_error || {}).kind === 'wait',
     errTitle: stRow.last_error && (stRow.last_error.summary || stRow.last_error) || '',
     usedPct: limit ? Math.min(100, Math.round(applied / limit * 100)) : 0
   };

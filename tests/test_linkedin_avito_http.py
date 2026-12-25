@@ -42,7 +42,9 @@ def test_linkedin_block_stops_request(status, monkeypatch):
     monkeypatch.setattr(
         http_search,
         "time",
-        SimpleNamespace(monotonic=lambda: 100.0, sleep=lambda _: None),
+        SimpleNamespace(
+            monotonic=lambda: 100.0, time=lambda: 1000.0, sleep=lambda _: None
+        ),
     )
     monkeypatch.setattr(http_search, "_blocked_until", 0.0)
     monkeypatch.setattr(http_search, "_last_request", 0.0)
@@ -50,9 +52,10 @@ def test_linkedin_block_stops_request(status, monkeypatch):
     client.get.return_value = httpx.Response(
         status, request=httpx.Request("GET", "https://www.linkedin.com")
     )
-    with pytest.raises(PlatformBlockedError):
+    end = 1000 + (3600 if status == 403 else 900)
+    with pytest.raises(PlatformBlockedError, match=f"cooldown until {end}"):
         request_search_page(client, {"keywords": "Python"})
-    with pytest.raises(PlatformBlockedError):
+    with pytest.raises(PlatformBlockedError, match=f"cooldown until {end}"):
         request_search_page(client, {"keywords": "Python"})
     assert client.get.call_count == 1
 
@@ -197,3 +200,54 @@ def test_linkedin_newest_first_is_sorted_by_us(monkeypatch):
 
     assert ids("DD") == ["2", "3", "1"]
     assert ids("") == ["1", "2", "3"]
+
+
+def _linkedin_card(job_id):
+    return (
+        f'<div class="base-card" data-entity-urn="urn:li:jobPosting:{job_id}">'
+        '<h3 class="base-search-card__title">Python developer</h3>'
+        f'<h4 class="base-search-card__subtitle">Co {job_id}</h4></div>'
+    )
+
+
+def test_linkedin_end_of_results_and_single_failures(monkeypatch):
+    """Страницы кончились — редирект на первую; снятая вакансия и упавший
+    регион не срывают весь заход (вживую 25.12)."""
+    from backend.platforms.linkedin.source import LinkedInSource
+
+    monkeypatch.setattr(
+        http_search,
+        "time",
+        SimpleNamespace(monotonic=lambda: 100.0, sleep=lambda _: None),
+    )
+    monkeypatch.setattr(http_search, "_blocked_until", 0.0)
+
+    def answer(request):
+        url = request.url
+        if "/jobs/view/" in url.path:
+            gone = url.path.endswith("/11/")
+            return httpx.Response(404 if gone else 200, text="<p></p>")
+        if url.params.get("geoId") == "91000000":
+            return httpx.Response(500)
+        if url.params["start"] != "0":
+            first = f"{http_search.SEARCH_URL}?start=0"
+            return httpx.Response(303, headers={"Location": first})
+        return httpx.Response(
+            200, text=_linkedin_card(11) + _linkedin_card(12)
+        )
+
+    real = httpx.Client
+    monkeypatch.setattr(
+        "backend.platforms.linkedin.source.httpx.Client",
+        lambda **k: real(transport=httpx.MockTransport(answer), **k),
+    )
+    preferences = {
+        "positions": ["Python"],
+        "linkedin": {"locations": ["European Union", "United States"]},
+    }
+    jobs = LinkedInSource(None).search(preferences)
+    assert [job.external_id for job in jobs] == ["12"]
+
+    preferences["linkedin"]["locations"] = ["European Union"]
+    with pytest.raises(httpx.HTTPStatusError):  # не вышло нигде — это сбой
+        LinkedInSource(None).search(preferences)

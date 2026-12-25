@@ -106,12 +106,13 @@ const TAB_SOURCE = { hh: 'headhunter', habr: 'habr_career', linkedin: 'linkedin'
 function platformHead(tab) {
   const cfg = PLATFORM_GATE_META[tab] || {};
   const id = TAB_SOURCE[tab];
-  let sub, toggle, today = '', kind = 'ok';
+  let sub, toggle, today = '', err = '', kind = 'ok';
   if (id) {
     const s = sourceState(id);
     kind = s.enabled ? (s.stateKind || 'ok') : 'off';
     const extra = platformAccountLabel(tab);
-    sub = (s.enabled ? s.stateWord + (s.stateKind === 'err' && s.errTitle ? ': ' + s.errTitle : '') : 'не откликается') + (extra ? ' · ' + extra : '') + (s.enabled ? ' · следующий ход: ' + s.nextText : '');
+    sub = (s.enabled ? s.stateWord : 'не откликается') + (extra ? ' · ' + extra : '') + (s.enabled ? ' · следующий ход: ' + s.nextText : '');
+    if ((kind === 'err' || s.waiting) && s.errTitle) err = '<p class="sh-ph-err">' + shUI('info', 14) + '<span>' + h(s.errTitle) + '</span></p>';
     toggle = { path: s.togglePath, on: s.enabled };
     today = '<div class="sh-ph-today"><span class="sh-ph-k">Сегодня</span>' +
       '<span class="sh-ph-num mono"><b>' + h(s.applied) + '</b> из</span>' + sourceLimitInput(id, s) +
@@ -128,7 +129,7 @@ function platformHead(tab) {
     today +
     '<label class="sh-ph-switch"><span>Площадка работает</span><button type="button" class="sh-switch" role="switch" aria-checked="' + (toggle.on ? 'true' : 'false') + '" aria-label="Площадка работает" data-sh-toggle="' + h(toggle.path) + '"><i></i></button></label>' +
     (id && id !== 'headhunter' ? '<label class="sh-ph-switch"><span>Отправлять отклики</span><button type="button" class="sh-switch" role="switch" aria-checked="' + (HUB.snap.sources[id]?.auto_apply ? 'true' : 'false') + '" aria-label="Отправлять отклики" data-sh-toggle="sources.' + h(id) + '.auto_apply"><i></i></button></label>' : '') +
-    '<button type="button" class="sh-btn ghost sm" data-sh-action="platform-logout" data-tab="' + h(tab) + '">' + shUI('logout', 13) + '<span>Выйти</span></button>' +
+    '<button type="button" class="sh-btn ghost sm" data-sh-action="platform-logout" data-tab="' + h(tab) + '">' + shUI('logout', 13) + '<span>Выйти</span></button>' + err +
     '</section>';
 }
 
