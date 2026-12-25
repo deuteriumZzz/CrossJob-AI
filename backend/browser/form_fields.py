@@ -299,6 +299,13 @@ _PROFILE_FIELDS = (
         r"years of (relevant )?experience|сколько лет опыта|опыт работы.*лет|стаж",
     ),
 )
+# «Сколько лет опыта с GitHub Copilot» — вопрос об опыте, а не ссылка на
+# профиль (вживую 25.12 в поле ушла ссылка).
+_SITES = ("linkedin", "github", "telegram")
+_ABOUT_SKILL = re.compile(
+    r"how many|years|experience|copilot|github actions|сколько|опыт|стаж",
+    re.I,
+)
 _PROFILE_WORDS = (
     "city",
     "salary",
@@ -482,6 +489,8 @@ def known_answers(
                 (k for k, pat in _PROFILE_FIELDS if re.search(pat, label)), ""
             )
         )
+        if key in _SITES and _ABOUT_SKILL.search(label):
+            continue
         if key == "first" and not has_last:
             key = "full"  # одно поле «Имя» на форме — это имя и фамилия
         value = str(values.get(key) or "").strip()

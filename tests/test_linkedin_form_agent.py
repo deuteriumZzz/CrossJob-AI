@@ -433,3 +433,48 @@ def test_linkedin_form_asking_for_documents_is_dropped(tmp_path):
     with patch.object(LinkedInFormAgent, "read", lambda *a: [q]):
         agent.fill_step(None, None, JOB, [])
     assert agent.documents == ["Passport number"] and not agent.step
+
+
+def test_unknown_language_and_github_copilot_are_answered_honestly(tmp_path):
+    """Вживую 25.12: «разговорный немецкий», которого нет в резюме, стоял в
+    поле, а в «сколько лет с GitHub Copilot» ушла ссылка на профиль."""
+
+    def level(i, label, had=True):
+        options = ["None", "Conversational", "Professional"]
+        return dict(
+            i=i,
+            kind="select",
+            type="",
+            label=label,
+            options=options,
+            required=True,
+            hint="",
+            had=had,
+            max=0,
+        )
+
+    german = "What is your level of proficiency in German?"
+    questions = [
+        level(0, german),
+        level(1, "What is your level of proficiency in English?"),
+        level(2, "Do you live in Germany?"),
+        {
+            **level(3, "How many years with GitHub Copilot?", had=False),
+            "kind": "text",
+            "options": [],
+        },
+        {**level(4, "GitHub", had=False), "kind": "text", "options": []},
+    ]
+    agent = make(tmp_path)
+    agent._person["github"] = "https://github.com/ivan"
+    assert agent._own(questions) == {
+        0: ("None", 100),
+        4: ("https://github.com/ivan", 100),
+    }
+    with patch.object(LinkedInFormAgent, "shown", lambda *a: "Conversational"):
+        todo = agent._unanswered(None, questions, {})
+    assert [q["i"] for q in todo] == [0, 3, 4]  # и подставленное LinkedIn
+    agent.resume_text += "\nGerman — B1"
+    assert 0 not in agent._own(questions)
+    mine = make(tmp_path, learned={german: "Professional"})
+    assert mine._own(questions)[0] == ("Professional", 100)

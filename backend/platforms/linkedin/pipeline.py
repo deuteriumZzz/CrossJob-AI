@@ -155,6 +155,9 @@ def search_and_apply_linkedin(
         )
         profile.salary_expectations.salary_range_usd = salary
         profile_text = f"{profile}{candidate_profile.profile_text(hh_folder, abroad=True)}"
+        # опыт с ИИ-инструментами вы указали там, в резюме его может не быть
+        if bonus := (parameters.get("telegram") or {}).get("role_bonus"):
+            profile_text += f"\n- Ещё о себе: {bonus}"
         daily_limit = randomized_daily_limit(
             effective_linkedin_daily_limit(parameters)
         )

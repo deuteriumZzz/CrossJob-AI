@@ -43,6 +43,38 @@ _HUMAN_ONLY = re.compile(
 )
 _CITY = re.compile(r"\bcity\b|^(?:current )?location", re.I)
 _YEARS = re.compile(r"how many years|years of|number of years", re.I)
+# Уровень языка; русский и английский — в резюме и анкете, их решает ИИ.
+_LANGUAGE_LEVEL = re.compile(
+    r"proficien|fluen|\bspeak|\blevel\b|command of|knowledge of|\blanguage",
+    re.I,
+)
+_LANGUAGES = {
+    "german": "немецк",
+    "french": "французск",
+    "spanish": "испанск",
+    "italian": "итальянск",
+    "portuguese": "португальск",
+    "dutch": "нидерландск",
+    "polish": "польск",
+    "czech": "чешск",
+    "ukrainian": "украинск",
+    "romanian": "румынск",
+    "hungarian": "венгерск",
+    "greek": "греческ",
+    "turkish": "турецк",
+    "hebrew": "иврит",
+    "arabic": "арабск",
+    "swedish": "шведск",
+    "norwegian": "норвежск",
+    "danish": "датск",
+    "finnish": "финск",
+    "japanese": "японск",
+    "chinese": "китайск",
+    "mandarin": "китайск",
+    "korean": "корейск",
+    "hindi": "хинди",
+}
+_NO_LANGUAGE = re.compile(r"^(?:none|no|not)\b|^n/?a$", re.I)
 _RESUME_OPTION = re.compile(r"\.(?:pdf|docx?)\b", re.I)
 
 # Видимые ошибки формы и поле, к которому каждая относится: сообщение стоит
@@ -108,7 +140,10 @@ _PROMPT = (
     "options joined with ' | '; check — yes or no; combo — the option as it "
     "is most likely written; text — free text within the limit.\n"
     "'How many years' — one whole number, digits only; a technology missing "
-    "from the resume is 0. Pay: take the numbers only "
+    "from the facts is 0, but one the candidate names anywhere in them is "
+    "never 0: count the years of the jobs or projects that use it, at least "
+    "1. A language missing from the facts is not spoken. Pay: take the "
+    "numbers only "
     "from 'Expected pay', in the currency and period the question asks for; "
     "in a list choose the range that contains them; never convert yourself "
     "and never state the current pay. For a cover letter, motivation or 'why this role' "
@@ -196,7 +231,11 @@ class LinkedInFormAgent:
             if i not in texts or not has_cyrillic(value)
         }
         for q in questions:
-            if (
+            if (no := self._no_language(q)) and form_fields.norm(
+                q["label"]
+            ) not in {form_fields.norm(k) for k in self.learned}:
+                out[q["i"]] = (no, 100)
+            elif (
                 q["kind"] == "select"
                 and sum("(+" in o for o in q["options"]) > 50
             ):
@@ -442,6 +481,22 @@ class LinkedInFormAgent:
             )
         )
 
+    def _no_language(self, q: dict) -> str:
+        """Вариант «не владею», если спрашивают язык, которого нет в ваших
+        данных (вживую 25.12 ушёл «разговорный немецкий»)."""
+        label = q["label"].lower()
+        facts = f"{self.resume_text} {self.profile_text}".lower()
+        asked = [w for w in _LANGUAGES if re.search(rf"\b{w}\b", label)]
+        if (
+            q["kind"] not in ("select", "one")
+            or not asked
+            or not _LANGUAGE_LEVEL.search(label)
+            or re.search(r"\b(?:english|russian)\b", label)
+            or any(w in facts or _LANGUAGES[w] in facts for w in asked)
+        ):
+            return ""
+        return next((o for o in q["options"] if _NO_LANGUAGE.search(o)), "")
+
     def _foreign_city(self, q: dict, value: str) -> bool:
         """Город, которого нет ни в резюме, ни в анкете: LinkedIn подставляет
         свой (вживую 24.12 — Бали при Мурманске в резюме)."""
@@ -463,7 +518,7 @@ class LinkedInFormAgent:
             or self._foreign_city(q, self.shown(driver, q["i"]))
             or (
                 q["i"] in mine
-                and _overrides(q, self.learned)
+                and (_overrides(q, self.learned) or self._no_language(q))
                 and not form_fields.same(
                     mine[q["i"]][0], self.shown(driver, q["i"])
                 )
