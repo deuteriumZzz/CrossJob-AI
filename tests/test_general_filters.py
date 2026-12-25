@@ -545,3 +545,41 @@ def test_two_levels_reach_every_platform_in_its_own_way():
     assert F.avito_experience(own) == "over_1_year"
     assert F.hh_experience_queue(own) == hh
     assert F.linkedin_search_params(own) == F.linkedin_search_params(both)
+
+
+@pytest.mark.parametrize(
+    "text, why",
+    [
+        ("This role requires an in-office presence 2-3 days a week", "офис"),
+        ("Location: Stamford, CT (4 Days Onsite)", "офис"),
+        ("collaborate in a hybrid work environment", "офис"),
+        ("This is not a remote role. Work onsite in Dallas", "офис"),
+        ("6-9 years of software engineering experience", "от 6 лет"),
+        ("5+ years of professional development experience", "от 5 лет"),
+        ("Remote or hybrid work, you choose", ""),
+        ("Fully remote. Optional hybrid schedule in Berlin", ""),
+        ("Building RAG solutions (hybrid search, reranking, chunking)", ""),
+        ("Python Developer | Princeton, NJ (Hybrid) We are", "офис"),
+        ("Location: Dallas,TX(Onsite) Experience: Python", "офис"),
+        ("Experience with hybrid cloud and hybrid workloads", ""),
+        ("2–8 years of professional experience in backend", ""),
+        ("Over the last 20+ years, our company grew. Experience Python", ""),
+        ("Our team has 15 years of combined experience", ""),
+        ("Preferred: 3+ years of Python experience", ""),
+    ],
+)
+def test_plain_text_says_office_or_too_many_years(text, why):
+    found = F.text_breaks_filters(text, {"remote": True}, 22)
+    assert (why in found) if why else found == ""
+
+
+def test_years_limit_follows_the_resume():
+    text = "6+ years of professional experience"
+    assert "около 2" in F.text_breaks_filters(text, {}, 22)
+    assert not F.text_breaks_filters(text, {}, 48)  # четыре года — решит ИИ
+    assert not F.text_breaks_filters(text, {}, None)  # стаж неизвестен
+
+
+def test_office_is_fine_when_it_is_chosen():
+    text = "collaborate in a hybrid work environment"
+    assert not F.text_breaks_filters(text, {"remote": True, "hybrid": True})

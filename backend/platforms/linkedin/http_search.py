@@ -20,6 +20,13 @@ from backend.platforms.common.request_pacing import (
 )
 
 SEARCH_URL = "https://www.linkedin.com/jobs/search/"
+# Первая страница отдаёт сразу 60 вакансий, дальше сайт при прокрутке
+# догружает по 10 отсюда (сверено вживую 25.12: есть и после 300-й).
+MORE_URL = (
+    "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
+)
+FIRST_PAGE = 60
+MORE_PAGE = 10
 _WORK_TYPE_LABELS = {"1": "on-site", "2": "remote", "3": "hybrid"}
 # Новая выдача (1.11) молча выбрасывает текстовый location=… и ищет у
 # локации профиля (Индонезия) — регион понимает только как geoId.
@@ -41,7 +48,6 @@ _GEO_IDS = {
     "uae": "104305776",
     "singapore": "102454443",
 }
-PAGE_SIZE = 25
 
 _REQUEST_INTERVAL = 12.0
 _request_lock = threading.Lock()
@@ -55,7 +61,8 @@ def _until(delay: float) -> str:
 
 
 def request_search_page(client: httpx.Client, params: dict) -> str:
-    return _request_page(client, SEARCH_URL, params)
+    url = MORE_URL if params.get("start") else SEARCH_URL
+    return _request_page(client, url, params)
 
 
 def _request_page(client: httpx.Client, url: str, params: dict) -> str:
@@ -87,14 +94,10 @@ def _request_page(client: httpx.Client, url: str, params: dict) -> str:
                 f"LinkedIn returned HTTP {response.status_code}, "
                 + _until(delay)
             )
-        if (
-            int(params.get("start") or 0) > 0
-            and response.is_redirect
-            and response.headers.get("Location", "").startswith(url)
+        if int(params.get("start") or 0) > 0 and (
+            response.is_redirect or response.status_code in (400, 404)
         ):
-            # Страницы кончились: LinkedIn отправляет на первую (вживую
-            # 25.12). Это конец выдачи, а не сбой всего захода.
-            return ""
+            return ""  # страницы кончились — это не сбой всего захода
         response.raise_for_status()
         try:
             raise_if_blocked(response)
@@ -158,8 +161,13 @@ def parse_public_cards(html: str, work_types: str = "") -> list[Job]:
 
 
 def search_public_jobs(
-    client: httpx.Client, position: str, location: str, preferences: dict
+    client: httpx.Client,
+    position: str,
+    location: str,
+    preferences: dict,
+    page: int = 0,
 ) -> list[Job]:
+    """Одна страница выдачи — один запрос; дальше последней пусто."""
     params = {"keywords": position, **linkedin_search_params(preferences)}
     geo_id = _GEO_IDS.get(location.strip().lower())
     if geo_id or not location:
@@ -168,25 +176,9 @@ def search_public_jobs(
         params["geoId"] = location
     else:
         params["location"] = location
-    configured = (preferences.get("linkedin") or {}).get(
-        "pages_per_location", 3
-    )
-    try:
-        pages = max(1, min(int(configured), 3))
-    except (ValueError, TypeError):
-        pages = 3
-    jobs: list[Job] = []
-    seen: set[str] = set()
-    for page in range(pages):
-        page_params = {**params, "start": page * PAGE_SIZE}
-        found = parse_public_cards(
-            request_search_page(client, page_params), params.get("f_WT", "")
-        )
-        new = [job for job in found if job.external_id not in seen]
-        if not new:
-            break
-        seen.update(job.external_id for job in new)
-        jobs.extend(new)
+    start = FIRST_PAGE + (page - 1) * MORE_PAGE if page else 0
+    html = request_search_page(client, {**params, "start": start})
+    jobs = parse_public_cards(html, params.get("f_WT", ""))
     if params.get("sortBy") == "DD":
         # без входа LinkedIn порядок не меняет (вживую 24.12) — сами
         jobs.sort(key=lambda job: job.posted_at, reverse=True)

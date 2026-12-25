@@ -264,6 +264,81 @@ def title_breaks_filters(title: str, preferences: dict) -> bool:
     )
 
 
+# Офис считаем явным, только когда так сказано о самой работе: «hybrid cloud»,
+# «(hybrid search, …)» и «onsite interview» — не про формат.
+_OFFICE_TEXT = re.compile(
+    r"\bhybrid[ -](?:work(?!load|flow)\w*|schedule|role|position|office|"
+    r"arrangement|setup)\b|\(\s*(?:hybrid|on-?site)\s*(?:[),;/|–-]|\d)|"
+    r"\b(?:days?|times?)(?: (?:a|per|each) week)? "
+    r"(?:on-?site|in[- ](?:the |our |person|office))|"
+    r"\b(?:work|working|be) on-?site\b|\bin-office (?:presence|role|position)|"
+    r"\b(?:on-?site|in-office|office-based) (?:role|position|job|work)\b|"
+    r"\b(?:location|work (?:mode|model|type|arrangement|setting)) ?: ?"
+    r"(?:hybrid|on-?site)\b",
+    re.I,
+)
+_NO_REMOTE = re.compile(
+    r"\b(?:no|not|isn.t|without)(?: \w+){0,3} remote(?:ly)?\b", re.I
+)
+_REMOTE_TEXT = re.compile(
+    r"\bremotely\b|\b(?:fully|100%|completely|entirely|or|/) ?-?remote\b|"
+    r"\bremote(?:[ -](?:first|friendly|role|position|job|work|option|eligible)"
+    r"\b| ?(?:/|,|or\b))|: ?remote\b|\(\s*remote\b",
+    re.I,
+)
+# Просят на столько лет больше, чем есть, — мимо; меньший разрыв решает ИИ.
+YEARS_GAP = 3
+_YEARS_TEXT = re.compile(
+    r"(?<![\d.,$€£])(\d{1,2}) ?(?:\+|(?:-|–|—|to) ?\d{1,2} ?\+?|or more)? ?"
+    r"(?:years?|yrs?)\b[^.;\n]{0,60}?\bexperience\b",
+    re.I,
+)
+# «наша команда с 20 годами опыта» и «будет плюсом» — не требование
+_NOT_REQUIRED = re.compile(
+    r"\b(?:our|we|we.ve|us|team|combined|collective|company|preferred|"
+    r"preferably|ideally|nice to have|a plus|bonus)\b",
+    re.I,
+)
+
+
+def text_breaks_filters(
+    description: str, preferences: dict, months: Optional[int] = None
+) -> str:
+    """Почему вакансия мимо, если это прямо написано в английском тексте:
+    офис или гибрид при «Только удалённо», опыта просят на YEARS_GAP лет
+    больше, чем months — стаж в профессии из резюме (None — неизвестен, не
+    судим). Сомнение — в пользу вакансии, её посмотрит нейросеть."""
+    if remote_only(preferences):
+        text = _NO_REMOTE.sub(" ", description)
+        office = _OFFICE_TEXT.search(text)
+        if office and not _REMOTE_TEXT.search(text):
+            return f"Нужно ходить в офис: «{_around(text, office)}»"
+    if months is None:
+        return ""
+    years = (months + 6) // 12  # 1 год 10 мес. — это около двух лет
+    for found in _YEARS_TEXT.finditer(description):
+        before = description[max(0, found.start() - 40) : found.start()]
+        before = re.split(r"[.;:\n]", before)[-1]
+        if int(found[1]) >= years + YEARS_GAP and not _NOT_REQUIRED.search(
+            before + found[0]
+        ):
+            return f"Просят опыт от {found[1]} лет, в резюме " + (
+                f"около {years}" if years else "меньше года"
+            )
+    return ""
+
+
+def _around(text: str, found: re.Match) -> str:
+    """Кусок текста вокруг находки целыми словами — человеку для проверки."""
+    piece = text[max(0, found.start() - 30) : found.end() + 30]
+    words = piece.split()
+    if found.start() > 30:
+        words = words[1:]
+    if found.end() + 30 < len(text):
+        words = words[:-1]
+    return " ".join(words)
+
+
 # Поиск сайтов нечёткий: «Python Developer» приносит и Java, и 1С.
 _TECHNOLOGY = re.compile(
     r"(?<![\w.+#])(python|javascript|typescript|java|golang|go|php|ruby|rust|"
@@ -277,6 +352,21 @@ _SAME_TECHNOLOGY = {"golang": "go", "1c": "1с", "node.js": "node"}
 def _technologies(text: str) -> set[str]:
     found = {t.lower() for t in _TECHNOLOGY.findall(text)}
     return {_SAME_TECHNOLOGY.get(t, t) for t in found}
+
+
+def title_rank(title: str, positions: list[str]) -> int:
+    """Насколько название похоже на искомые должности: больше — читаем
+    раньше. Чужая технология без своей («Java Developer») тянет вниз."""
+
+    def plain(text: str) -> str:
+        return re.sub(r"\b(?:django|fastapi|flask)\b", "python", text.lower())
+
+    title, wanted = plain(title), plain(" ".join(positions))
+    words = set(re.findall(r"[^\W\d_]{2,}", title))
+    rank = 2 * len(words & set(re.findall(r"[^\W\d_]{2,}", wanted)))
+    if _technologies(title) and misses_technology(title, wanted):
+        rank -= 3
+    return rank
 
 
 def misses_technology(text: str, position: str) -> bool:

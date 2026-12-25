@@ -1,9 +1,11 @@
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import httpx
 import pytest
 
+from backend.jobs.job import Job
 from backend.platforms.avito import search as avito_search
 from backend.platforms.avito import source as avito_source
 from backend.platforms.common.block_detection import PlatformBlockedError
@@ -251,3 +253,161 @@ def test_linkedin_end_of_results_and_single_failures(monkeypatch):
     preferences["linkedin"]["locations"] = ["European Union"]
     with pytest.raises(httpx.HTTPStatusError):  # не вышло нигде — это сбой
         LinkedInSource(None).search(preferences)
+
+
+def test_linkedin_queue_survives_a_block(monkeypatch, tmp_path):
+    """Отказ 429 посреди хода не теряет прочитанное, а поиск не повторяется,
+    пока очередь не разобрана (вживую 25.12)."""
+    from backend.jobs.applied_log import AppliedLog
+    from backend.platforms.linkedin import source
+
+    calls = []
+    block_at = [5]
+
+    def search(client, position, location, preferences, page):
+        calls.append(location)
+        if page:
+            return []
+        shift = 0 if location == "United States" else 100
+        return [
+            Job(
+                role="Python developer",
+                company=f"Co {shift + n}",
+                source="linkedin",
+                external_id=str(shift + n),
+                link=f"https://www.linkedin.com/jobs/view/{shift + n}/",
+            )
+            for n in range(1, 8)
+        ]
+
+    def read(client, job):
+        calls.append(job.external_id)
+        if len(calls) == block_at[0]:
+            raise PlatformBlockedError("HTTP 429")
+        return replace(job, description="Python")
+
+    monkeypatch.setattr(source, "search_public_jobs", search)
+    monkeypatch.setattr(source, "load_public_description", read)
+    preferences = {
+        "outputFileDirectory": tmp_path,
+        "positions": ["Python"],
+        "linkedin": {"locations": ["United States", "European Union"]},
+    }
+
+    def turn():
+        calls.clear()
+        jobs = source.LinkedInSource(None).search(preferences)
+        return [job.external_id for job in jobs]
+
+    with pytest.raises(PlatformBlockedError):
+        turn()
+    assert calls == ["United States", "European Union", "1", "2", "3"]
+    block_at[0] = 0
+    assert turn() == ["1", "2"] and calls == []  # без запросов
+
+    log = AppliedLog(tmp_path / "applied_log.json")
+    for n in (1, 2):
+        job = Job(source="linkedin", external_id=str(n), company=f"Co {n}")
+        log.record(job, "", "", "skipped_low_fit", 1, [])
+    # листаем дальше, обе страны кончились — остаток хода на чтение
+    assert turn() == ["3", "4", "5", "6", "7", "101"]
+    assert calls[:2] == ["United States", "European Union"]
+
+
+def test_linkedin_collects_many_and_reads_the_best_first(
+    monkeypatch, tmp_path
+):
+    """Одна страница — 60 вакансий, дальше по 10; повторы, компании с
+    откликом и явно чужие отпадают до чтения, лучшие по названию первыми."""
+    from backend.jobs.applied_log import AppliedLog
+    from backend.platforms.linkedin import source
+
+    def card(n, title, company, place="Spain"):
+        return (
+            f'<div class="base-card" data-entity-urn="urn:li:jobPosting:{n}">'
+            f'<h3 class="base-search-card__title">{title}</h3>'
+            f'<h4 class="base-search-card__subtitle">{company}</h4>'
+            f'<span class="job-search-card__location">{place}</span></div>'
+        )
+
+    pages = {
+        "0": card(1, "Software Engineer", "A", "Austin, TX")
+        + card(2, "Java Developer", "B")
+        + card(3, "Python Engineer - Secret Clearance", "C")
+        + card(4, "Développeur Python", "D")
+        + card(5, "Python Developer", "Applied")
+        + card(6, "Python Developer", "E", "Madrid, Spain")
+        + card(7, "Python Developer", "E", "Seville, Spain")
+        + card(9, "Django Developer (Remote)", "G"),
+        "60": card(8, "Remote Python Developer", "F"),
+    }
+    urls = []
+
+    def answer(request):
+        urls.append(request.url)
+        if "/jobs/view/" in request.url.path:
+            text = '<div class="description__text">Python</div>'
+        else:
+            text = pages.get(request.url.params["start"], "")
+        return httpx.Response(200, text=text)
+
+    monkeypatch.setattr(
+        http_search,
+        "time",
+        SimpleNamespace(
+            monotonic=lambda: 100.0, sleep=lambda _: None, time=lambda: 0.0
+        ),
+    )
+    monkeypatch.setattr(http_search, "_blocked_until", 0.0)
+    monkeypatch.setattr(http_search, "wait_before_request", lambda _: None)
+    real = httpx.Client
+    monkeypatch.setattr(
+        source.httpx,
+        "Client",
+        lambda **k: real(transport=httpx.MockTransport(answer), **k),
+    )
+    log = AppliedLog(tmp_path / "applied_log.json")
+    done = Job(source="linkedin", external_id="77", company="Applied")
+    log.record(done, "", "", "applied", 9, [])
+    jobs = source.LinkedInSource(None).search(
+        {
+            "outputFileDirectory": tmp_path,
+            "positions": ["Python Developer"],
+            "remote": True,
+            "apply_once_at_company": True,
+            "linkedin": {"locations": ["Spain"]},
+        }
+    )
+    assert [job.external_id for job in jobs][:3] == ["9", "8", "6"]
+    assert {job.external_id for job in jobs} <= {"9", "8", "6", "1", "2"}
+    assert [url.path for url in urls[:2]] == [
+        "/jobs/search/",
+        "/jobs-guest/jobs/api/seeMoreJobPostings/search",
+    ]
+    assert [url.params["start"] for url in urls[:2]] == ["0", "60"]
+
+
+def test_linkedin_asks_for_remote_and_level_in_words(monkeypatch, tmp_path):
+    """Без входа LinkedIn не учитывает f_WT и f_E: пишем это словами. Страны
+    внутри одного запроса идут по порядку из настроек."""
+    from backend.platforms.linkedin import source
+
+    asked = []
+
+    def pages(client, params):
+        asked.append((params["keywords"], params["geoId"]))
+        return ""
+
+    monkeypatch.setattr(http_search, "request_search_page", pages)
+    preferences = {
+        "outputFileDirectory": tmp_path,
+        "positions": ["Python"],
+        "levels": ["junior", "middle"],
+        "remote": True,
+        "linkedin": {"locations": ["United States", "Worldwide"]},
+    }
+    for _ in range(2):
+        source.LinkedInSource(None).search(preferences)
+    us, world = "103644278", "92000000"
+    queries = ["Python remote", "Junior Python remote"]
+    assert asked[:4] == [(q, geo) for q in queries for geo in (us, world)]

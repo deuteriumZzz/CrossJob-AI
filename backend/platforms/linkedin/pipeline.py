@@ -10,7 +10,7 @@ from selenium.common.exceptions import WebDriverException
 
 from backend.core.logging import logger
 from backend.jobs.applied_log import EASY_APPLY_MAX_ATTEMPTS, AppliedLog
-from backend.jobs.filters import work_formats
+from backend.jobs.filters import text_breaks_filters, work_formats
 from backend.jobs.fit_scoring import classify_fit, not_scored, score_job_fit
 from backend.jobs.job import Job
 from backend.jobs.limits import (
@@ -149,6 +149,10 @@ def search_and_apply_linkedin(
         resume_text = extract_pdf_text(str(resume_pdf_path))
         hh_folder = data_folder / "hh"  # анкета о себе и ответы человека
         salary = candidate_profile.salary_abroad(data_folder)
+        # стаж в профессии по резюме («1 год 10 мес.»), его же видит hh
+        months = candidate_profile.parse_months(
+            candidate_profile.load_profile(hh_folder).get("years", "")
+        )
         profile.salary_expectations.salary_range_usd = salary
         profile_text = f"{profile}{candidate_profile.profile_text(hh_folder, abroad=True)}"
         daily_limit = randomized_daily_limit(
@@ -214,6 +218,12 @@ def search_and_apply_linkedin(
                     break
                 continue
             empty_description_in_a_row = 0
+            # Прямо написано «офис» или опыта просят много больше — нейросеть не тратим
+            why = text_breaks_filters(job.description, parameters, months)
+            if why:
+                logger.info(f"Skipping {job.role} at {job.company}: {why}")
+                applied_log.record(job, "", "", "skipped_low_fit", None, [why])
+                continue
             fit = score_job_fit(
                 resume_pdf_path,
                 job,

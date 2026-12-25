@@ -283,6 +283,16 @@ class AppliedLog:
             if e["source"] == source and e["status"] == "applied"
         } - {""}
 
+    def seen_titles(self, source: str) -> set[tuple[str, str]]:
+        """Название и компания просмотренных: ту же вакансию площадка
+        показывает ещё раз для каждого города под другим номером."""
+        seen = self.seen_ids(source)
+        return {
+            (e["title"].strip().lower(), e["company"].strip().lower())
+            for e in self._data["applications"]
+            if e["source"] == source and e["external_id"] in seen
+        }
+
     def applied_today_count(self, source: str) -> int:
         today = datetime.now().astimezone().date()
         return sum(
