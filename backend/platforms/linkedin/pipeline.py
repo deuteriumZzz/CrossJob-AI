@@ -148,7 +148,9 @@ def search_and_apply_linkedin(
 
         resume_text = extract_pdf_text(str(resume_pdf_path))
         hh_folder = data_folder / "hh"  # анкета о себе и ответы человека
-        profile_text = f"{profile}{candidate_profile.profile_text(hh_folder)}"
+        salary = candidate_profile.salary_abroad(data_folder)
+        profile.salary_expectations.salary_range_usd = salary
+        profile_text = f"{profile}{candidate_profile.profile_text(hh_folder, abroad=True)}"
         daily_limit = randomized_daily_limit(
             effective_linkedin_daily_limit(parameters)
         )
@@ -217,7 +219,7 @@ def search_and_apply_linkedin(
                 job,
                 llm_api_key,
                 salary_expectations=(
-                    profile.salary_expectations.salary_range_usd or ""
+                    f"{salary} USD per year" if salary else ""
                 ),
             )
             if not_scored(fit):
@@ -303,6 +305,7 @@ def search_and_apply_linkedin(
                         llm_api_key,
                         FormMemory(output_folder),
                         candidate_profile.load_learned(hh_folder),
+                        salary,
                     ),
                     dry_run=not auto_apply,
                     failure_log=output_folder / "easy_apply_failures.jsonl",
@@ -373,15 +376,20 @@ def search_and_apply_linkedin(
                 # форм — иначе нормальный race condition неотличим в
                 # дашборде/логах от бага разбора формы.
                 status_reason: Literal[
-                    "skipped_easy_apply_failed", "skipped_closed_posting"
-                ] = (
-                    "skipped_closed_posting"
-                    if skip_reason == "closed"
-                    else "skipped_easy_apply_failed"
-                )
-                if status_reason == "skipped_closed_posting":
+                    "skipped_easy_apply_failed",
+                    "skipped_closed_posting",
+                    "skipped_requirements",
+                ] = "skipped_easy_apply_failed"
+                gaps = fit.gaps
+                if skip_reason == "closed":
+                    status_reason = "skipped_closed_posting"
+                elif skip_reason == "asks_documents":
+                    # второй раз такую вакансию не пробуем
+                    status_reason = "skipped_requirements"
+                    gaps = ["похоже на мошенников: форма просит документы"]
+                if status_reason != "skipped_easy_apply_failed":
                     applied_log.record(
-                        job, "", "", status_reason, fit.score, fit.gaps
+                        job, "", "", status_reason, fit.score, gaps
                     )
                 else:
                     _record_easy_apply_failure(

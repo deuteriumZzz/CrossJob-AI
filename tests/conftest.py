@@ -5,12 +5,15 @@ from pathlib import Path
 import pytest
 
 from backend.core.logging import logger
+from backend.jobs import pay
 
 # Тесты не должны писать в рабочий log/app.log бота — иначе в нём
 # вперемешку с настоящими прогонами оказываются тысячи строк от
 # фейковых вакансий, и по логу уже не разобрать реальное падение.
 logger.remove()
 logger.add(sys.stderr, level="WARNING")
+# Курсы валют в тестах — запасные, в сеть не ходим.
+pay.ECB_URL = "http://127.0.0.1:9/"
 
 
 def _make_data_folder(tmp: str) -> Path:

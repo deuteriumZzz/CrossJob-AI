@@ -23,6 +23,7 @@ from backend.browser import form_fields
 from backend.core import agent_journal
 from backend.core.language import has_cyrillic
 from backend.core.logging import logger
+from backend.jobs import pay
 from backend.jobs.job import Job
 from backend.platforms.linkedin.form_memory import FormMemory
 
@@ -107,8 +108,10 @@ _PROMPT = (
     "options joined with ' | '; check — yes or no; combo — the option as it "
     "is most likely written; text — free text within the limit.\n"
     "'How many years' — one whole number, digits only; a technology missing "
-    "from the resume is 0. Salary — digits in the currency and period the "
-    "question asks for. For a cover letter, motivation or 'why this role' "
+    "from the resume is 0. Pay: take the numbers only "
+    "from 'Expected pay', in the currency and period the question asks for; "
+    "in a list choose the range that contains them; never convert yourself "
+    "and never state the current pay. For a cover letter, motivation or 'why this role' "
     "reuse the cover letter below.\n"
     "A field not marked required stays empty unless the facts state exactly "
     "what it asks: a city is not a street, a job title list without the "
@@ -142,6 +145,7 @@ class LinkedInFormAgent:
         llm_api_key: str,
         memory: FormMemory,
         learned: Optional[dict[str, str]] = None,
+        salary: str = "",
     ):
         self.resume_pdf = Path(resume_pdf)
         self.uploaded = False
@@ -150,11 +154,13 @@ class LinkedInFormAgent:
         self.cover_letter = cover_letter
         self.memory = memory
         self.learned = learned or {}
+        self.salary = salary  # доллары в год, рублей здесь не бывает
         self._key = llm_api_key
         self._person = form_fields.applicant(resume_text)
         # поля текущего шага: номер → (вопрос, что стоит, уверенность)
         self.step: dict[int, tuple[dict, str, int]] = {}
         self.missing: list[dict] = []
+        self.documents: list[str] = []  # просят номер паспорта или карты
 
     # --- чтение -----------------------------------------------------------
     def read(self, driver: Any, form: Any) -> list[dict]:
@@ -227,13 +233,26 @@ class LinkedInFormAgent:
             for q in questions
         )
         lessons = self.memory.lessons(questions)
-        mine = "\n".join(f"- {k}: {v}" for k, v in self.learned.items())
+        mine = "\n".join(
+            f"- {k}: {v}"
+            for k, v in self.learned.items()
+            if not pay.about(k) or pay.named(k)
+        )
+        money = pay.facts(
+            self.salary,
+            self.memory.path.parent,
+            job.location,
+            job.description,
+            questions,
+        )
         llm = cast(BaseChatModel, get_chat_llm(self._key, temperature=0.2))
         prompt = (
             f"{_PROMPT}\n\n## Job: {job.role} at {job.company} "
             f"({job.location})\n{job.description[:5000]}\n\n"
             f"## Resume:\n{self.resume_text}\n\n"
             f"## Profile:\n{self.profile_text}\n\n"
+            f"## Expected pay (already converted, the only valid numbers):\n"
+            f"{money or '- unknown'}\n\n"
             f"## Candidate's own earlier answers:\n{mine or '-'}\n\n"
             f"## Lessons from earlier forms:\n{lessons or '-'}\n\n"
             f"## Cover letter:\n{self.cover_letter}\n\n"
@@ -257,6 +276,12 @@ class LinkedInFormAgent:
         self, questions: list[dict], job: Job, notes: dict[int, str]
     ) -> dict[int, tuple[str, int]]:
         out = self._own(questions)
+        paid = {
+            q["i"]: (value, 100)
+            for q in questions
+            if (value := self._pay(q, job, notes.get(q["i"], "")))
+        }
+        out.update(paid)
         for q in questions:
             if q["i"] in out or q["i"] in notes:
                 continue
@@ -271,6 +296,7 @@ class LinkedInFormAgent:
             q
             for q in questions
             if (q["i"] not in out or q["i"] in notes)
+            and q["i"] not in paid
             and not _HUMAN_ONLY.search(q["label"])
         ]
         if rest:
@@ -284,6 +310,26 @@ class LinkedInFormAgent:
                     del got[i]
             out.update(got)
         return out
+
+    def _pay(self, q: dict, job: Job, rejected: str) -> str:
+        """Желаемый доход в валюте и периоде вопроса; отклонённую вилку
+        меняет на одно число, отклонённое число оставляет ИИ."""
+        if q["kind"] != "text" or (
+            pay.named(q["label"])
+            and form_fields.norm(q["label"])
+            in {form_fields.norm(k) for k in self.learned}
+        ):
+            return ""  # на вопрос с этой валютой вы уже ответили сами
+        value = pay.answer(
+            self.salary,
+            q["label"],
+            self.memory.path.parent,
+            job.location,
+            job.description,
+            single=bool(rejected) or q["type"] == "number",
+            words=q["type"] == "textarea",
+        )
+        return "" if rejected.startswith(repr(value)) else value
 
     def _wrong(
         self, questions: list[dict], got: dict[int, tuple[str, int]], job: Job
@@ -328,6 +374,9 @@ class LinkedInFormAgent:
         }
         sure: dict[str, int] = {}
         questions = self.read(driver, form)
+        if documents := form_fields.asks_documents(questions):
+            self.documents = documents
+            return
         for _ in range(MAX_PASSES):
             todo = self._unanswered(driver, questions, notes)
             answers = {}

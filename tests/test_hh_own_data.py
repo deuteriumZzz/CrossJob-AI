@@ -78,7 +78,10 @@ def test_running_agent_sees_the_new_salary(tmp_path):
         reply_chat_options_ai=None,
         _resume_placeholders={"r1": {"resume_salary": "старая"}},
     )
-    save_profile(tmp_path, {"salary": "150 000 ₽"})
-    own_data.refresh(op, tmp_path)
+    save_profile(
+        tmp_path / "hh", {"salary": "150 000 ₽", "salary_abroad": "60000"}
+    )
+    own_data.refresh(op, tmp_path / "hh")
     assert "Ожидаемая зарплата, ₽: 150 000 ₽" in chat.system_prompt
+    assert "USD gross: 60000 per year, 5000 per month" in chat.system_prompt
     assert not hasattr(op, "_resume_placeholders")

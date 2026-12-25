@@ -436,7 +436,7 @@ div.ah-act-head { cursor: default; }
 .ah-act-ans dt { color: #8A90A0; font-size: 11px; margin-bottom: 2px; }
 .ah-act-ans dd { margin: 0; color: #E9EBF0; font-size: 13px; overflow-wrap: anywhere; }
 .ah-act .new { animation: ahWord .45s cubic-bezier(.22, 1, .36, 1) var(--d, 0ms) both; }
-.ah-act-do { display: flex; gap: 8px; margin-top: 12px; }
+.ah-act-do { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .ah-act-do .ah-btn { height: 36px; font-size: 12.5px; gap: 6px; }
 .ah-act-do .ah-btn.primary { flex: 1; }
 .ah-act-src { display: inline-flex; align-items: center; gap: 4px; margin-top: 10px; color: #818795; font-size: 11px; }
@@ -582,13 +582,16 @@ div.ah-act-head { cursor: default; }
 .ah-fq-src { flex: none; font-size: 11px; padding: 2px 7px; border-radius: 999px; color: #9AA0AE; background: rgba(255, 255, 255, .05); }
 .ah-fq-src.low { color: #FBBF24; background: rgba(251, 191, 36, .1); }
 .ah-fq-src.you { color: #6EE7B7; background: rgba(16, 185, 129, .12); }
-.ah-fq-src.need { color: #FF9A90; background: rgba(255, 122, 110, .12); }
+.ah-fq-src.need { flex-shrink: 1; border-radius: 9px; color: #FF9A90; background: rgba(255, 122, 110, .12); }
 .ah-fq.is-need { border-color: rgba(255, 122, 110, .35) !important; background: rgba(255, 122, 110, .05) !important; }
 .ah-fq-edit { all: unset; flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 8px; color: #8A90A0; cursor: pointer; transition: color .2s, background .2s; }
 .ah-fq-edit:hover { color: #F3F4F7; background: rgba(255, 255, 255, .08); }
 .ah-fq-edit:focus-visible { outline: 2px solid #FF7A6E; }
 .ah-fq.is-need .ah-fq-edit { color: #FF9A90; }
 .ah-fq-form { display: flex; gap: 6px; width: 100%; }
+.ah-fq-many { flex: 1; min-width: 0; display: grid; gap: 6px; font-size: 13px; }
+.ah-fq-many label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.ah-fq-many input { margin-top: 2px; flex: none; accent-color: #FF7A6E; }
 .ah-fq-form .field { flex: 1; min-width: 0; height: 32px; padding: 0 10px; font-size: 13px; }
 @media (prefers-reduced-motion: reduce) {
 .ah-fq-v.typing { animation: none; clip-path: none; white-space: normal; }

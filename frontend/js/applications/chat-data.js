@@ -32,6 +32,7 @@ export function chatStatus(c) {
   if (c.state === 'hired') return { cls: 'offer', label: 'Приняли', note: 'Работодатель отметил, что вас приняли' };
   if (c.state === 'rejected') return { cls: 'rejected', label: 'Отказ', note: 'Работодатель отказал' };
   if (formSent(c)) return { cls: 'replied', label: 'Анкета отправлена', note: 'Анкета ушла — ждём ответа работодателя', url: (chatTaskOf(c) || {}).url };
+  if (formScam(c)) return { cls: 'rejected', label: 'Похоже на мошенников', note: 'Анкета просит документы — Кейс её не заполнял' };
   if (c.state === 'invited') return { cls: 'invitation', label: c.state_label === 'собеседование' ? 'Собеседование' : 'Приглашение', note: 'Работодатель пригласил. Договоритесь о времени' };
   const task = chatTaskOf(c), fs = task ? formStateOf(task) : '';
   if (fs === 'check') return { cls: 'test', label: 'Анкета заполнена', note: 'проверьте и отправьте', url: task.url };
@@ -62,8 +63,11 @@ function formSent(c) {
   return !task && Object.values(CH.forms).some(f => f.state === 'gone' && f.chat_id === String(c.id) && new Date(f.at) >= new Date(c.time));
 }
 
+// просят паспорт, СНИЛС или карту: Кейс такую анкету отсеял, действий не ждём
+function formScam(c) { const f = CH.forms[(chatTaskOf(c) || {}).url] || {}; return f.state === 'fail' && /мошенник/.test(f.note || ''); }
+
 function chatKind(c) {
-  if (c.state === 'rejected') return 'discard';
+  if (c.state === 'rejected' || formScam(c)) return 'discard';
   if (formSent(c)) return 'silent'; // своё сделали — ждём работодателя, даже если это собеседование
   if (chatTaskOf(c) || c.unread || c.state === 'invited') return 'need';
   if (c.mine || !c.last) return 'silent';

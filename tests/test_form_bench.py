@@ -101,13 +101,13 @@ def test_every_field_kind_is_understood_and_filled(driver, resume):
         "Формат работы": "Удалённо",
         "Стек": "Python | PostgreSQL",
         "Почему хотите к нам?": "Нравится продукт",
-        "Согласен на обработку персональных данных": "да",
         "Когда готовы приступить (дата)": "2027-01-15",
     }
     missing, log, fields, seen = run(driver, "all_fields.html", resume, ai)
     assert missing == 0, [f for f in fields if not f["value"]]
     # контакты, файл, город и английский — без ИИ: ИИ спросили только о том, чего нет в профиле
     assert {q["label"] for q in seen} == set(ai)
+    assert log["Согласен на обработку персональных данных"] == "да"
     assert value(driver, "#fn") == "Иван" and value(driver, "#ln") == "Петров"
     assert (
         value(driver, "[name=contact]") == "ivan@example.com"
@@ -244,3 +244,104 @@ def test_old_draft_is_checked_not_skipped(driver, resume):
     prefs = {"form_mode": "sure", "form_conf": 80, "form_unknown": True}
     confidences = [f["conf"] for f in fields if f["value"]]
     assert fa.decide(prefs, 0, confidences, True) == "check"
+
+
+RARE = {
+    "Во сколько удобно созвониться": "10:30",
+    "Дата и время интервью": "15.01.2027 10:30",
+    "Месяц окончания вуза": "06.2020",
+    "Дата рождения": "12.03.1995",
+    "Оцените свой Python": "8",
+    "Готовность к командировкам, %": "30",
+    "Базы данных": "PostgreSQL | Redis",
+    "Расскажите о проекте": "Сервис откликов",
+    "Готов к ночным дежурствам": "да",
+    "Занятость": "Частичная",
+    "Есть ли самозанятость?": "Нет",
+    "Ваш уровень": "Middle",
+    "Django": "Хорошо",
+    "FastAPI": "Слабо",
+}
+
+
+def test_rare_kinds_inside_the_linkedin_window(driver):
+    """Агент LinkedIn читает только своё окно — и понимает те же поля."""
+    driver.get((BENCH / "more_fields.html").as_uri())
+    driver.execute_script(
+        "document.querySelector('form').insertAdjacentHTML('beforeend',"
+        "'<div><p>Earliest start date</p>"
+        '<input placeholder="mm/dd/yyyy"></div>\')'
+    )
+    form = driver.find_element("css selector", "form")
+    ai = {**RARE, "Earliest start date": "12.03.2027"}
+    questions = driver.execute_script(form_fields.QUESTIONS_JS, form)
+    assert [q["label"] for q in questions] == list(ai)
+    for q in questions:
+        assert form_fields.put(driver, q, ai[q["label"]])
+        shown = driver.execute_script(form_fields.READ_JS, q["i"])
+        assert form_fields.stuck(ai[q["label"]], shown, q["kind"]), q
+    assert shown == "03/12/2027"
+
+
+def test_rare_field_kinds(driver, resume):
+    """Все остальные виды полей, которые встречаются в анкетах компаний."""
+    ai = RARE
+    missing, log, fields, seen = run(driver, "more_fields.html", resume, ai)
+    assert [f["label"] for f in fields] == list(ai)
+    assert missing == 0, [f for f in fields if not f["value"]]
+    assert log == ai
+    assert {f["label"]: f["options"] for f in fields}["Ваш уровень"] == [
+        "Junior",
+        "Middle",
+        "Senior",
+    ]
+    shown = {
+        r["label"]: r["value"] for r in driver.execute_script(fa.SNAPSHOT_JS)
+    }
+    assert shown == {
+        **ai,
+        "Дата и время интервью": "2027-01-15T10:30",
+        "Месяц окончания вуза": "2020-06",
+        "Дата рождения": "1995-03-12",
+    }
+
+
+def test_google_form_questions_are_whole_and_unknown_field_is_asked(
+    driver, resume
+):
+    ai = {
+        "Языки программирования": "Python",
+        "Какие задачи решали?": "Боты | Парсеры",
+        "Дата рождения": "12.03.1995",
+        "Согласие на обработку данных": "да",
+        "Как узнали о нас?": "hh.ru",
+    }
+    missing, log, fields, _ = run(driver, "google_form.html", resume, ai)
+    assert missing == 0 and log == ai
+    assert [f["label"] for f in fields] == [*ai, "Соберите пазл"]
+    assert fields[0]["options"] == ["Python", "Go"]  # без «Другое»
+    assert fa._skipped(fields) == ["Соберите пазл"]
+    # «Другое» с чужим ответом поверх формы не выбрано
+    assert not driver.execute_script(
+        "return document.querySelector("
+        "'[data-value=__other_option__][aria-checked=true]')"
+    )
+    assert not driver.execute_script(fa._LOGIN_JS)
+    driver.get("about:blank")
+    driver.get((BENCH / "google_form.html").as_uri() + "#login")
+    assert driver.execute_script(fa._LOGIN_JS) is True
+
+
+def test_agent_waits_until_google_unlocks_the_fields(driver, resume):
+    """Кнопка «Отправить» видна раньше, чем в поля можно писать."""
+    link = (BENCH / "google_form.html").as_uri() + "#locked"
+    driver.get("about:blank")
+    fa.open_page(driver, link)
+    log, fields = {}, []
+    missing, _ = fa.fill_pages(
+        driver,
+        lambda qs: {q["i"]: ("33", 100) for q in qs},
+        log,
+        fields=fields,
+    )
+    assert missing == 0 and log == {"Город": "33", "Возраст": "33"}

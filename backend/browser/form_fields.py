@@ -24,17 +24,30 @@ from typing import Optional
 QUESTIONS_JS = """
 const root = arguments[0] || document, near = !!arguments[0];
 // метки прошлой страницы снимаем: у одностраничных сайтов прошлые шаги остаются в DOM скрытыми
-document.querySelectorAll('[data-cj-q]').forEach(e => { e.removeAttribute('data-cj-q'); e.removeAttribute('data-cj-o'); });
-const FIELD = 'input,textarea,select,[role=radio],[role=checkbox],[role=combobox]:not(input)';
+document.querySelectorAll('[data-cj-q]').forEach(e => { e.removeAttribute('data-cj-q'); e.removeAttribute('data-cj-block'); e.removeAttribute('data-cj-o'); });
+const PRESS = '[aria-pressed]', LIST = '[aria-haspopup=listbox]:not(input):not([role=combobox])';
+const FIELD = 'input,textarea,select,[role=radio],[role=checkbox],[role=combobox]:not(input),[role=switch],[role=slider]:not(input),[contenteditable=true],' + PRESS + ',' + LIST;
 const visible = e => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
 const type = e => (e.type || '').toLowerCase();
-const skip = e => ['hidden', 'submit', 'button', 'search', 'password', 'reset', 'image'].includes(type(e));
+// кнопки-варианты и списки-кнопки — поля только внутри формы; кнопки редактора текста — нет
+const inForm = e => near || !!e.closest('form,[role=form],[role=dialog],[role=listitem],.Question');
+const odd = e => e.matches(PRESS) ? inForm(e) && !!e.closest('[role=group],[role=radiogroup],fieldset') && !e.closest('[role=toolbar]') : e.matches(LIST) ? inForm(e) : e.matches('[role=switch]');
+const skip = e => e.matches(PRESS + ',' + LIST + ',[role=switch]') ? !odd(e) : ['hidden', 'submit', 'button', 'search', 'password', 'reset', 'image'].includes(type(e));
 const isFile = e => type(e) === 'file';
+// «Другое» у Google и его строка: ввод туда сам переключает выбор на «Другое».
+// ponytail: свой вариант не вписываем, только готовые; понадобится — отдельный вид поля
+const OTHER = '[data-value=__other_option__],[data-answer-value=__other_option__]';
+const other = e => e.matches(OTHER) || (!e.matches('[role=radio],[role=checkbox]') && !!e.closest('[role=listitem]:has([role=heading])')?.querySelector(OTHER));
 // файл часто спрятан под кнопкой «Прикрепить» — его берём и невидимым
-const fields = [...root.querySelectorAll(FIELD)].filter(e => !skip(e) && !e.disabled && (visible(e) || isFile(e))
-  && !(e.getAttribute('aria-hidden') === 'true' && !isFile(e)));
-const isChoice = e => ['radio', 'checkbox'].includes(type(e)) || e.matches('[role=radio],[role=checkbox]');
-const isCombo = e => (e.getAttribute('role') === 'combobox' && e.tagName !== 'SELECT') || e.getAttribute('aria-autocomplete') === 'list';
+// свои кружки и галочки: настоящий input спрятан, виден его <label>
+const styled = e => ['radio', 'checkbox'].includes(type(e)) && [...(e.labels || [])].some(visible);
+const fields = [...root.querySelectorAll(FIELD)].filter(e => !skip(e) && !e.disabled && (visible(e) || isFile(e) || styled(e))
+  && !(e.getAttribute('aria-hidden') === 'true' && !isFile(e)) && !other(e));
+const isChoice = e => ['radio', 'checkbox'].includes(type(e)) || e.matches('[role=radio],[role=checkbox],[role=switch],' + PRESS);
+// календарь Яндекс Форм: пустое поле хранит в value шаблон «ДД.ММ.ГГГГ» с невидимыми знаками
+const masked = e => /[\\u2066-\\u2069]/.test(e.value || '') || (e.matches('input[role=combobox]') && /^(ДД|ММ|DD|MM)[./-]/.test(e.placeholder || ''));
+const bare = s => (s || '').replace(/[\\u2066-\\u2069]/g, '').trim();
+const isCombo = e => !masked(e) && e.matches(LIST) || !masked(e) && (e.getAttribute('role') === 'combobox' && e.tagName !== 'SELECT') || e.getAttribute('aria-autocomplete') === 'list';
 const clean = s => (s || '').replace(/\\s+/g, ' ').trim();
 const comboBox = e => { let b = e; for (let k = 0; k < 5 && b.parentElement; k++) { b = b.parentElement; if (/select|combo|dropdown/i.test(b.className || '')) return b; } return e.parentElement; };
 const byIds = ids => clean((ids || '').split(/\\s+/).map(id => (document.getElementById(id) || {}).innerText || '').join(' '));
@@ -44,8 +57,10 @@ const blockOf = members => { let b = members[0];
     && fields.every(f => members.includes(f) || !b.parentElement.contains(f))) b = b.parentElement;
   return b; };
 const alone = e => near ? blockOf([e]) : null;
+// таблица «строка × столбец»: вариант — заголовок столбца
+const column = e => { const td = e.closest('td'), head = td && td.closest('table').rows[0]; return head && !head.contains(td) ? (head.cells[td.cellIndex] || {}).innerText : ''; };
 const optText = e => clean((near && (e.innerText || alone(e).innerText)) || e.getAttribute('aria-label') || e.getAttribute('data-value') || e.getAttribute('data-answer-value')
-  || (e.closest('label') || {}).innerText || (e.id && (document.querySelector(`label[for="${CSS.escape(e.id)}"]`) || {}).innerText) || (alone(e) || {}).innerText || '');
+  || (e.closest('label') || {}).innerText || (e.id && (document.querySelector(`label[for="${CSS.escape(e.id)}"]`) || {}).innerText) || (alone(e) || {}).innerText || column(e) || (e.matches(PRESS) ? e.innerText : ''));
 const own = e => {  // подпись самого поля, если сайт её дал
   const forL = e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`);
   const wrap = e.closest('label');
@@ -58,7 +73,9 @@ for (const e of fields) {
   if (seen.has(e)) continue;
   let members = [e];
   if (isChoice(e)) {
-    const box = e.name ? null : e.closest('[role=radiogroup],[role=group],[role=list],[role=listitem],fieldset');
+    let box = e.name ? null : e.closest('[role=radiogroup],[role=group],[role=list],[role=listitem],fieldset');
+    // у Google каждая галочка — свой listitem внутри list вопроса: берём весь вопрос
+    if (box && !near && box.matches('[role=listitem]')) { const list = box.closest('[role=list]'); if (list && list.closest('[role=listitem]')) box = list; }
     members = fields.filter(f => isChoice(f) && (e.name ? f.name === e.name : box && box.contains(f)));
     if (!members.length) members = [e];
     if (near && members.length === 1) {
@@ -77,6 +94,13 @@ groups.forEach(members => {
   const many = members.length > 1;
   // у группы вариантов подпись — legend или текст блока без самих вариантов
   let label = many ? clean((e.closest('fieldset') || {}).querySelector?.('legend')?.innerText || '') : own(e);
+  // Google: вопрос — в заголовке блока; дата, строка таблицы и одна галочка подписаны без него
+  const head = !near && clean((e.closest('[role=listitem]:has([role=heading])')?.querySelector('[role=heading]') || {}).innerText).replace(/\\s*\\*$/, '');
+  if (head) {
+    const part = many ? clean(e.closest('[role=radiogroup],[role=group]')?.getAttribute('aria-label'))
+      : isChoice(e) ? (e.matches('[role=radio]') ? '' : optText(e)) : type(e) === 'date' || label.includes(head) ? '' : label;
+    label = head + (part && !head.includes(part) ? ' · ' + part : '');
+  }
   // LinkedIn пишет вопрос в aria-label каждого варианта
   const asked = many && near ? clean(e.getAttribute('aria-label')) : '';
   if (!label && asked && members.every(m => clean(m.getAttribute('aria-label')) === asked)) label = asked;
@@ -95,33 +119,53 @@ groups.forEach(members => {
     .replace(/^\\*\\s*|\\s*\\*$/g, '');
   const required = starred || members.some(m => m.required || m.getAttribute('aria-required') === 'true')
     || !!block.querySelector('[aria-required=true]') || /(^|\\s)\\*(\\s|$)/.test(block.innerText || '') || /\\*\\s*$/.test(own(e));
-  const checked = m => m.checked || m.getAttribute('aria-checked') === 'true';
+  const checked = m => m.checked || m.getAttribute('aria-checked') === 'true' || m.getAttribute('aria-pressed') === 'true';
   let kind, had = false;  // had — в поле уже что-то стоит: черновик сайта или прошлый заход
   if (isFile(e)) {
     had = !!(e.files && e.files.length);
     kind = 'file';
   } else if (isCombo(e)) {
-    const shown = clean((comboBox(e) || {}).innerText);
+    const shown = clean((e.matches(LIST) ? e : comboBox(e) || {}).innerText);
     had = !!(e.value || (shown && shown !== clean(e.getAttribute('placeholder')) && !/^(select|выберите)/i.test(shown)));
     kind = 'combo';
   } else if (!isChoice(e)) {
     // в окне LinkedIn первый пункт бывает и настоящим (единственная почта)
-    had = !!(e.tagName === 'SELECT' ? (near ? !empty(e.options[e.selectedIndex]) : e.selectedIndex > 0) && e.value : e.value);
-    kind = e.tagName === 'SELECT' ? 'select' : 'text';
+    had = !!(masked(e) ? /^[^a-zа-я]+$/i.test(bare(e.value)) : e.isContentEditable ? clean(e.innerText) : type(e) === 'range' || e.matches('[role=slider]') ? false : e.multiple ? e.selectedOptions.length : e.tagName === 'SELECT' ? (near ? !empty(e.options[e.selectedIndex]) : e.selectedIndex > 0) && e.value : e.value);
+    kind = e.tagName === 'SELECT' ? (e.multiple ? 'many' : 'select') : 'text';
   } else {
     had = members.some(checked);
-    kind = many ? ((type(e) === 'checkbox' || e.matches('[role=checkbox]')) ? 'many' : 'one') : 'check';
+    kind = many ? ((type(e) === 'checkbox' || e.matches('[role=checkbox]')) ? 'many' : 'one') : head && e.matches('[role=radio]') ? 'one' : 'check';
   }
   const i = out.length;
   members.forEach(m => { m.setAttribute('data-cj-q', i); if (isChoice(m)) m.setAttribute('data-cj-o', optText(m)); });
-  const hint = clean(e.getAttribute('placeholder'));
+  const slide = type(e) === 'range' ? [e.min || 0, e.max || 100] : e.matches('[role=slider]') ? [e.getAttribute('aria-valuemin') || 0, e.getAttribute('aria-valuemax') || 100] : null;
+  const hint = slide ? slide.join('–') : masked(e) ? clean(e.placeholder) || bare(e.value) : clean(e.getAttribute('placeholder'));
   out.push({ i, kind, required, had, label: (label || hint || optText(e) || e.name || '').slice(0, 400),
-    type: e.tagName === 'TEXTAREA' ? 'textarea' : type(e) || e.tagName.toLowerCase(), auto: e.getAttribute('autocomplete') || '',
+    type: e.tagName === 'TEXTAREA' || e.isContentEditable ? 'textarea' : e.matches('[role=slider]') ? 'slider' : masked(e) ? 'mask' : type(e) || e.tagName.toLowerCase(), auto: e.getAttribute('autocomplete') || '',
     name: (e.name || e.id || '').slice(0, 80), hint: hint !== label ? hint.slice(0, 120) : '', accept: e.getAttribute('accept') || '', max: e.maxLength > 0 ? e.maxLength : 0,
-    options: kind === 'select' ? [...e.options].filter((o, k) => near ? !empty(o) : k || o.value).map(o => clean(o.text)).filter(Boolean)
+    options: e.multiple && e.options ? [...e.options].map(o => clean(o.text)) : kind === 'select' ? [...e.options].filter((o, k) => near ? !empty(o) : k || o.value).map(o => clean(o.text)).filter(Boolean)
       : kind === 'check' ? ['да', 'нет'] : options });
 });
 return out;
+"""
+
+# Вопросы, в которых QUESTIONS_JS не нашёл поля: выпадающий список Google
+# (role=listbox) и незнакомые виды. Метка data-cj-q стоит на всём блоке, ответ
+# ставит _put_block. Есть варианты — kind select, нет — unread: спросим человека.
+# ponytail: только Google и Яндекс Формы — у других сайтов нет общей разметки
+UNREAD_JS = """
+const clean = s => (s || '').replace(/\\s+/g, ' ').trim();
+// у Яндекса вопрос — TextQuestion, DateQuestion…; просто Question — текст-пояснение
+const isQuestion = e => e.matches('.Question') ? /[a-z]Question\\b/i.test(e.className) : !!e.querySelector('[data-params]');
+return [...document.querySelectorAll('[role=listitem],.Question')]
+  .filter(e => (e.offsetWidth || e.offsetHeight) && isQuestion(e) && !e.querySelector('[data-cj-q],input:disabled,textarea:disabled')
+    && !(e.parentElement && e.parentElement.closest('[role=listitem],.Question')))
+  .map((e, k) => { const title = e.querySelector('[role=heading],.QuestionLabel') || e, i = 1000 + k;
+    const options = [...new Set([...e.querySelectorAll('[role=option]')].map(o => clean(o.hasAttribute('data-value') ? o.getAttribute('data-value') : o.textContent)).filter(Boolean))];
+    e.setAttribute('data-cj-q', i); e.setAttribute('data-cj-block', '');
+    return { i, options, kind: options.length ? 'select' : 'unread', block: true, type: '',
+      label: clean(clean(title.innerText).replace(/Обязательное поле|Обязательный вопрос|This is a required question/gi, '')).replace(/^\\*\\s*|\\s*\\*$/g, '').slice(0, 400) || 'Вопрос без названия',
+      required: /\\*\\s*$/.test(clean(title.innerText)) || !!e.querySelector('[aria-required=true],.QuestionLabel-Required') }; });
 """
 
 # Ближайший вариант к ответу: точно → начинается с → содержит. Для списков
@@ -140,8 +184,9 @@ const [i, value] = arguments;
 const all = [...document.querySelectorAll(`[data-cj-q="${i}"]`)]; if (!all.length) return false;
 const e = all[0];
 const click = m => { (m.closest('label') || m).click(); return true; };
-const on = m => m.checked || m.getAttribute('aria-checked') === 'true';
-if (all.length > 1 || e.type === 'radio' || e.type === 'checkbox' || e.matches('[role=radio],[role=checkbox]')) {
+const on = m => m.checked || m.getAttribute('aria-checked') === 'true' || m.getAttribute('aria-pressed') === 'true';
+if (e.isContentEditable) { e.focus(); document.execCommand('selectAll'); return document.execCommand('insertText', false, value); }
+if (all.length > 1 || e.type === 'radio' || e.type === 'checkbox' || e.matches('[role=radio],[role=checkbox],[role=switch],[aria-pressed]')) {
   if (all.length === 1 && !e.matches('[role=radio]') && e.type !== 'radio') {  // одна галочка: да/нет
     const yes = /^(да|yes|true|есть|согласен|agree)/i.test(value.trim());
     if (yes !== on(e)) click(e);
@@ -153,8 +198,13 @@ if (all.length > 1 || e.type === 'radio' || e.type === 'checkbox' || e.matches('
   return true;
 }
 if (e.tagName === 'SELECT') {
-  const o = pick([...e.options].filter((o, k) => k || o.value), o => o.text, value); if (!o) return false;
-  e.value = o.value;
+  if (e.multiple) {
+    const hit = value.split(/\\s*[|;]\\s*/).map(v => pick([...e.options], o => o.text, v)).filter(Boolean); if (!hit.length) return false;
+    [...e.options].forEach(o => { o.selected = hit.includes(o); });
+  } else {
+    const o = pick([...e.options].filter((o, k) => k || o.value), o => o.text, value); if (!o) return false;
+    e.value = o.value;
+  }
 } else {
   const proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto, 'value').set.call(e, value);
@@ -183,11 +233,21 @@ return (o.innerText || '').trim();
 # Что в поле стоит на самом деле — после заполнения агент перечитывает форму.
 READ_JS = """
 const all = [...document.querySelectorAll(`[data-cj-q="${arguments[0]}"]`)]; if (!all.length) return '';
-const e = all[0], on = m => m.checked || m.getAttribute('aria-checked') === 'true';
+const e = all[0], on = m => m.checked || m.getAttribute('aria-checked') === 'true' || m.getAttribute('aria-pressed') === 'true';
+if (e.isContentEditable) return (e.innerText || '').trim();
+if (/[\\u2066-\\u2069]/.test(e.value || '')) { const v = e.value.replace(/[\\u2066-\\u2069]/g, '').trim(); return /[a-zа-я]/i.test(v) ? '' : v; }
+if (e.matches('[role=slider]:not(input)')) return e.getAttribute('aria-valuenow') || '';
+if (e.hasAttribute('data-cj-block')) {
+  const title = e.querySelector('[role=heading],.QuestionLabel'), o = e.querySelector('[role=option][aria-selected=true]');
+  if (e.querySelector('[role=option]')) return o ? (o.hasAttribute('data-value') ? o.getAttribute('data-value') : o.textContent).trim() : '';
+  return (e.innerText || '').replace(title ? title.innerText : '', '').replace(/\\s+/g, ' ').trim();
+}
 if ((e.type || '') === 'file') return e.files && e.files.length ? e.files[0].name : '';
-if (all.length > 1 || ['radio', 'checkbox'].includes(e.type) || e.matches('[role=radio],[role=checkbox]'))
+if (all.length > 1 || ['radio', 'checkbox'].includes(e.type) || e.matches('[role=radio],[role=checkbox],[role=switch],[aria-pressed]'))
   return all.length === 1 ? (on(e) ? 'да' : 'нет') : [...new Set(all.filter(on).map(m => m.getAttribute('data-cj-o')))].join(' | ');
+if (e.multiple && e.options) return [...e.selectedOptions].map(o => o.text.trim()).join(' | ');
 if (e.tagName === 'SELECT') return e.selectedIndex >= 0 && e.value ? e.options[e.selectedIndex].text.trim() : '';
+if (e.matches('[aria-haspopup=listbox]:not(input):not([role=combobox])')) { const t = (e.innerText || '').trim(); return /^(select|choose|выберите)/i.test(t) ? '' : t; }
 if (e.getAttribute('role') === 'combobox' || e.getAttribute('aria-autocomplete') === 'list') {
   const comboBox = e => { let b = e; for (let k = 0; k < 5 && b.parentElement; k++) { b = b.parentElement; if (/select|combo|dropdown/i.test(b.className || '')) return b; } return e.parentElement; };
   const box = comboBox(e);
@@ -303,6 +363,41 @@ def applicant(
     return out
 
 
+# Согласие на обработку персональных данных даём сами: без него анкету не
+# отправить. Рассылки и реклама — нет, это решает человек.
+_AGREE = re.compile(
+    r"соглас|приним|ознаком|разреша|consent|agree|accept|acknowledge|"
+    r"have read",
+    re.I,
+)
+_DATA = re.compile(
+    r"персональн\w* данн|политик\w* (?:обработ|конфиден|приват)|"
+    r"personal data|personal information|privacy|data processing|gdpr",
+    re.I,
+)
+_ADS = re.compile(r"рассыл|реклам|marketing|newsletter|promotion", re.I)
+_YES = re.compile(
+    r"^\W*(?:да\b|соглас|я соглас|приним|я приним|ознаком|даю|yes\b|"
+    r"(?:i )?(?:agree|accept|consent|acknowledge))",
+    re.I,
+)
+
+
+def _data_consent(q: dict) -> str:
+    """Ответ «согласен» на обработку персональных данных; не она — пусто."""
+    options = q.get("options") or []
+    text = " ".join([q.get("label", ""), *options])
+    if not (_AGREE.search(text) and _DATA.search(text)) or _ADS.search(text):
+        return ""
+    if q.get("kind") == "check":
+        return "да"
+    if q.get("kind") not in ("one", "many", "select"):
+        return ""
+    if len(options) == 1:
+        return options[0]
+    return next((o for o in options if _YES.search(o)), "")
+
+
 def is_russian(questions: list[dict]) -> bool:
     """Язык анкеты: в английской кириллицы нет, а в русской английские
     слова (Telegram, GitHub) бывают — поэтому хватает одного слова."""
@@ -377,6 +472,9 @@ def known_answers(
         if norm(q.get("label", "")) in by_label:
             out[q["i"]] = (by_label[norm(q["label"])], 100, "learned")
             continue
+        if agreed := _data_consent(q):
+            out[q["i"]] = (agreed, 100, "consent")
+            continue
         key = (
             _AUTO_FIELDS.get(q.get("auto", ""))
             or _AUTO_FIELDS.get(q.get("type", ""))
@@ -443,16 +541,148 @@ def _retype(box, value: str) -> None:
             return
 
 
+def _put_block(driver, q: dict, value: str) -> bool:
+    """Поле без input: открывает список и выбирает вариант или печатает ответ.
+    True — только если ответ правда появился в вопросе. Кнопки не нажимаем:
+    «Добавить файл» открыл бы окно поверх формы."""
+    from selenium.webdriver.common.by import By
+
+    before = driver.execute_script(READ_JS, q["i"]) or ""
+    try:
+        box = element(driver, q["i"]).find_element(
+            By.CSS_SELECTOR,
+            "[role=listbox],[aria-haspopup=listbox],"
+            "[role=textbox],[contenteditable=true]",
+        )
+        box.click()
+        time.sleep(0.8)
+        if not driver.execute_script(COMBO_PICK_JS, value):
+            if q.get("options"):
+                return False
+            box.send_keys(value)
+    except Exception:  # noqa: BLE001 — поле не открылось: спросим человека
+        return False
+    time.sleep(0.6)
+    after = driver.execute_script(READ_JS, q["i"]) or ""
+    return after != before and norm(value) in norm(after)
+
+
+def _iso(value: str) -> str:
+    """12.03.1995 → 1995-03-12, со временем — 1995-03-12T10:30, 06.2020 →
+    2020-06: поля-календари понимают только такой вид. Косые черты не
+    трогаем: 03/12 — это и 3 декабря, и 12 марта."""
+    m = re.fullmatch(
+        r"(?:(\d{1,2})[.-])?(\d{1,2})[.-](\d{4})(?:[ ,T]+(\d{1,2}):(\d\d))?",
+        value.strip(),
+    )
+    if not m:
+        return value
+    day = f"-{int(m[1]):02}" if m[1] else ""
+    clock = f"T{int(m[4]):02}:{m[5]}" if m[4] else ""
+    return f"{m[3]}-{int(m[2]):02}{day}{clock}"
+
+
+def _us(value: str) -> str:
+    """12.03.1995 → 03/12/1995."""
+    return re.sub(r"^(\d{4})-(\d\d)-(\d\d)$", r"\2/\3/\1", _iso(value))
+
+
+_MASK = re.compile(r"ДД|DD|ММ|MM|ГГГГ|YYYY|чч|hh|HH|мм|mm|сс|ss")
+
+
+def _type_mask(box, value: str) -> bool:
+    """Календарь Яндекс Форм (Gravity UI): дату набирают по частям, а порядок
+    частей — в шаблоне самого поля: ДД.ММ.ГГГГ или MM/DD/YYYY."""
+    from selenium.webdriver.common.keys import Keys
+
+    m = re.fullmatch(
+        r"(?:(\d{4})-(\d\d)-(\d\d))?T?(?:(\d{1,2}):(\d\d))?",
+        _iso(value).strip(),
+    )
+    if not m or not m[0]:
+        return False
+    year, month, day, hour, minute = m.groups()
+    part = {"ДД": day, "DD": day, "ММ": month, "MM": month}
+    part |= {"ГГГГ": year, "YYYY": year, "чч": hour, "hh": hour, "HH": hour}
+    part |= {"мм": minute, "mm": minute, "сс": "00", "ss": "00"}
+    box.click()
+    # стоит прошлая дата — порядок берём из подсказки, цифры лягут поверх
+    order = _MASK.findall(box.get_attribute("value") or "")
+    if len(order) < 2:
+        order = _MASK.findall(box.get_attribute("placeholder") or "")
+    if not order or not all(part[p] for p in order):
+        return False
+    box.send_keys(Keys.ARROW_LEFT * len(order))
+    for p in order:
+        for digit in part[p].zfill(len(p)):
+            box.send_keys(digit)
+    box.send_keys(Keys.TAB)
+    return True
+
+
+def _slide(box, value: str) -> bool:
+    """Ползунок без input: стрелками до нужного числа."""
+    from selenium.webdriver.common.keys import Keys
+
+    goal = re.search(r"\d+", value)
+    if not goal:
+        return False
+    box.send_keys(Keys.HOME)
+    for _ in range(200):
+        now = float(box.get_attribute("aria-valuenow") or 0)
+        if now >= int(goal[0]):
+            return True
+        box.send_keys(Keys.ARROW_RIGHT)
+        if float(box.get_attribute("aria-valuenow") or 0) == now:
+            return False
+    return False
+
+
+def read_options(driver, q: dict) -> list[str]:
+    """Варианты списка-кнопки видны, только пока он открыт: открыть,
+    прочитать и закрыть — тогда ИИ и человек выбирают из настоящих."""
+    from selenium.webdriver.common.action_chains import ActionChains
+    from selenium.webdriver.common.keys import Keys
+
+    try:
+        element(driver, q["i"]).click()
+        time.sleep(0.5)
+        found = driver.execute_script(
+            "return [...document.querySelectorAll('[role=option]')]"
+            ".filter(o => o.offsetWidth || o.offsetHeight)"
+            ".map(o => o.innerText.trim()).filter(Boolean)"
+        )
+        ActionChains(driver).send_keys(Keys.ESCAPE).perform()
+        return found or []
+    except Exception:  # noqa: BLE001 — не открылся: останется без вариантов
+        return []
+
+
 def put(driver, q: dict, value: str) -> bool:
     """Ставит ответ в поле: файл — через выбор файла, выпадающий список ATS —
     ввод и клик по найденному варианту, остальное — скриптом."""
+    if q.get("block"):
+        return _put_block(driver, q, value)
+    if q.get("type") in ("date", "datetime-local", "month"):
+        value = _iso(value)
+    if re.search(r"mm/dd/yyyy", q.get("hint", ""), re.I):
+        # LinkedIn: дата обычной строкой, но в американском порядке
+        value = _us(value)
+    if q.get("type") == "mask":
+        try:
+            return _type_mask(element(driver, q["i"]), value)
+        except Exception:  # noqa: BLE001 — поле закрыто: спросим человека
+            return False
+    if q.get("type") == "slider":
+        return _slide(element(driver, q["i"]), value)
     if q.get("kind") == "file":
         try:
             element(driver, q["i"]).send_keys(value)
             return True
         except Exception:  # noqa: BLE001 — поле не принимает файл
             return False
-    if q.get("kind") == "combo":
+    # часы и минуты у Google — тоже combobox, но без списка: просто ввод
+    if q.get("kind") == "combo" and q.get("type") != "number":
         try:
             box = element(driver, q["i"])
             box.click()
@@ -468,9 +698,11 @@ def put(driver, q: dict, value: str) -> bool:
 def same(asked: str, shown: str) -> bool:
     """В поле уже стоит этот ответ (телефон — с любыми пробелами)."""
     digits = re.sub(r"\D", "", asked)
-    return norm(asked) == norm(shown) or (
-        len(digits) > 6 and digits == re.sub(r"\D", "", shown)
-    )
+    return norm(shown) in (
+        norm(asked),
+        norm(_iso(asked)),
+        norm(_us(asked)),
+    ) or (len(digits) > 6 and digits == re.sub(r"\D", "", shown))
 
 
 def stuck(asked: str, shown: str, kind: str) -> bool:
@@ -484,6 +716,59 @@ def stuck(asked: str, shown: str, kind: str) -> bool:
         r"\w" + re.escape(norm(asked)), norm(shown)
     ):
         return False  # склеилось со старым значением
-    if kind in ("check", "many", "one", "select", "combo"):
+    if kind in ("check", "many", "one", "select", "combo", "unread"):
         return True  # вариант выбран — какой, решил подбор ближайшего
     return same(asked, shown) or norm(shown).startswith(norm(asked)[:20])
+
+
+# Не запоминаем: номера документов и согласия — на них человек отвечает сам,
+# а память агента уходит в запросы к нейросети.
+_SECRET = re.compile(
+    r"паспорт|снилс|\bинн\b|карт[аы]\b|удостоверени|свидетельств|документ|"
+    r"расч[её]тн\w* сч[её]т|passport|\bssn\b|social security|\bcard\b|"
+    r"licen[sc]e|national id|tax id|\biban\b",
+    re.I,
+)
+_NEVER = re.compile(
+    r"кем выдан|код подразделени|согласи[еяю]\b|consent|"
+    r"персональн\w* данн|политик\w* (?:обработ|конфиден)|privacy policy|"
+    r"(?:соглас|\bagree).*(?:обработ|данны|услови|политик|правил|оферт|"
+    r"рассылк|\bdata\b|terms|policy|processing)",
+    re.I,
+)
+
+
+# Анкета до собеседования просит номер паспорта, СНИЛС, карту — так собирают
+# данные мошенники. «Есть паспорт РФ?» с ответом да/нет — обычный вопрос.
+_ASKS_ID = re.compile(
+    r"паспортн\w* данн|"
+    r"(?:номер|сери[яию]|скан|фото|копи[яию]|данные|разворот)[^?]{0,50}паспорт|"
+    r"паспорт[^?]{0,30}(?:номер|сери[яию]|скан|фото|копи[яию])|"
+    r"кем выдан|код подразделени|\bснилс\b|\bинн\b|"
+    r"(?:номер|реквизит|данные)\w*[^?]{0,25}\bкарт[ыа]\b|"
+    r"расч[её]тн\w* сч[её]т|\bcv[vc]2?\b|код из (?:смс|sms)|"
+    r"passport (?:number|no\b|scan|copy)|\bssn\b|social security|"
+    r"bank account|(?:credit|debit|bank) card|card number|national id",
+    re.I,
+)
+_NOT_ID = re.compile(
+    r"лояльност|бонусн|скидочн|^\W*(?:есть ли|наличие|имеется|у вас есть)",
+    re.I,
+)
+
+
+def asks_documents(questions: list[dict]) -> list[str]:
+    """Подписи полей, куда просят вписать документы или карту."""
+    return [
+        q["label"]
+        for q in questions
+        if q.get("kind") not in ("check", "one", "many", "select")
+        and _ASKS_ID.search(q.get("label", ""))
+        and not _NOT_ID.search(q["label"])
+    ]
+
+
+def worth_learning(label: str, kind: str, value: str) -> bool:
+    if not label or not value or kind == "file" or _NEVER.search(label):
+        return False
+    return not (_SECRET.search(label) and len(re.sub(r"\D", "", value)) >= 4)

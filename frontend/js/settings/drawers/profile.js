@@ -13,7 +13,7 @@ const PROFILE_PICK = {
   citizenship: ['Россия', 'Беларусь', 'Казахстан', 'Узбекистан', 'Киргизия', 'Армения', 'Другое'],
 };
 
-const PROFILE_PH = { salary: 'например, 200000', start: 'например, сразу или через 2 недели', city: 'например, Москва', years: 'например, 2 года 3 мес.', education: 'например, высшее техническое' };
+const PROFILE_PH = { salary: 'например, 200000', salary_abroad: 'например, 60000', start: 'например, сразу или через 2 недели', city: 'например, Москва', years: 'например, 2 года 3 мес.', education: 'например, высшее техническое' };
 const PROFILE_LONG = ['reason', 'strengths', 'about'];
 export function profileData() { return (HUB.snap.hh && HUB.snap.hh.profile) || { fields: {}, values: {} }; }
 

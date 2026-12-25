@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from backend.browser.form_fields import norm
+from backend.browser.form_fields import norm, worth_learning
 from backend.core.file_lock import state_file_lock
 
 FILE = "linkedin_forms.json"
@@ -67,9 +67,13 @@ class FormMemory:
 
     def accepted(self, q: dict, value: str, conf: int) -> None:
         """Форма пустила дальше с этим ответом."""
+        if not worth_learning(q["label"], q.get("kind", ""), value):
+            return
         self._update(q, ok=1, answer=value[:500], conf=conf, ask=False)
 
     def rejected(self, q: dict, value: str, error: str) -> None:
+        if value and not worth_learning(q["label"], q.get("kind", ""), value):
+            return
         self._update(q, bad={"value": value[:200], "error": error[:200]})
 
     def unknown(self, q: dict, company: str) -> None:

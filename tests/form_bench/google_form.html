@@ -1,0 +1,24 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Стенд: Google Форма</title>
+<!-- Разметка живых Google Форм (25.12.2026): вопрос в role=heading, каждая галочка — свой listitem,
+     «Другое» со строкой, список role=listbox без input. #login — окно входа поверх формы. -->
+<style>.pop{border:1px solid #ccc}</style>
+<div role="list" id="f"></div><div id="dlg"></div>
+<script>
+const q = (title, body) => `<div role="listitem"><div data-params="x"><div role="heading">${title}</div>${body}</div></div>`;
+const other = r => `<div><div role="${r}" aria-checked="false" aria-label="Другое:" tabindex="0" data-${r === 'radio' ? '' : 'answer-'}value="__other_option__">Другое:</div><input aria-label="Другой ответ"></div>`;
+const radio = o => `<div role="radio" aria-checked="false" aria-label="${o}" data-value="${o}" tabindex="0">${o}</div>`;
+f.innerHTML = q('Языки программирования *', `<div role="radiogroup">${radio('Python')}${radio('Go')}${other('radio')}</div>`)
+  + q('Какие задачи решали? *', `<div role="list">${['Боты', 'Парсеры'].map(o => `<div role="listitem"><div role="checkbox" aria-checked="false" aria-label="${o}" data-answer-value="${o}" tabindex="0">${o}</div></div>`).join('')}<div role="listitem">${other('checkbox')}</div></div>`)
+  + q('Дата рождения', '<input type="date" aria-label="Дата">')
+  + q('Согласие на обработку данных *', `<div role="radiogroup">${radio('да')}</div>`)
+  + q('Как узнали о нас? *', `<div role="listbox" aria-expanded="false" aria-required="true" tabindex="0" id="lb">${['', 'hh.ru', 'Друзья'].map(o => `<div role="option" data-value="${o}" aria-selected="${!o}" ${o ? 'hidden' : ''}>${o || 'Выбрать'}</div>`).join('')}</div>`)
+  + q('Соберите пазл', '<canvas width="20" height="20"></canvas>');
+document.querySelectorAll('[role=radio],[role=checkbox]').forEach(e => e.onclick = () => { const r = e.matches('[role=radio]');
+  if (r) e.closest('[role=radiogroup]').querySelectorAll('[role=radio]').forEach(x => x.setAttribute('aria-checked', x === e)); else e.setAttribute('aria-checked', e.getAttribute('aria-checked') !== 'true'); });
+lb.onclick = e => { if (e.target.closest('.pop') || document.querySelector('.pop')) return; const p = document.createElement('div'); p.className = 'pop';
+  ['hh.ru', 'Друзья'].forEach(t => { const o = document.createElement('div'); o.setAttribute('role', 'option'); o.textContent = t; o.onclick = () => { lb.querySelectorAll('[role=option]').forEach(x => x.setAttribute('aria-selected', x.dataset.value === t)); p.remove(); }; p.append(o); }); document.body.append(p); };
+// #locked: вопросы и кнопка уже видны, а поля откроются через 2,5 с — так грузится живая форма
+if (location.hash === '#locked') { f.innerHTML = q('Город *', '<input disabled aria-label="Город">') + q('Возраст *', '<input disabled aria-label="Возраст">');
+  dlg.innerHTML = '<div role="button">Отправить</div>'; setTimeout(() => document.querySelectorAll('input').forEach(e => { e.disabled = false; }), 2500); }
+if (location.hash === '#login') dlg.innerHTML = '<div role="dialog">Войдите, чтобы продолжить<br>Чтобы заполнить эту форму, необходимо войти в аккаунт.</div>';
+</script></html>

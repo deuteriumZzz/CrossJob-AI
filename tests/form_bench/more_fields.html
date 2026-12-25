@@ -1,0 +1,28 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Стенд: редкие виды полей</title>
+<!-- Виды, которых нет в all_fields.html: так их делают Radix, MUI, Typeform и свои формы компаний. -->
+<style>.hid{display:none}.menu{border:1px solid #ccc}</style>
+<button aria-haspopup="listbox" id="lang">RU</button><!-- вне формы: не вопрос -->
+<form onsubmit="return false">
+ <div><label for="tm">Во сколько удобно созвониться</label><input id="tm" type="time"></div>
+ <div><label for="dtl">Дата и время интервью</label><input id="dtl" type="datetime-local"></div>
+ <div><label for="mon">Месяц окончания вуза</label><input id="mon" type="month"></div>
+ <div><label for="born">Дата рождения</label><input id="born" type="date"></div>
+ <div><label for="rng">Оцените свой Python</label><input id="rng" type="range" min="0" max="10" value="5"></div>
+ <div><span id="slL">Готовность к командировкам, %</span><div id="sl" role="slider" tabindex="0" aria-labelledby="slL" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
+ <div><label for="ms">Базы данных</label><select id="ms" multiple><option>PostgreSQL</option><option>MySQL</option><option>Redis</option></select></div>
+ <div><span id="edL">Расскажите о проекте *</span><div role="toolbar"><button type="button" aria-pressed="false">B</button></div><div id="ed" contenteditable="true" role="textbox" aria-labelledby="edL"></div></div>
+ <div><span id="swL">Готов к ночным дежурствам</span><button type="button" id="sw" role="switch" aria-checked="false" aria-labelledby="swL" onclick="this.setAttribute('aria-checked', this.getAttribute('aria-checked') !== 'true')"></button></div>
+ <div><p>Занятость *</p><div role="group" id="emp"><button type="button" aria-pressed="false">Полная</button><button type="button" aria-pressed="false">Частичная</button></div></div>
+ <div><p>Есть ли самозанятость? *</p><label><input class="hid" type="radio" name="se" value="y"><span>Да</span></label><label><input class="hid" type="radio" name="se" value="n"><span>Нет</span></label></div>
+ <div><span id="grL">Ваш уровень *</span><button type="button" id="gr" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="grL">Выберите</button></div>
+ <table><tr><th></th><th>Слабо</th><th>Хорошо</th></tr>
+  <tr><td>Django</td><td><input type="radio" name="m1" value="1"></td><td><input type="radio" name="m1" value="2"></td></tr>
+  <tr><td>FastAPI</td><td><input type="radio" name="m2" value="1"></td><td><input type="radio" name="m2" value="2"></td></tr></table>
+</form>
+<script>
+sl.onkeydown = e => { const v = +sl.getAttribute('aria-valuenow'); if (e.key === 'Home') sl.setAttribute('aria-valuenow', 0); if (e.key === 'ArrowRight') sl.setAttribute('aria-valuenow', Math.min(100, v + 10)); };
+document.querySelectorAll('#emp button').forEach(b => b.onclick = () => document.querySelectorAll('#emp button').forEach(x => x.setAttribute('aria-pressed', x === b)));
+gr.onclick = () => { if (document.querySelector('.menu')) return; const m = document.createElement('div'); m.className = 'menu'; m.setAttribute('role', 'listbox');
+  ['Junior', 'Middle', 'Senior'].forEach(t => { const o = document.createElement('div'); o.setAttribute('role', 'option'); o.textContent = t; o.onclick = () => { gr.textContent = t; m.remove(); }; m.append(o); }); document.body.append(m); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelector('.menu')?.remove(); });
+</script></html>

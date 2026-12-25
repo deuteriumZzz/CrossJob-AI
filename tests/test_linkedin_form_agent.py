@@ -410,3 +410,26 @@ def test_glued_city_is_never_accepted():
     assert not stuck(city, "Bali, IndonesiaMurmansk, Russia", "combo")
     assert stuck(city, "Murmansk, Murmansk Oblast, Russia", "combo")
     assert stuck(city, "City Murmansk, Russia", "combo")
+
+
+def test_linkedin_memory_skips_document_numbers(tmp_path):
+    memory = FormMemory(tmp_path)
+    q = {"label": "Passport number", "kind": "text"}
+    memory.accepted(q, "4010 123456", 100)
+    memory.rejected(q, "4010 123456", "Invalid")
+    assert memory.all() == {}
+
+
+def test_linkedin_form_asking_for_documents_is_dropped(tmp_path):
+    agent = make(tmp_path)
+    q = {
+        "i": 0,
+        "kind": "text",
+        "type": "",
+        "label": "Passport number",
+        "options": [],
+        "required": True,
+    }
+    with patch.object(LinkedInFormAgent, "read", lambda *a: [q]):
+        agent.fill_step(None, None, JOB, [])
+    assert agent.documents == ["Passport number"] and not agent.step

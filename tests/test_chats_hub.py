@@ -359,3 +359,27 @@ def test_auto_reply_is_reported_and_lands_in_agent_journal(
     ev = client.get("/api/agent/journal").json()["events"][-1]
     assert ev["kind"] == "bot" and ev["text"] == "Ответил чат-боту · Ромашка"
     assert "Какая зарплата?" in ev["why"] and ev["chat"] == "headhunter:7"
+
+
+def test_documents_from_chat_card_are_not_remembered(client):
+    """Номер документа уходит в эту анкету, но не в память и не к нейросети."""
+    from backend.api import context
+    from backend.outreach import forms_agent
+    from backend.platforms.headhunter import candidate_profile
+
+    link, label = "https://forms.yandex.ru/u/3/", "Серия и номер паспорта"
+    forms_agent.FormStore(context.get_ctx().config["outputFileDirectory"]).set(
+        link, state="need", fields=[{"label": label, "value": ""}]
+    )
+    d = client.post(
+        "/api/forms/answer",
+        json={"link": link, "label": label, "value": "4010 123456"},
+    ).json()
+    assert d["answers"][label] == "4010 123456" and not d["remembered"]
+    hh = context.user_data_folder() / "hh"
+    assert "123456" not in candidate_profile.profile_text(hh)
+    assert "123456" not in str(client.get("/api/agent/journal").json())
+    r = client.post(
+        "/api/forms/learned", json={"question": label, "answer": "4010 123456"}
+    )
+    assert r.status_code == 400

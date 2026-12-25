@@ -22,6 +22,7 @@ from backend.contacts.contact_book import contacts_from_text
 from backend.core.constants import RESUME_PDF, WORK_PREFERENCES_YAML
 from backend.platforms.headhunter.candidate_profile import (
     load_profile,
+    money_abroad,
     profile_text,
 )
 from backend.platforms.headhunter.chat_prompt import reply_chats
@@ -68,7 +69,7 @@ def refresh(op: Any, config_dir: Path) -> None:
     """Автоответчик живёт часами: перед каждым проходом перечитываем
     анкету, чтобы правка из настроек Кейса работала без перезапуска."""
     vars(op).pop("_resume_placeholders", None)
-    extra = profile_text(config_dir)
+    extra = profile_text(config_dir) + money_abroad(config_dir)
     for chat, base in (
         (op.reply_chat_ai, reply_chats.DEFAULT_SYSTEM_PROMPT),
         (op.reply_chat_options_ai, reply_chats.DEFAULT_OPTIONS_SYSTEM_PROMPT),

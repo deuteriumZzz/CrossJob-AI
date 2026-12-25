@@ -1,4 +1,4 @@
-/* Настройки Кейса: зарплата для ответов, кто отправляет анкеты, резюме, чему научился и вход для анкет. */
+/* Настройки Кейса: зарплата для ответов (в рублях и для зарубежных форм), кто отправляет анкеты, резюме, чему научился и вход для анкет. */
 
 import { esc, icon } from './common.js';
 import { CH } from './chat-data.js';
@@ -35,8 +35,12 @@ let data = null, profile = null; // анкета о себе: вопрос → �
 
 // только для ответов: на поиск и отбор вакансий не влияет
 function salaryHtml() {
-  return cap('ЗАРПЛАТА ДЛЯ ОТВЕТОВ') + '<p class="hint">Эту сумму Кейс назовёт, когда спросят про зарплату. На поиск и отбор вакансий она не влияет.</p>' +
-    '<div class="card ks-learned"><div class="ks-qa"><label><span>Ожидаемая зарплата, ₽</span><input class="field" data-ks-salary maxlength="100" placeholder="Например, от 150 000 на руки" value="' + esc(profile.salary || '') + '"></label></div></div>' +
+  const abroad = data.abroad;
+  return cap('ЗАРПЛАТА ДЛЯ ОТВЕТОВ') + '<p class="hint">Рублёвую сумму Кейс называет на российских площадках. На поиск и отбор вакансий она не влияет.</p>' +
+    '<div class="card ks-learned"><div class="ks-qa"><label><span>Ожидаемая зарплата, ₽</span><input class="field" data-ks-salary maxlength="100" placeholder="Например, от 150 000 на руки" value="' + esc(profile.salary || '') + '"></label></div>' +
+    '<div class="ks-qa"><label><span>Для Линка: за рубежом, $ до вычета налогов</span><input class="field" data-ks-abroad maxlength="60" inputmode="numeric" placeholder="5000 в месяц или 60000 в год" value="' + esc(abroad.salary) + '"></label></div></div>' +
+    '<p class="hint">Её Линк называет в анкетах LinkedIn и сам пересчитывает в валюту и период, о которых спросят. Меньше 12 000 считает суммой за месяц, больше — за год.</p>' +
+    (abroad.rows.length ? '<div class="ks-pay">' + abroad.rows.map(r => '<div><span>' + esc(r.country) + '</span><b>' + esc(r.sum) + ' ' + esc(r.currency) + '</b><small>' + esc(r.period) + '</small></div>').join('') + '</div>' : '') +
     '<button type="button" class="lnk" data-ks-profile>Переезд, срок выхода и другое — в «Анкете о себе»</button>';
 }
 
@@ -58,6 +62,12 @@ async function loadProfile() {
   return (await r.json()).values;
 }
 
+async function loadSetup() {
+  const r = await fetch('/api/forms/setup', { headers: { Accept: 'application/json' } });
+  if (!r.ok) throw new Error('Не удалось загрузить настройки');
+  return r.json();
+}
+
 ACT['kase-set'] = async () => {
   sheet('Настройки Кейса', '<div id="kaseSet">' + spinner('Загружаю…') + '</div>', { sub: 'ответы в чатах, анкеты и формы LinkedIn' });
   const box = document.getElementById('kaseSet');
@@ -68,13 +78,14 @@ ACT['kase-set'] = async () => {
   };
   box.addEventListener('change', async e => {
     const a = e.target.dataset.ksA, q = e.target.dataset.ksQ;
-    if ('ksSalary' in e.target.dataset) {
-      const salary = e.target.value.trim();
+    if ('ksSalary' in e.target.dataset || 'ksAbroad' in e.target.dataset) {
+      const key = 'ksSalary' in e.target.dataset ? 'salary' : 'salary_abroad';
       try {
-        const fresh = await post('/api/hh/profile', { ...await loadProfile(), salary });
+        const fresh = await post('/api/hh/profile', { ...await loadProfile(), [key]: e.target.value.trim() });
         profile = fresh.values;
         window.CJSettingsHub.setProfile(fresh); // иначе «Анкета о себе» вернёт старую сумму
         saved();
+        if (key === 'salary_abroad') { data = await loadSetup(); paint(box); }
       } catch (err) { toast(err.message); }
     }
     if (q && e.target.value.trim() && await send('learned', { question: data.questions[+q].question, answer: e.target.value.trim() })) paint(box);
@@ -86,9 +97,7 @@ ACT['kase-set'] = async () => {
     if (e.target.closest('[data-ks-profile]')) { closeAll(); window.CJSettingsHub.openProfile(); }
   });
   try {
-    const r = await fetch('/api/forms/setup', { headers: { Accept: 'application/json' } });
-    if (!r.ok) throw new Error('Не удалось загрузить настройки');
-    data = await r.json();
+    data = await loadSetup();
     profile = await loadProfile();
   } catch (e) { box.innerHTML = hint(esc(e.message)); return; }
   takeFormSettings(data.settings);

@@ -11,6 +11,7 @@ from selenium.common.exceptions import (
 )
 from selenium.webdriver.common.by import By
 
+from backend.core import agent_journal
 from backend.core.logging import logger
 from backend.jobs import activity
 from backend.platforms.common.block_detection import (
@@ -211,6 +212,16 @@ def run_easy_apply(
         activity.say("form", job, step=step)
         agent.fill_step(driver, form, job, errors)
         activity.say("form", job, step=step, fields=len(agent.step))
+        if agent.documents:
+            agent_journal.note(
+                agent.memory.path.parent,
+                "form",
+                f"LinkedIn: отсеял отклик · {job.company}",
+                why="похоже на мошенников, просят: "
+                + "; ".join(agent.documents)[:200],
+                link=job.link,
+            )
+            return give_up("asks_documents", step)
         if agent.missing:
             activity.say("ask", job)
             agent.ask_human(job)

@@ -15,10 +15,11 @@ from backend.api.services.forms import (
     start_forms,
 )
 from backend.browser import forms_browser
+from backend.browser.form_fields import worth_learning
 from backend.contacts.contact_book import ContactBook
 from backend.core import agent_journal
 from backend.core.config_editor import set_source_field
-from backend.jobs import activity
+from backend.jobs import activity, pay
 from backend.platforms.common import auth as platform_auth
 from backend.platforms.headhunter import candidate_profile
 
@@ -52,6 +53,12 @@ def get_forms_setup(ctx: AppContext = Depends(get_ctx)) -> dict:
     return {
         "questions": memory.open_questions(learned),
         "settings": forms_agent.settings(ctx.config),
+        "abroad": {
+            "salary": (
+                salary := candidate_profile.salary_abroad(user_data_folder())
+            ),
+            "rows": pay.examples(salary, ctx.output_folder),
+        },
         "learned": [
             {"question": q, "answer": a}
             for q, a in reversed(list(learned.items()))
@@ -86,6 +93,12 @@ def post_forms_learned(
     body: LearnedAnswer, ctx: AppContext = Depends(get_ctx)
 ) -> dict:
     """Правка выученного ответа; пустой ответ — забыть."""
+    if body.answer.strip() and not worth_learning(
+        body.question, "", body.answer
+    ):
+        raise HTTPException(
+            400, "Номера документов и согласия агент не запоминает"
+        )
     candidate_profile.learn(
         user_data_folder() / "hh", body.question, body.answer
     )
@@ -262,6 +275,7 @@ def post_forms_answer(
     return {
         "link": body.link,
         **rec,
+        "remembered": worth_learning(body.label, "", value),
         "learned": len(
             candidate_profile.load_learned(user_data_folder() / "hh")
         ),

@@ -174,8 +174,11 @@ export async function openChat(c) {
     c.unread = 0; c.readTime = c.time; syncLive(); renderChats();
     const entry = entry0 || d.application;
     AH.openEntry = entry || null;
-    const letter = entry && entry.cover_letter ? bubble({ mine: true, letter: true, text: entry.cover_letter, time: entry.applied_at }, c) : '';
-    const msgs = d.messages || [];
+    const msgs = d.messages || [], sent = entry && entry.cover_letter || '';
+    // письмо обычно уже лежит в переписке — копию из журнала показываем, только если его там нет
+    const flat = t => t.replace(/\s+/g, ' ').trim(), own = sent && msgs.find(m => m.mine && flat(m.text) === flat(sent));
+    if (own) own.letter = true;
+    const letter = sent && !own ? bubble({ mine: true, letter: true, text: sent, time: entry.applied_at }, c) : '';
     if (!task && c.state !== 'rejected' && (task = formInMessages(msgs))) CH.cur = { c: c, task: task };
     live(new Set(msgs.map(keyOf)), c.time);
     const app = entry ? '<details class="ah-chat-app"' + (entry.stage ? ' open' : '') + '><summary>' + icon('list', 14) + ' Отклик: этап и оценка</summary><div id="ahDetail" data-compact="1">' + appBlock(entry) + '</div></details>' : '';

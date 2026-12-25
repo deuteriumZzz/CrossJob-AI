@@ -37,20 +37,23 @@ function actHtml(c, task, was) {
   const left = fields.filter(x => x.required && !x.value).length;
   // капчу и непонятные случаи человек решает на самом сайте, остальное — прямо здесь
   const inCard = fields.length && (left || st === 'check');
+  const stuck = fields.some(x => x.note && !x.value); // ответ не встал в поле: можно исправить здесь, а можно открыть сайт
   const answers = fields.length ? formCopyHtml(fields, a, edit) : ans.map(([q, v], i) => '<div' + fresh(i, a.seenA) + '><dt>' + esc(q) + '</dt><dd>' + esc(v) + '</dd></div>').join('');
   a.seenS = a.steps.length; a.seenA = fields.length ? fields.filter(x => x.value).length : ans.length;
   const p = Math.round(f.confidence || 0);
   const ring = p ? '<span class="ah-ring" style="--p:' + p + '"><svg viewBox="0 0 36 36"><circle r="15.5" cx="18" cy="18"/><circle class="fg" r="15.5" cx="18" cy="18" pathLength="100"/></svg><b class="mono">' + p + '</b></span>' : '';
   const time = a.t0 ? '<span class="mono ah-act-time" data-ah-t0="' + a.t0 + '">' + clock(Date.now() - a.t0) + '</span>' : '';
   const login = formLogin(task), who = login === 'yandex' ? 'Яндекс' : 'Google';
+  const scam = st === 'fail' && /мошенник/.test(f.note || '');
   const T = {
     new: ['Анкета на ' + host, 'Кейс заполнит по резюме, ' + whoSends()],
     fill: ['Заполняю анкету', ''],
     check: ['Анкета заполнена', plural(ans.length, 'ответ', 'ответа', 'ответов') + ' · проверьте и отправьте'],
     need: login ? ['Форма просит войти в ' + who, 'один раз — дальше Кейс заполняет сам'] : ['Нужна ваша помощь', f.note || ''],
     gone: [f.by === 'agent' ? 'Кейс отправил анкету' : 'Анкета отправлена', ans.length ? plural(ans.length, 'ответ', 'ответа', 'ответов') : ''],
-    fail: ['Анкета не ушла', f.note || ''],
+    fail: [scam ? 'Кейс отсеял анкету' : 'Анкета не ушла', f.note || ''],
   }[st] || ['Анкета на ' + host, ''];
+  const unread = st === 'need' && /не загрузились/.test(f.note || ''); // ответов ещё нет — открывать и отправлять нечего
   const count = plural(fields.length ? fields.filter(x => x.value).length : ans.length, 'ответ', 'ответа', 'ответов');
   const done = !was || was === st ? '' : st === 'gone' ? doneHtml('sent', 'Заполнено и отправлено', 'Чат теперь в «Ждём ответа»')
     : st === 'check' ? doneHtml('filled', 'Анкета заполнена', count + ', проверьте и отправьте') : '';
@@ -62,12 +65,14 @@ function actHtml(c, task, was) {
   }
   const acts = login
     ? '<div class="ah-act-do"><button type="button" class="ah-btn primary ah-go" data-ah-form-run="' + key + '" data-ah-form-login="' + login + '">Войти и заполнить ' + icon('arrow', 13) + '</button><button type="button" class="ah-btn ghost" data-ah-form-mark="gone" data-link="' + url + '">' + icon('check', 13) + ' Отправил</button></div>'
+    : unread
+    ? '<div class="ah-act-do"><button type="button" class="ah-btn primary ah-go" data-ah-form-run="' + key + '"' + (CH.formsRunning ? ' disabled' : '') + '>' + icon('refresh', 13) + ' Заполнить ещё раз</button></div>'
     : edit
     ? '<div class="ah-act-do">' + (inCard
       ? '<button type="button" class="ah-btn primary ah-go" data-ah-form-send="' + url + '"' + (left || CH.formsRunning ? ' disabled' : '') + '>' + (left ? 'Осталось ответить: ' + left : icon('send', 13) + ' Отправить') + '</button>'
-      : '<button type="button" class="ah-btn primary ah-go" data-ah-form-open="' + url + '">Открыть и отправить ' + icon('arrow', 13) + '</button>') + '<button type="button" class="ah-btn ghost" data-ah-form-mark="gone" data-link="' + url + '">' + icon('check', 13) + ' Отправил</button>' +
+      : '<button type="button" class="ah-btn primary ah-go" data-ah-form-open="' + url + '">Открыть и отправить ' + icon('arrow', 13) + '</button>') + (inCard && stuck ? '<button type="button" class="ah-btn ghost" data-ah-form-open="' + url + '">Открыть сайт</button>' : '') + '<button type="button" class="ah-btn ghost" data-ah-form-mark="gone" data-link="' + url + '">' + icon('check', 13) + ' Отправил</button>' +
       (edit ? '<button type="button" class="ah-btn ghost sq" data-ah-form-run="' + key + '" title="Заполнить ещё раз" aria-label="Заполнить ещё раз">' + icon('refresh', 13) + '</button>' : '') + '</div>'
-    : st === 'fail' ? '<div class="ah-act-do"><button type="button" class="ah-btn outline" data-ah-form-run="' + key + '">' + icon('refresh', 13) + ' Ещё раз</button></div>' : '';
+    : st === 'fail' && !scam ? '<div class="ah-act-do"><button type="button" class="ah-btn outline" data-ah-form-run="' + key + '">' + icon('refresh', 13) + ' Ещё раз</button></div>' : '';
   return done + '<button type="button" class="ah-act-head" data-ah-act-toggle aria-expanded="' + a.open + '"><span class="ah-act-ic">' + ic + '</span>' +
     '<span class="ah-act-t"><b' + (st === 'fill' ? ' class="ah-shimmer"' : '') + '>' + esc(T[0]) + '</b><small>' + (st === 'fill' ? esc(a.steps[a.steps.length - 1] || '') : esc(T[1])) + '</small></span>' +
     (st === 'fill' ? time : ring) + '<span class="ah-act-chev">' + icon('chev', 14) + '</span></button>' +
@@ -76,7 +81,7 @@ function actHtml(c, task, was) {
 }
 
 // живая копия анкеты: вопрос → ответ печатается, рядом откуда он взят; пустые — «ваш ответ»
-const SRC = { resume: 'из резюме', profile: 'из анкеты о себе', learned: 'вы отвечали раньше', inferred: 'вывел сам', draft: 'из черновика, проверьте', you: 'вы' };
+const SRC = { resume: 'из резюме', profile: 'из анкеты о себе', learned: 'вы отвечали раньше', inferred: 'вывел сам', draft: 'из черновика, проверьте', you: 'вы', consent: 'согласие на обработку данных' };
 
 function formCopyHtml(fields, a, edit) {
   let n = 0;
@@ -84,14 +89,16 @@ function formCopyHtml(fields, a, edit) {
     const filled = !!x.value, isNew = filled && n++ >= a.seenA;
     const low = filled && x.src !== 'you' && x.conf < 70;
     const tag = filled ? '<span class="ah-fq-src' + (x.src === 'you' ? ' you' : x.src === 'learned' ? ' learned' : low ? ' low' : '') + '">' + esc(SRC[x.src] || 'по резюме') + (x.src !== 'you' && x.conf ? ' · ' + x.conf + '%' : '') + '</span>'
+      : x.kind === 'unread' && !x.note ? '<span class="ah-fq-src need">незнакомое поле — напишите ответ, Кейс впишет</span>'
+      : x.note ? '<span class="ah-fq-src need">' + esc(x.note) + '</span>'
       : x.required ? '<span class="ah-fq-src need">нужен ваш ответ</span>' : '<span class="ah-fq-src">необязательный</span>';
     const val = filled ? '<span class="ah-fq-v' + (isNew ? ' typing' : '') + '"' + (isNew ? ' style="--n:' + Math.min(60, x.value.length) + ';--d:' + (n - 1 - a.seenA) * 260 + 'ms"' : '') + '>' + esc(x.value) + '</span>' : '<span class="ah-fq-v blank">—</span>';
     const pen = edit ? '<button type="button" class="ah-fq-edit" data-ah-fq="' + i + '" aria-label="Изменить ответ">' + icon('edit', 12) + '</button>' : '';
     // нет ответа, но есть варианты — Кейс спрашивает кнопками
     const opts = x.kind === 'check' ? ['да', 'нет'] : x.options || [];
-    const ask = edit && !filled && (x.kind === 'one' || x.kind === 'select' || x.kind === 'check') && opts.length && opts.length <= 6
+    const ask = edit && !filled && ['one', 'select', 'combo', 'check'].includes(x.kind) && opts.length && opts.length <= 6
       ? '<div class="ah-fq-ask">' + kase('idle') + opts.map(o => '<button type="button" class="chip" data-ah-fqa="' + i + '" data-v="' + esc(o) + '">' + esc(o) + '</button>').join('') + '</div>' : '';
-    return '<div class="ah-fq' + (filled ? '' : ' is-empty') + (x.required && !filled ? ' is-need' : '') + '"><dt>' + esc(x.label) + (x.required ? '<i aria-label="обязательный">*</i>' : '') + '</dt><dd>' + (ask ? tag + pen : val + tag + pen) + '</dd>' + ask + '</div>';
+    return '<div class="ah-fq' + (filled ? '' : ' is-empty') + ((x.required || x.note || x.kind === 'unread') && !filled ? ' is-need' : '') + '"><dt>' + esc(x.label) + (x.required ? '<i aria-label="обязательный">*</i>' : '') + '</dt><dd>' + (ask ? tag + pen : val + tag + pen) + '</dd>' + ask + '</div>';
   }).join('') + (edit ? '<p class="ah-fq-learn">' + icon('spark', 11) + 'Кейс запомнит ответы для следующих анкет' + (CH.learned ? ' · уже знает ' + plural(CH.learned, 'ответ', 'ответа', 'ответов') : '') + '</p>' : '');
 }
 
@@ -101,7 +108,7 @@ export async function saveAnswer(i, value) {
   try {
     const rec = await post('/api/forms/answer', { link: task.url, label: x.label, value: value });
     CH.forms[task.url] = rec; CH.learned = rec.learned || CH.learned;
-    if (value.trim() && x.value !== value.trim()) toast('Ответ сохранён для следующих анкет');
+    if (value.trim() && x.value !== value.trim()) toast(rec.remembered ? 'Ответ сохранён для следующих анкет' : 'Ответ сохранён только для этой анкеты');
     loadAgent();
   } catch (e) { toast(e.message); }
   paintAct(true);
@@ -111,15 +118,18 @@ export function editAnswer(btn) {
   const task = CH.cur && CH.cur.task, f = task && CH.forms[task.url], x = f && (f.fields || [])[+btn.dataset.ahFq];
   if (!x) return;
   const dd = btn.closest('dd'), opts = x.kind === 'check' ? ['да', 'нет'] : x.options || [];
-  const ctl = (x.kind === 'one' || x.kind === 'select' || x.kind === 'check') && opts.length
+  const ctl = ['one', 'select', 'combo', 'check'].includes(x.kind) && opts.length
     ? '<select class="field">' + ['<option value="">—</option>'].concat(opts.map(o => '<option' + (o === x.value ? ' selected' : '') + '>' + esc(o) + '</option>')).join('') + '</select>'
-    : '<input class="field" value="' + esc(x.value || '') + '"' + (x.kind === 'many' && opts.length ? ' placeholder="' + esc(opts.join(' | ')) + '"' : '') + '>';
+    : x.kind === 'many' && opts.length
+    ? '<span class="ah-fq-many">' + opts.map(o => '<label><input type="checkbox" value="' + esc(o) + '"' + ((x.value || '').split(' | ').includes(o) ? ' checked' : '') + '> ' + esc(o) + '</label>').join('') + '</span>'
+    : '<input class="field" value="' + esc(x.value || '') + '" placeholder="' + esc({ date: 'дд.мм.гггг', time: 'чч:мм', 'datetime-local': 'дд.мм.гггг чч:мм', month: 'мм.гггг' }[x.type] || '') + '">';
   dd.innerHTML = '<form class="ah-fq-form">' + ctl + '<button class="ah-btn primary sq" aria-label="Сохранить">' + icon('check', 13) + '</button></form>';
-  const form = dd.firstChild, input = form.firstChild;
+  const form = dd.firstChild, box = form.firstChild, input = box.querySelector('input') || box;
+  const read = () => box === input ? input.value : [...box.querySelectorAll(':checked')].map(o => o.value).join(' | ');
   input.focus();
-  const save = () => { if (!form.dataset.busy) { form.dataset.busy = 1; saveAnswer(+btn.dataset.ahFq, input.value); } };
+  const save = () => { if (!form.dataset.busy) { form.dataset.busy = 1; saveAnswer(+btn.dataset.ahFq, read()); } };
   form.onsubmit = e => { e.preventDefault(); save(); };
-  input.onkeydown = e => { if (e.key === 'Escape') paintAct(true); };
+  box.onkeydown = e => { if (e.key === 'Escape') paintAct(true); };
   if (input.tagName === 'SELECT') input.onchange = save;
 }
 
@@ -132,13 +142,14 @@ export function paintAct(force) {
   if (!force && box.dataset.k === k) return; // без смены шага не перерисовываем — анимации не сбиваются
   const was = box.dataset.st;
   box.dataset.k = k; box.dataset.st = st;
-  if ((was !== st && st !== 'new' && was) || (!was && formLogin(CH.cur.task))) a.open = st !== 'gone'; // начал работу или закончил — раскрываем ход
+  if ((was !== st && st !== 'new' && was) || (!was && (formLogin(CH.cur.task) || (st === 'need' && !a.seen)))) a.open = st !== 'gone'; // начал работу или закончил — раскрываем ход
+  a.seen = true; // пустые поля видно сразу; свернул сам — больше не раскрываем
   box.className = 'ah-act s-' + st + (a.open && was ? ' open' : '');
   box.innerHTML = actHtml(CH.cur.c, CH.cur.task, was);
   const pill = document.getElementById('ahChatSt'), cs = chatStatus(CH.cur.c);
   if (pill && pill.textContent !== cs.label) { pill.className = 'ah-st ah-st-' + cs.cls; pill.textContent = cs.label; }
   const banner = document.querySelector('.ah-chat-banner');
-  if (banner && cs.note && st === 'gone') { banner.className = 'ah-chat-banner ah-st-' + cs.cls; banner.querySelector('span').textContent = cs.note; }
+  if (banner && cs.note && (st === 'gone' || cs.cls === 'rejected')) { banner.className = 'ah-chat-banner ah-st-' + cs.cls; banner.querySelector('span').textContent = cs.note; }
   box.querySelector('.ah-done')?.scrollIntoView({ block: 'nearest' });
   if (a.open && !box.classList.contains('open')) requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('open')));
 }

@@ -18,6 +18,7 @@ def fast_forms_clock(monkeypatch):
     )
 
 
+ASKED = [{"i": 0, "kind": "text", "label": "Why us?", "required": False}]
 LINK = "https://boards.greenhouse.io/acme/jobs/1"
 ITEM = {"link": LINK, "company": "Acme", "title": "Backend"}
 
@@ -30,6 +31,7 @@ class FakeDriver:
         self.page = 0
         self.filled = {}
         self.current_url = url
+        self.unread = []
 
     def execute_script(self, script, *args):
         if script is fa.QUESTIONS_JS:
@@ -39,8 +41,10 @@ class FakeDriver:
             return True
         if script is fa.READ_JS:
             return self.filled.get((self.page, args[0]), "")
-        if script in (fa._LOGIN_JS, fa._CAPTCHA_JS):
+        if script in (fa._LOGIN_JS, fa._CAPTCHA_JS, fa._HAS_JS):
             return False
+        if script is fa.UNREAD_JS:
+            return self.unread
         if script is fa._CLICK_JS:  # «Далее», пока есть страницы
             if self.page + 1 < len(self.pages):
                 self.page += 1
@@ -101,7 +105,7 @@ def test_submits_when_sure(tmp_path):
 def test_captcha_goes_to_human(tmp_path):
     store = fa.FormStore(tmp_path)
     rec = fa.process(
-        FakeDriver([]),
+        FakeDriver(ASKED),
         ITEM,
         prefs("agent"),
         store,
@@ -156,7 +160,7 @@ def test_low_confidence_and_choices_wait_for_human(tmp_path):
 def test_mode_me_never_submits(tmp_path):
     store = fa.FormStore(tmp_path)
     rec = fa.process(
-        FakeDriver([]),
+        FakeDriver(ASKED),
         ITEM,
         prefs("me"),
         store,
@@ -166,6 +170,100 @@ def test_mode_me_never_submits(tmp_path):
         send=never_send,
     )
     assert rec["state"] == "check"
+
+
+def test_form_without_questions_is_never_sent(tmp_path):
+    """Форма не успела загрузиться: раньше выходило «заполнено на 100%»."""
+    store = fa.FormStore(tmp_path)
+    rec = fa.process(
+        FakeDriver([]),
+        ITEM,
+        prefs("agent"),
+        store,
+        filled_ok,
+        None,
+        "",
+        send=never_send,
+    )
+    assert rec["state"] == "need" and "не загрузились" in rec["note"]
+    # такие же записи прошлых версий тоже не «заполнены»
+    store.set(LINK, state="check", fields=[], answers={})
+    assert store.all()[LINK]["state"] == "need"
+
+
+def test_unread_fields_are_asked_in_chat_and_sent(tmp_path, monkeypatch):
+    from backend.core import agent_journal
+
+    store = fa.FormStore(tmp_path)
+    driver = FakeDriver(
+        [{"i": 0, "kind": "text", "label": "Имя", "required": True}]
+    )
+    driver.unread = [
+        {
+            "i": 1000,
+            "kind": "unread",
+            "block": True,
+            "options": [],
+            "label": "Загрузите резюме",
+            "required": False,
+        }
+    ]
+    rec = fa.process(
+        driver,
+        ITEM,
+        prefs("agent"),
+        store,
+        filled_ok,
+        lambda s, u: '[{"i": 0, "value": "Иван", "confidence": 100}]',
+        "",
+        send=never_send,
+    )
+    assert rec["state"] == "check" and "Загрузите резюме" in rec["note"]
+    assert [(f["label"], f["kind"], f["value"]) for f in rec["fields"]] == [
+        ("Имя", "text", "Иван"),
+        ("Загрузите резюме", "unread", ""),
+    ]
+    assert "Загрузите резюме" in agent_journal.recent(tmp_path)[-1]["why"]
+
+    # ответили в чате, но в поле ответ не встал — не отправляем и говорим какой
+    fa.set_answer(store, LINK, "Загрузите резюме", "ссылка")
+    monkeypatch.setattr(fa, "open_page", lambda d, link: ["page"])
+    monkeypatch.setattr(form_fields, "_put_block", lambda d, q, v: False)
+    rec = fa.send_saved(driver, LINK, store, lambda qs: {}, send=never_send)
+    assert rec["state"] == "check" and "«ссылка»" in rec["note"]
+    # а если встал — уходит из чата, на сайт идти не нужно
+    fa.set_answer(store, LINK, "Загрузите резюме", "ссылка")
+    monkeypatch.setattr(form_fields, "_put_block", lambda d, q, v: True)
+    driver.filled[(0, 1000)] = "ссылка"
+    rec = fa.send_saved(
+        driver, LINK, store, lambda qs: {}, send=lambda d: "gone"
+    )
+    assert rec["state"] == "gone" and rec["by"] == "you"
+
+
+def test_date_typed_the_usual_way_fits_a_calendar_field():
+    assert form_fields._iso("12.03.1995") == "1995-03-12"
+    assert form_fields._iso("через 2 недели") == "через 2 недели"
+    assert form_fields._iso("03/12/1995") == "03/12/1995"  # не угадываем
+    assert form_fields.stuck("12.3.1995", "1995-03-12", "text")
+    assert form_fields.stuck("12.03.1995", "03/12/1995", "text")
+
+
+def test_open_page_waits_for_the_short_link_redirect(monkeypatch):
+    class Slow(FakeDriver):
+        def get(self, link):
+            self.opened = fa.time.time()
+
+        def execute_script(self, script, *args):
+            if script is fa._HAS_JS:
+                return False
+            if script is fa.QUESTIONS_JS:
+                return ASKED if fa.time.time() - self.opened >= 7 else []
+            return super().execute_script(script, *args)
+
+    driver = Slow()
+    fa.open_page(driver, "https://forms.gle/x")
+    assert 7 <= fa.time.time() < fa.PAGE_WAIT_SECONDS
 
 
 def test_unrecognized_form_and_no_ai(tmp_path):
@@ -399,7 +497,7 @@ def test_decisions_go_to_agent_journal_with_reason(tmp_path):
 
     store = fa.FormStore(tmp_path)
     fa.process(
-        FakeDriver([]),
+        FakeDriver(ASKED),
         ITEM,
         prefs("me"),
         store,
@@ -524,6 +622,11 @@ def test_worth_learning_skips_documents_consents_and_files():
     assert not fa.worth_learning("Серия и номер паспорта", "text", "4010 123")
     assert not fa.worth_learning("Согласие на обработку данных", "check", "да")
     assert not fa.worth_learning("Резюме", "file", "cv.pdf")
+    assert not fa.worth_learning("Кем выдан паспорт", "text", "ГУ МВД")
+    assert not fa.worth_learning(
+        "С политикой обработки персональных данных ознакомлен", "check", "да"
+    )
+    assert fa.worth_learning("Согласны на командировки?", "one", "Да")
 
 
 class ReviewWindow:
@@ -647,3 +750,100 @@ def test_send_button_stops_when_the_form_differs(tmp_path, monkeypatch):
         broken,
     )
     assert rec["state"] == "need" and "проверьте" in rec["note"]
+
+
+@pytest.mark.parametrize(
+    "template, typed",
+    [("ДД.ММ.ГГГГ", "12031995"), ("MM/DD/YYYY", "03121995")],
+)
+def test_segment_calendar_takes_the_order_from_its_template(template, typed):
+    """Календарь Яндекс Форм: дату набирают по частям, порядок — из шаблона."""
+
+    class Box:
+        keys = ""
+
+        def click(self):
+            pass
+
+        def get_attribute(self, name):
+            return template
+
+        def send_keys(self, keys):
+            self.keys += "".join(k for k in keys if k.isdigit())
+
+    box = Box()
+    assert form_fields._type_mask(box, "12.03.1995")
+    assert box.keys == typed
+    assert not form_fields._type_mask(Box(), "в марте")
+
+
+@pytest.mark.parametrize(
+    "kind, label, options, want",
+    [
+        ("check", "Согласен на обработку персональных данных", [], "да"),
+        ("many", "Обработка персональных данных", ["Согласен(на)"], 0),
+        ("one", "С политикой конфиденциальности ознакомлен", ["Нет", "Да"], 1),
+        ("check", "I have read the Privacy Policy", [], "да"),
+        ("one", "Согласие на персональные данные", ["Не согласен", "Да"], 1),
+        (
+            "check",
+            "Согласен на обработку персональных данных и рассылку",
+            [],
+            "",
+        ),
+        ("one", "Опыт обработки персональных данных?", ["Да", "Нет"], ""),
+        ("check", "Согласен на переезд", [], ""),
+    ],
+)
+def test_agent_gives_personal_data_consent_itself(kind, label, options, want):
+    q = {"i": 1, "kind": kind, "label": label, "options": options}
+    got = form_fields.known_answers([q], {}, {}, {}).get(1, ("",))[0]
+    assert got == (options[want] if isinstance(want, int) else want)
+
+
+@pytest.mark.parametrize(
+    "kind, label, bad",
+    [
+        ("text", "Серия и номер паспорта", True),
+        ("text", "СНИЛС", True),
+        ("text", "ИНН", True),
+        ("file", "Скан паспорта (разворот)", True),
+        ("text", "Номер банковской карты", True),
+        ("text", "Passport number", True),
+        ("check", "Есть паспорт гражданина РФ, номер готов назвать", False),
+        ("text", "Есть ли у вас СНИЛС и ИНН?", False),
+        ("text", "Номер карты лояльности Магнит", False),
+        ("text", "Опишите опыт с картами Яндекса", False),
+        ("text", "Номер телефона", False),
+    ],
+)
+def test_requests_for_documents_are_recognised(kind, label, bad):
+    q = {"i": 1, "kind": kind, "label": label}
+    assert bool(form_fields.asks_documents([q])) is bad
+
+
+def test_form_asking_for_passport_is_dropped(tmp_path):
+    """Ни ИИ, ни поля, ни «Отправить» — и в карточке нечего заполнять."""
+    store = fa.FormStore(tmp_path)
+    driver = FakeDriver(
+        [
+            {"i": 0, "kind": "text", "label": "Имя", "options": []},
+            {"i": 1, "kind": "text", "label": "СНИЛС", "options": []},
+        ]
+    )
+
+    def never_ask(system, user):
+        raise AssertionError("ИИ не спрашиваем")
+
+    rec = fa.process(
+        driver,
+        ITEM,
+        prefs(mode="agent"),
+        store,
+        filled_ok,
+        never_ask,
+        "",
+        send=never_send,
+    )
+    assert rec["state"] == "fail" and "СНИЛС" in rec["note"]
+    assert not driver.filled and rec["fields"] == []

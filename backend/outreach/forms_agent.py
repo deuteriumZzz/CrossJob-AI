@@ -25,9 +25,13 @@ from backend.browser.form_fields import (
     QUESTIONS_JS,
     READ_JS,
     SNAPSHOT_JS,
+    UNREAD_JS,
     put,
+    read_options,
     same,
     stuck,
+    asks_documents,
+    worth_learning,
 )
 from backend.core import agent_journal
 
@@ -50,9 +54,15 @@ CHAT_FORMS = ("docs.google.com/forms", "forms.gle", "forms.yandex.ru")
 MODES = ("me", "sure", "agent")
 DEFAULTS = {"form_mode": "me", "form_conf": 80, "form_unknown": True}
 SUBMIT_WAIT_SECONDS = 15
+PAGE_WAIT_SECONDS = 20
 
 # Сайт просит войти: видимое поле пароля — агент в чужие аккаунты не входит.
-_LOGIN_JS = "return [...document.querySelectorAll('input[type=password]')].some(e => e.offsetWidth || e.offsetHeight);"
+# Поле пароля или окно Google «Войдите, чтобы продолжить» поверх серой формы.
+_LOGIN_JS = """
+const shown = e => e.offsetWidth || e.offsetHeight;
+return [...document.querySelectorAll('input[type=password]')].some(shown)
+  || [...document.querySelectorAll('[role=dialog]')].some(e => shown(e) && /^\\s*(войдите, чтобы продолжить|sign in to continue)/i.test(e.innerText));
+"""
 
 # Кнопки по тексту: у Google Forms это div[role=button], не <button>.
 _CLICK_JS = """
@@ -63,6 +73,13 @@ if (!b.length) return false;
 b[b.length - 1].click();
 return true;
 """
+# Кнопка есть и форма ожила: Google сначала рисует вопросы вместе с кнопкой, а
+# поля держит закрытыми ещё 1–3 секунды (вживую 25.12: все 16 «не прочитались»).
+_HAS_JS = (
+    "if ([...document.querySelectorAll('input:disabled,textarea:disabled')]"
+    ".some(e => e.offsetWidth || e.offsetHeight)) return false;"
+    + _CLICK_JS.replace("b[b.length - 1].click();\n", "")
+)
 _NEXT_RE = r"^(далее|дальше|продолжить|next|continue)$"
 _SUBMIT_RE = r"^(отправить|отправить ответ|отправить анкету|submit|submit application|send)$"
 MAX_PAGES = 8
@@ -175,7 +192,14 @@ class FormStore:
     def all(self) -> dict[str, dict]:
         if not self.path.exists():
             return {}
-        return json.loads(self.path.read_text(encoding="utf-8"))
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        for rec in data.values():
+            # раньше непрочитанная форма сохранялась как «заполнено на 100%»
+            if rec.get("state") == "check" and not (
+                rec.get("fields") or rec.get("answers")
+            ):
+                rec.update(state="need", note=_NO_QUESTIONS, confidence=0)
+        return data
 
     def set(self, link: str, **fields: Any) -> dict:
         data = self.all()
@@ -282,10 +306,27 @@ def queue(book_cards: dict, store: FormStore) -> list[dict]:
     return out
 
 
+def _wait_questions(driver) -> None:
+    """Короткая ссылка forms.gle сначала перенаправляет на форму: 3 секунд не
+    хватало, и анкета без вопросов считалась заполненной на 100%. Ждём сами
+    вопросы, вход или кнопку «Далее»/«Отправить»."""
+    deadline = time.time() + PAGE_WAIT_SECONDS
+    while time.time() < deadline:
+        if (
+            any(h in (driver.current_url or "") for h in _LOGIN_HOSTS)
+            or driver.execute_script(_LOGIN_JS)
+            or driver.execute_script(QUESTIONS_JS)
+            or driver.execute_script(_HAS_JS, f"{_NEXT_RE}|{_SUBMIT_RE}")
+        ):
+            time.sleep(1)  # остальные поля дорисовываются следом
+            return
+        time.sleep(1)
+
+
 def open_page(driver, link: str) -> list[str]:
-    """Формы из чатов: стандартных полей нет — просто открыть и дождаться."""
+    """Формы из чатов: стандартных полей нет — открыть и дождаться вопросов."""
     driver.get(link)
-    time.sleep(3)
+    _wait_questions(driver)
     return ["page"]
 
 
@@ -293,6 +334,7 @@ def _click(driver, pattern: str) -> bool:
     if not driver.execute_script(_CLICK_JS, pattern):
         return False
     time.sleep(2)
+    _wait_questions(driver)
     return True
 
 
@@ -327,6 +369,7 @@ def submit(driver) -> str:
     return "unconfirmed"
 
 
+_NO_QUESTIONS = "Вопросы не загрузились — попробуйте ещё раз"
 _SUBMIT_NOTES = {
     "captcha": "Сайт просит капчу — пройдите сами",
     "unconfirmed": "Сайт не подтвердил отправку — проверьте, ушла ли анкета",
@@ -350,7 +393,13 @@ def fill_pages(
     missing, confidences = 0, []
     fields = [] if fields is None else fields
     for page in range(MAX_PAGES):
-        questions = driver.execute_script(QUESTIONS_JS) or []
+        questions = [
+            *(driver.execute_script(QUESTIONS_JS) or []),
+            *(driver.execute_script(UNREAD_JS) or []),
+        ]
+        for q in questions:
+            if q.get("kind") == "combo" and q.get("type") == "button":
+                q["options"] = read_options(driver, q)
         # Сайт хранит черновик: заполненное поле сверяем со своим ответом, а не
         # пропускаем. Свои ответы с прошлого шага, что ещё на экране, — мимо.
         had = {q["i"] for q in questions if q.pop("had", False)}
@@ -404,10 +453,16 @@ def fill_pages(
                 log[q["label"]] = shown
                 row.update(value=shown, conf=conf, src=src[0] if src else "")
                 continue
-            if value and put(driver, q, value):
+            if value and not put(driver, q, value):
+                row.update(note=f"Не смог вписать «{value[:60]}»")
+                missing += q.get("required", True)
+            elif value:
                 shown = driver.execute_script(READ_JS, q["i"]) or ""
+                if not shown:  # сайт отмечает выбор с задержкой
+                    time.sleep(0.6)
+                    shown = driver.execute_script(READ_JS, q["i"]) or ""
                 if not stuck(value, shown, q.get("kind", "text")):
-                    row.update(note="Сайт не принял ответ — проверьте поле")
+                    row.update(note=f"Сайт не принял «{value[:60]}»")
                     missing += q.get("required", True)
                     continue
                 confidences.append(conf)
@@ -420,6 +475,10 @@ def fill_pages(
         if missing or not _click(driver, _NEXT_RE):
             break
     return missing, confidences
+
+
+class _Suspicious(Exception):
+    """Анкета просит номера документов или карты: не заполняем и не шлём."""
 
 
 def process(
@@ -490,6 +549,10 @@ def process(
         )
 
     def by_ai(questions: list[dict]) -> dict[int, tuple[str, int, str]]:
+        # незнакомое поле без вариантов — вопрос человеку, а не догадка ИИ
+        questions = [q for q in questions if q.get("kind") != "unread"]
+        if not questions:
+            return {}
         about = facts() if callable(facts) else facts
         try:
             return parse_answers(
@@ -503,23 +566,48 @@ def process(
         ):  # noqa: BLE001 — нейросеть недоступна: вопросы человеку
             return {}
 
+    def mine(questions: list[dict]) -> dict[int, tuple]:
+        if asked := asks_documents(questions):
+            raise _Suspicious("; ".join(asked)[:120])
+        return own(questions) if own else {}
+
     log: dict[str, str] = {}
     fields: list[dict] = []
     store.set(link, note="Читаю вопросы", answers={}, fields=[])
     # шаг, вопросы и ответы пишем по ходу — чат показывает живую копию формы
-    missing, confidences = fill_pages(
-        driver,
-        by_ai,
-        log,
-        lambda note: store.set(
+    try:
+        missing, confidences = fill_pages(
+            driver,
+            by_ai,
+            log,
+            lambda note: store.set(
+                link,
+                note=note,
+                answers=dict(log),
+                fields=[dict(f) for f in fields],
+            ),
+            fields,
+            own=mine,
+        )
+    except _Suspicious as e:
+        said(f"Отсеял анкету · {who}", f"просят документы: {e}")
+        return store.set(
             link,
-            note=note,
-            answers=dict(log),
-            fields=[dict(f) for f in fields],
-        ),
-        fields,
-        own=own or (lambda qs: {}),
-    )
+            **base,
+            state="fail",
+            answers={},
+            fields=[],
+            confidence=0,
+            note=f"Похоже на мошенников, просят: {e}",
+        )
+    if not fields:
+        said(f"Не увидел вопросов · {who}", "форма не загрузилась или закрыта")
+        return store.set(
+            link,
+            **base,
+            state="need",
+            note=_NO_QUESTIONS,
+        )
     base["fields"] = fields
     base["resume"] = resume()  # по какому резюме отвечал — видно в карточке
     confidence = min(confidences, default=100)
@@ -529,6 +617,9 @@ def process(
     verdict = decide(
         prefs, missing, confidences, site_of(link) in store.known_sites()
     )
+    skipped = _skipped(fields)
+    if verdict == "submit" and skipped:
+        verdict = "check"
     if verdict == "need":
         note = f"Без вас не заполнить: вопросов — {missing}"
         said(
@@ -541,14 +632,20 @@ def process(
         )
     if verdict == "check":
         note = f"Заполнено, уверенность {confidence}% — проверьте и отправьте"
+        if skipped:
+            note = "Посмотрите поля без ответа: " + "; ".join(skipped)[:150]
         why = (
-            "режим «только после меня» — отправляете вы"
-            if prefs["form_mode"] == "me"
+            f"не справился с полями: {'; '.join(skipped)[:300]}"
+            if skipped
             else (
-                "первая анкета на этом сайте — по вашей настройке её проверяете вы"
-                if site_of(link) not in store.known_sites()
-                and not prefs["form_unknown"]
-                else f"уверенность {confidence}% ниже вашего порога {prefs['form_conf']}%"
+                "режим «только после меня» — отправляете вы"
+                if prefs["form_mode"] == "me"
+                else (
+                    "первая анкета на этом сайте — по вашей настройке её проверяете вы"
+                    if site_of(link) not in store.known_sites()
+                    and not prefs["form_unknown"]
+                    else f"уверенность {confidence}% ниже вашего порога {prefs['form_conf']}%"
+                )
             )
         )
         said(f"Заполнил анкету · {who}", why, confidence)
@@ -609,6 +706,16 @@ def set_answer(store: FormStore, link: str, label: str, value: str) -> dict:
             "note": "Все ответы есть — проверьте и отправьте",
         }  # человек ответил на всё
     return store.set(link, answers=answers, fields=fields, **extra)
+
+
+def _skipped(fields: list[dict]) -> list[str]:
+    """Поля, которые агент не распознал или не смог вписать: даже необязательное
+    такое поле он молча не пропускает — сначала его видит человек."""
+    return [
+        f["label"]
+        for f in fields
+        if not f.get("value") and (f.get("note") or f.get("kind") == "unread")
+    ]
 
 
 def _saved_first(
@@ -689,10 +796,16 @@ def send_saved(
     unseen = [f for f in fields if f["value"] and f["label"] not in answers]
     if not fields:
         return stop("check", "Вопросы не загрузились — попробуйте ещё раз")
-    if missing or unseen:
+    # ответ человека, который не встал в поле, молча не теряем
+    lost = [f for f in fields if f.get("note") and not f["value"]]
+    if missing or unseen or lost:
         return stop(
             "need" if missing else "check",
-            "Не отправил: анкета отличается от карточки — проверьте ответы",
+            (
+                f"Не отправил: {lost[0]['note'].lower()} — {lost[0]['label'][:60]}"
+                if lost
+                else "Не отправил: анкета отличается от карточки — проверьте ответы"
+            ),
             answers=log,
             fields=fields,
         )
@@ -706,20 +819,7 @@ def send_saved(
     return stop("gone", "Вы отправили из чата", by="you")
 
 
-# Не запоминаем: номера документов и согласия — на них человек отвечает сам.
-_SECRET = re.compile(
-    r"паспорт|снилс|\bинн\b|карт[аы]\b|passport|\bssn\b|card", re.I
-)
 _EMPTY_COMBO = re.compile(r"select|choose|выберите", re.I)
-_CONSENT = re.compile(r"соглас|consent|\bagree", re.I)
-
-
-def worth_learning(label: str, kind: str, value: str) -> bool:
-    if not label or not value or kind == "file":
-        return False
-    if _CONSENT.search(label):
-        return False
-    return not (_SECRET.search(label) and len(re.sub(r"\D", "", value)) >= 4)
 
 
 def watch_sending(

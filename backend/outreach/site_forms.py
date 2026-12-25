@@ -11,6 +11,7 @@ from backend.contacts.contact_book import ContactBook
 from backend.core import agent_journal
 from backend.core.constants import PLAIN_TEXT_RESUME_YAML, RESUME_PDF
 from backend.core.logging import logger
+from backend.jobs import pay
 from backend.outreach.form_fill import prefill_application
 from backend.platforms.headhunter import candidate_profile
 from backend.resume.routing import resolve_resume
@@ -54,6 +55,7 @@ class Applicant:
         self._hh_dir = parameters["dataFolder"] / "hh"
         self._read: dict[bool, tuple[dict, Path, str]] = {}
         self.russian = False
+        self._questions: list[dict] = []
 
     def start(self) -> None:
         self.russian = False
@@ -72,7 +74,8 @@ class Applicant:
     def facts(self) -> str:
         return (
             f"Резюме:\n{self.data()[2][:6000]}"
-            f"{candidate_profile.profile_text(self._hh_dir)}"
+            f"{candidate_profile.profile_text(self._hh_dir, abroad=not self.russian)}"
+            + candidate_profile.money_abroad(self._hh_dir, self._questions)
         )
 
     def own(self, questions: list[dict]) -> dict[int, tuple]:
@@ -80,14 +83,42 @@ class Applicant:
 
         # русская анкета остаётся русской и на странице из одних ссылок
         self.russian = self.russian or form_fields.is_russian(questions)
+        self._questions = questions
         person, resume_pdf, _ = self.data()
-        return form_fields.known_answers(
+        out = form_fields.known_answers(
             questions,
             person,
             candidate_profile.load_profile(self._hh_dir),
             candidate_profile.load_learned(self._hh_dir),
             str(resume_pdf) if resume_pdf.exists() else "",
         )
+        for q in questions:
+            # анкета не на русском или вопрос о долларах, евро —
+            # рублёвая сумма не годится
+            options = " ".join(map(str, q.get("options") or []))
+            currency = pay.named(f"{q.get('label', '')} {options}")
+            if (
+                out.get(q["i"], ("", 0, ""))[2] == "learned"
+                or currency == "RUB"
+                or (self.russian and not currency)
+            ):
+                continue
+            if not pay.about(q["label"]):
+                continue
+            out.pop(q["i"], None)
+            if q.get("kind") == "text":
+                value = pay.answer(
+                    candidate_profile.salary_abroad(
+                        self._parameters["dataFolder"]
+                    ),
+                    q["label"],
+                    self._parameters["outputFileDirectory"],
+                    single=q.get("type") == "number",
+                    words=q.get("type") != "number" and not currency,
+                )
+                if value:
+                    out[q["i"]] = (value, 100, "profile")
+        return out
 
 
 def open_direct_form(

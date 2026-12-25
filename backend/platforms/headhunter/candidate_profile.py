@@ -6,17 +6,21 @@ import json
 import re
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
+import yaml
 from hh_applicant_tool.operations import apply_vacancies
 
 from backend.ai.provider_chain import ask, load, read_config, write_config
+from backend.browser.form_fields import worth_learning
+from backend.jobs import pay
 from backend.platforms.headhunter.chat_prompt import reply_chats
 from backend.platforms.headhunter.resume_review import resume_text
 
 # анкета о себе: то, чего в резюме hh обычно нет
 PROFILE = {
     "salary": "Ожидаемая зарплата, ₽",
+    "salary_abroad": "Доход для зарубежных вакансий, $",
     "relocate": "Готовность к переезду",
     "trips": "Готовность к командировкам",
     "start": "Через сколько готов приступить",
@@ -226,8 +230,11 @@ def load_learned(config_dir: Path) -> dict[str, str]:
 
 def learn(config_dir: Path, question: str, answer: str) -> bool:
     """Запоминает ответ кандидата (пустой — забывает) и обновляет промпты.
+    Номера документов и согласия не запоминает, откуда бы они ни пришли.
     True — если что-то поменялось."""
     question, answer = " ".join(question.split())[:400], answer.strip()[:500]
+    if answer and not worth_learning(question, "", answer):
+        return False
     learned = load_learned(config_dir)
     if not question or learned.get(question, "") == answer:
         return False
@@ -247,10 +254,45 @@ def learn(config_dir: Path, question: str, answer: str) -> bool:
     return True
 
 
-def profile_text(config_dir: Path) -> str:
+def salary_abroad(data_folder: Path) -> str:
+    """Доллары в год: из настроек Кейса, а пока не заданы — из старого файла
+    job_application_profile.yaml."""
+    own = load_profile(data_folder / "hh").get("salary_abroad")
+    if own:
+        return own
+    try:
+        text = (data_folder / "job_application_profile.yaml").read_text(
+            "utf-8"
+        )
+        old = (yaml.safe_load(text) or {}).get("salary_expectations") or {}
+    except (OSError, yaml.YAMLError):
+        return ""
+    return str(old.get("salary_range_usd") or "")
+
+
+def money_abroad(config_dir: Path, questions: Sequence[dict] = ()) -> str:
+    """Для ИИ: доход в валютах, когда спрашивают не о рублях."""
+    money = pay.facts(
+        salary_abroad(config_dir.parent), config_dir, questions=questions
+    )
+    return (
+        "\n\nДоход, если вопрос о долларах, евро или другой зарубежной "
+        "валюте (уже пересчитан, сам не пересчитывай; период не назван — "
+        f"по-русски бери за месяц):\n{money}"
+        if money
+        else ""
+    )
+
+
+def profile_text(config_dir: Path, abroad: bool = False) -> str:
+    """abroad — для зарубежных форм: без рублёвой зарплаты. В остальных нет
+    долларовой: её сумму считает backend/jobs/pay.py."""
     saved = load_profile(config_dir)
+    hidden = {"salary_abroad", "salary" if abroad else ""}
     lines = [
-        f"- {PROFILE[k]}: {v}" for k, v in saved.items() if v and k in PROFILE
+        f"- {PROFILE[k]}: {v}"
+        for k, v in saved.items()
+        if v and k in PROFILE and k not in hidden
     ]
     text = (
         "\n\nАнкета кандидата, отвечай по ней:\n" + "\n".join(lines)
@@ -258,6 +300,8 @@ def profile_text(config_dir: Path) -> str:
         else ""
     )
     learned = load_learned(config_dir)
+    if abroad:
+        learned = {q: a for q, a in learned.items() if not pay.about(q)}
     if learned:
         text += (
             "\n\nКандидат сам отвечал на такие вопросы анкет (source «learned»):\n"
