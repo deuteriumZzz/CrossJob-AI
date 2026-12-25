@@ -97,6 +97,7 @@ exe = EXE(
     strip=False,
     upx=True,
     console=False,
+    icon="assets/icon/crossjob.ico" if sys.platform == "win32" else None,
 )
 coll = COLLECT(
     exe,
@@ -113,7 +114,7 @@ if sys.platform == "darwin":
     app = BUNDLE(
         coll,
         name="CrossJob-AI.app",
-        icon=None,
+        icon="assets/icon/crossjob.icns",
         bundle_identifier="ru.crossjob-ai.desktop",
         info_plist={
             "NSHighResolutionCapable": True,
