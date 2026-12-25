@@ -26,11 +26,11 @@ from backend.browser.form_fields import (
     READ_JS,
     SNAPSHOT_JS,
     UNREAD_JS,
+    asks_documents,
     put,
     read_options,
     same,
     stuck,
-    asks_documents,
     worth_learning,
 )
 from backend.core import agent_journal

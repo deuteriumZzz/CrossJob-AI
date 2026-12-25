@@ -122,7 +122,9 @@ def test_worker_captcha_is_solved_by_ai_without_ui(tmp_path):
         asked.append((kind, kwargs))
         return "1234"
 
-    worker.login(str(tmp_path), "+79000000000", lambda **_: None, ask, FakeTool)
+    worker.login(
+        str(tmp_path), "+79000000000", lambda **_: None, ask, FakeTool
+    )
     assert seen == [b"img"]
     assert [kind for kind, _ in asked] == ["code"]
 
