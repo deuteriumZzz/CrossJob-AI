@@ -13,6 +13,7 @@ import { renderStats } from './home-promo.js';
 import { onDocClick, onDocInput } from './events.js';
 import './kase-settings.js';
 import { linkedinAgentHtml } from './linkedin-agent.js';
+import { announce } from './crew.js';
 
 function watchTree() {
   if (AG.key) { paintTrees(); clearTimeout(AG.timer); }
@@ -35,6 +36,6 @@ setInterval(() => { if (document.getElementById('ahLayer') && !document.hidden) 
 renderStats();
 
 window.CJAppsHub = {
-  openNeed, kase, buddy, watchTree, linkedinAgentHtml,
+  openNeed, kase, buddy, announce, watchTree, linkedinAgentHtml,
   openChatWith: chat => { show('stats'); setTimeout(() => openChat(chat), 80); },
 };

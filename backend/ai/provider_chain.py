@@ -167,6 +167,14 @@ def _load_errors(config_dir: Path) -> dict[str, dict[str, Any]]:
         return {}
 
 
+def recent_errors(config_dir: Path) -> list[dict[str, Any]]:
+    """Сети, не ответившие последними: [{text, at, source}]."""
+    return [
+        {"text": e["text"], "at": e["at"], "source": ""}
+        for e in _load_errors(config_dir).values()
+    ]
+
+
 def _record_error(config_dir: Path, name: str, text: str | None) -> None:
     """Последняя ошибка сети — для листа «Нейросеть» (кто исчерпал лимит)."""
     data = _load_errors(config_dir)
@@ -217,9 +225,9 @@ def _load_state(config_dir: Path) -> dict[str, Any]:
     миграция без ручных действий."""
     global _routers
     path = _state_path(config_dir)
-    _routers = {}
     if path.exists():
         data = json.loads(path.read_text(encoding="utf-8"))
+        # одной заменой: пустой промежуток ронял соседний запрос (KeyError)
         _routers = dict(data.get("routers") or {})
         keys = {
             k: str(v)
@@ -233,6 +241,7 @@ def _load_state(config_dir: Path) -> dict[str, Any]:
             "proxy": data.get("proxy") or "",
             "routers": dict(_routers),
         }
+    _routers = {}
     default = read_config(config_dir).get("openai", {}).get("default") or {}
     key = str(default.get("api_key") or "")
     if not key:

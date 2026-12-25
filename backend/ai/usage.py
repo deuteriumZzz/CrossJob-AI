@@ -265,6 +265,33 @@ def record_provider_status(
         path.write_text(json.dumps(data), encoding="utf-8")
 
 
+def recent_errors(output_folder: Path) -> list[dict]:
+    """Кто из нейросетей не ответил последним звонком: [{text, at, source}]."""
+    from backend.ai import provider_chain
+
+    path = _provider_status_path(output_folder)
+    if not path.exists():
+        return []
+    out = []
+    for name, e in json.loads(path.read_text(encoding="utf-8")).items():
+        failed = e.get("last_error_at") or ""
+        if failed <= (e.get("last_ok_at") or ""):
+            continue
+        what = (
+            "лимит запросов (429)"
+            if e.get("last_error_kind") == "rate_limit"
+            else "не отвечает"
+        )
+        out.append(
+            {
+                "text": f"{provider_chain.label(name)}: {what}",
+                "at": datetime.fromisoformat(failed).timestamp(),
+                "source": "",
+            }
+        )
+    return out
+
+
 class UsageCallback(BaseCallbackHandler):
     """Подвешивается на LLM в get_chat_llm() — считает токены с
     каждого .invoke()/.generate() автоматически, без правки call

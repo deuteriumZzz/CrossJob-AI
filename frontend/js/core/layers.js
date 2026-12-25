@@ -44,6 +44,7 @@ function dragToClose(ov) {
   sh.addEventListener('pointerup', end); sh.addEventListener('pointercancel', end);
 }
 function toast(msg, act) {
+  if (!act && window.crewFix?.(msg)) return; // сбой системы — выйдет Механик
   const t = el(act ? `<button type="button" class="toast tap">${esc(msg)}</button>` : `<div class="toast">${esc(msg)}</div>`);
   if (act) t.addEventListener('click', () => { act(); t.remove(); });
   $('#toasts').append(t);

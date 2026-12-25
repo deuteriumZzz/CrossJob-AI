@@ -67,6 +67,7 @@ export function providerLogo(p, size) {
 export function toastHub(html, ms) {
   const setEl = document.getElementById('set');
   if (setEl && setEl.hidden && !document.body.classList.contains('sh-active') && !q('.sh-embed')) return;
+  if (window.crewFix?.(html)) return;
   let t = q('#shToast');
   if (!t) {
     t = document.createElement('div');

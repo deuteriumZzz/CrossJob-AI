@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends
 
+from backend.ai import provider_chain, usage
 from backend.api.context import AppContext, get_ctx, user_data_folder
 from backend.api.services.applications import (
     APPLIED_STATUSES,
@@ -15,12 +17,38 @@ from backend.api.services.applications import (
     hub_entry_outcome,
     parse_journal_at,
 )
+from backend.api.services.errors import classify_error
 from backend.api.services.forms import FORMS_RUN
 from backend.core import agent_journal
 from backend.platforms.headhunter import candidate_profile
 from backend.scheduling.runner import ALL_SOURCES
+from backend.scheduling.state import load_state
 
 router = APIRouter()
+
+
+ALERT_MINUTES = 10
+
+
+@router.get("/api/agent/alerts")
+def get_agent_alerts(
+    since: float = 0, ctx: AppContext = Depends(get_ctx)
+) -> dict:
+    """Свежие сбои для Механика: нейросети не ответили, ход площадки упал."""
+    items = provider_chain.recent_errors(user_data_folder() / "hh")
+    items += usage.recent_errors(ctx.output_folder)
+    for name, entry in load_state(ctx.output_folder).items():
+        error = classify_error(entry.get("last_error"))
+        if entry.get("status") == "error" and error and entry.get("last_run"):
+            at = datetime.fromisoformat(entry["last_run"]).timestamp()
+            at += entry.get("duration_seconds") or 0
+            items.append({"text": error["summary"], "at": at, "source": name})
+    since = max(since, time.time() - ALERT_MINUTES * 60)
+    return {
+        "items": sorted(
+            (x for x in items if x["at"] > since), key=lambda x: x["at"]
+        )
+    }
 
 
 @router.get("/api/agent/journal")
