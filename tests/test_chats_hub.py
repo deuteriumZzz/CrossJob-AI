@@ -339,6 +339,7 @@ def test_auto_reply_is_reported_and_lands_in_agent_journal(
         chat_id = 7
         vacancy = {"name": "Python", "company": {"name": "Ромашка"}}
         last_message_text = "Какая зарплата?"
+        last_is_bot = False
 
     me = object.__new__(op)
     op.process_chat(me, Chat())

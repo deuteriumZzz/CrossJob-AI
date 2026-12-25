@@ -1,5 +1,6 @@
 """Открытое приложение само ничего не отправляет: площадки запускает
-«Отклики 24/7», агентов чатов и писем — их собственные кнопки."""
+«Отклики 24/7», агентов чатов и писем — их собственные кнопки. Агента
+чатов включает ещё и запуск hh, если разрешено отвечать ботам."""
 
 from types import SimpleNamespace
 
@@ -202,3 +203,49 @@ def test_form_agent_takes_new_site_forms_until_stopped(client, monkeypatch):
     store.set(link, state="check")  # заполнена, решает человек
     forms.fill_site_forms(ctx)
     assert len(stops) == 1
+
+
+def test_hh_start_turns_on_chat_agent(client, monkeypatch):
+    replied, searched = [], []
+    monkeypatch.setattr(
+        runs.hh_schedule,
+        "replies",
+        lambda folder, replier, now, on=True: replied.append(on),
+    )
+    monkeypatch.setattr(runs.provider_chain, "load", lambda folder: ["ai"])
+    monkeypatch.setattr(
+        runs.hh_session, "search", lambda folder, params: searched.append(1)
+    )
+    monkeypatch.setattr(runs.Scheduler, "run_forever", lambda self: None)
+    hh = runs.user_data_folder() / "hh"
+    hh.mkdir(exist_ok=True)
+    (hh / "resumes.json").write_text("[]")
+    body = {"resume_id": "r", "queries": ["Python"], "limit": 1}
+
+    def search(send):
+        answer = client.post("/api/hh/search", json={**body, "send": send})
+        assert answer.status_code == 200, answer.text
+
+    runs.hh_schedule.save(hh, {"apply": True, "reply": False})
+    search(True)
+    client.post("/api/daemon/start")
+    client.post("/api/daemon/stop")
+    assert replied == []  # галочка снята: переписку ведёт человек
+
+    runs.hh_schedule.save(hh, {"apply": True, "reply": True})
+    search(False)
+    assert replied == []  # только отбор, без откликов
+    search(True)
+    assert replied == [True] and context.agent_on("bot")
+
+    client.post("/api/agents/bot/stop")
+    client.post("/api/daemon/start")
+    client.post("/api/daemon/stop")
+    assert replied == [True, False, True] and context.agent_on("bot")
+
+    client.post("/api/agents/bot/stop")
+    runs.hh_schedule.save(hh, {"apply": False, "reply": True})
+    client.post("/api/daemon/start")  # hh в круге не участвует
+    client.post("/api/daemon/stop")
+    assert not context.agent_on("bot")
+    assert len(searched) == 3

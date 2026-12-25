@@ -18,6 +18,7 @@ from backend.api.services.headhunter import (
     hh_room,
     hh_session,
     query_hh,
+    start_replies_with_hh,
 )
 from backend.core.config_editor import set_source_field
 from backend.platforms.headhunter import candidate_profile
@@ -290,7 +291,9 @@ def post_hh_login(body: HHLoginRequest) -> dict:
 
 
 @router.post("/api/hh/search")
-def post_hh_search(body: HHSearchRequest) -> dict:
+def post_hh_search(
+    body: HHSearchRequest, ctx: AppContext = Depends(get_ctx)
+) -> dict:
     """Отбор вакансий; настоящие отклики — только с send=true."""
     params = {**body.model_dump(), **hh_common_lists()}
     left = hh_room() if body.send else None
@@ -304,6 +307,8 @@ def post_hh_search(body: HHSearchRequest) -> dict:
         hh_session.search(user_data_folder() / "hh", params)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+    if body.send:
+        start_replies_with_hh(ctx)
     return get_hh_status(0)
 
 

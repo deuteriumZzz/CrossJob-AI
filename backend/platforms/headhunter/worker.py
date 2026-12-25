@@ -39,7 +39,8 @@ from backend.jobs.job import Job
 from backend.platforms.common.apply_pacing import wait_before_apply
 from backend.platforms.headhunter import candidate_profile, chats, commands
 from backend.platforms.headhunter import journal as notes
-from backend.platforms.headhunter import letters
+from backend.platforms.headhunter import letters, own_data
+from backend.platforms.headhunter.reply_turn import wait_for_replies
 
 # Каталог конфига hh текущего процесса: запросы ИИ из hh-applicant-tool
 # обслуживает provider_chain.complete (цепочка сетей), а не один base_url из
@@ -583,6 +584,12 @@ def _watched(
             if self.sent:
                 written.add(card["c"].strip().lower())
                 journal(vacancy, self.letter)
+                if params.get("folder"):
+                    # Сначала вопросы бота, потом следующая вакансия
+                    wait_for_replies(
+                        Path(params["folder"]),
+                        lambda: self._doing("answers", vacancy),
+                    )
 
         def _parse_is_suitable_response(self, response):
             suitable = base._parse_is_suitable_response(response)
@@ -729,6 +736,7 @@ def search(
     params = _with_queue(config_dir, _with_general(params), ask, tool_cls)
     passes = _passes(params, ask, emit, config_dir, tool_cls)
     letters.set_letters(Path(config_dir), params)
+    own_data.use(Path(config_dir))
     has_ai = letters.set_rules(
         Path(config_dir),
         apply_vacancies.DEFAULT_AI_FILTER_SYSTEM_PROMPT,

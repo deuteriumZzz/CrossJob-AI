@@ -11,8 +11,9 @@ from typing import Any, Optional
 
 from fastapi import HTTPException
 
+from backend.ai import provider_chain
 from backend.api.context import AppContext, get_ctx, user_data_folder
-from backend.api.services.background import reply_journal
+from backend.api.services.background import WAKE, reply_journal
 from backend.core.pause import is_paused
 from backend.jobs.applied_log import AppliedLog
 from backend.jobs.filters import hh_general
@@ -169,6 +170,22 @@ hh_reply_session = HHSession(
     log="reply.log", on_event=reply_journal
 )  # автоответчик чатов hh
 hh_session = HHSession()
+
+
+def start_replies_with_hh(ctx: AppContext) -> None:
+    """Боты спрашивают сразу после отклика, поэтому запуск hh включает и
+    агента чатов, если в настройках стоит «Только с чат-ботами». Только в
+    момент запуска: остановленный своей кнопкой агент сам не вернётся."""
+    folder = user_data_folder() / "hh"
+    if (
+        not hh_schedule.load(folder).get("reply")
+        or not (folder / "resumes.json").exists()
+        or not provider_chain.load(folder)
+    ):
+        return
+    ctx.agents.add("bot")
+    hh_schedule.replies(folder, hh_reply_session, datetime.now())
+    WAKE.set()
 
 
 def hh_news(text: str) -> None:

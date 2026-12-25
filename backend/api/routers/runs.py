@@ -18,6 +18,7 @@ from backend.api.services.headhunter import (
     hh_session,
     hh_turn,
     hh_turn_ready,
+    start_replies_with_hh,
 )
 from backend.core.config_validator import ConfigValidator
 from backend.core.constants import RESUME_PDF
@@ -61,6 +62,8 @@ def start_daemon(ctx: AppContext = Depends(get_ctx)) -> dict:
     )
     ctx.scheduler_thread.start()
     ctx.daemon_started_at = datetime.now(timezone.utc).isoformat()
+    if hh_schedule.load(user_data_folder() / "hh").get("apply"):
+        start_replies_with_hh(ctx)  # hh участвует в круге
     WAKE.set()
     return {"running": True}
 
@@ -87,7 +90,8 @@ def post_agent(
 ) -> dict:
     """Запуск и остановка одного агента: bot отвечает ботам в чатах hh
     и заполняет формы из чатов, form заполняет анкеты на сайтах компаний,
-    mail пишет и отправляет письма HR. От «Откликов 24/7» не зависят.
+    mail пишет и отправляет письма HR. bot запускается ещё и вместе с hh
+    (start_replies_with_hh), остальные от «Откликов 24/7» не зависят.
     """
     on = action == "start"
     folder = user_data_folder() / "hh"

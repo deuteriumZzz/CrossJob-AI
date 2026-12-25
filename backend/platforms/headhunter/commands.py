@@ -16,7 +16,11 @@ from typing import Any, Callable, cast
 from hh_applicant_tool.tool import HHApplicantTool
 
 from backend.ai import provider_chain
-from backend.platforms.headhunter import candidate_profile
+from backend.platforms.headhunter import (
+    candidate_profile,
+    own_data,
+    reply_turn,
+)
 from backend.platforms.headhunter.chat_prompt import reply_chats
 
 _HIDDEN = {"help", "version", "config_dir", "manual_captcha"}
@@ -122,11 +126,16 @@ def _report_replies(emit: Callable[..., None]) -> None:
     process, send, leave = op.process_chat, op.send_chat_message, op.leave_chat
 
     def process_chat(self: Any, chat: Any) -> None:
-        self._cj_chat = chat  # о каком чате и вопросе речь — для журнала
-        try:
-            process(self, chat)
-        finally:
-            self._cj_chat = None
+        def answer(current: Any) -> bool:
+            # о каком чате и вопросе речь — для журнала
+            self._cj_chat, self._cj_sent = current, False
+            try:
+                process(self, current)
+            finally:
+                self._cj_chat = None
+            return self._cj_sent
+
+        reply_turn.answer_all(self, chat, answer)
 
     def about(self: Any, chat_id: int) -> dict[str, str]:
         chat = getattr(self, "_cj_chat", None)
@@ -146,6 +155,7 @@ def _report_replies(emit: Callable[..., None]) -> None:
         self: Any, chat_id: int, text: str, refer_url: Any = None
     ) -> dict:
         result = send(self, chat_id, text, refer_url)
+        self._cj_sent = True
         emit(
             event={
                 "agent": "reply",
@@ -164,6 +174,22 @@ def _report_replies(emit: Callable[..., None]) -> None:
         process_chat,
         send_chat_message,
         leave_chat,
+    )
+
+
+def _serve_calls(folder: Path) -> None:
+    """Вместо цикла модуля — свой: поиск может позвать раньше срока."""
+    op = reply_chats.Operation
+    original = op.reply_chats
+
+    def one_pass(self: Any) -> None:
+        own_data.refresh(self, folder)
+        original(self)
+
+    setattr(
+        op,
+        "reply_chats",
+        lambda self: reply_turn.serve(self, one_pass, folder),
     )
 
 
@@ -201,9 +227,11 @@ def run(
         candidate_profile.save_profile(
             Path(config_dir), candidate_profile.load_profile(Path(config_dir))
         )
+        own_data.use(Path(config_dir))
         if not request.get("remind"):
             _no_reminders()
         _report_replies(emit)
+        _serve_calls(Path(config_dir))
     console_input = builtins.input
     builtins.input = lambda prompt="": ask("input", prompt=str(prompt))
     out = _Lines(emit)

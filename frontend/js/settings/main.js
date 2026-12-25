@@ -53,5 +53,6 @@ window.CJSettingsHub = {
   openTab: switchTab,
   resumeCards: () => { resumeLoad(); return resumeSlots(); },
   openSection: setGeneralSection,
+  setProfile: p => { if (HUB.snap.hh) Object.assign(HUB.snap.hh.profile, p); },
   openProfile: () => { show('set'); switchTab('hh'); setTimeout(() => openDrawer('hh-profile'), 80); },
 };

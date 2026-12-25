@@ -1,4 +1,4 @@
-/* Настройки Кейса: кто отправляет анкеты, резюме, чему научился и вход для анкет. */
+/* Настройки Кейса: зарплата для ответов, кто отправляет анкеты, резюме, чему научился и вход для анкет. */
 
 import { esc, icon } from './common.js';
 import { CH } from './chat-data.js';
@@ -31,23 +31,35 @@ function questionsHtml(list) {
       : '<input class="field" data-ks-q="' + i + '">') + '</label></div>').join('') + '</div>';
 }
 
-let data = null;
+let data = null, profile = null; // анкета о себе: вопрос → ответ
+
+// только для ответов: на поиск и отбор вакансий не влияет
+function salaryHtml() {
+  return cap('ЗАРПЛАТА ДЛЯ ОТВЕТОВ') + '<p class="hint">Эту сумму Кейс назовёт, когда спросят про зарплату. На поиск и отбор вакансий она не влияет.</p>' +
+    '<div class="card ks-learned"><div class="ks-qa"><label><span>Ожидаемая зарплата, ₽</span><input class="field" data-ks-salary maxlength="100" placeholder="Например, от 150 000 на руки" value="' + esc(profile.salary || '') + '"></label></div></div>' +
+    '<button type="button" class="lnk" data-ks-profile>Переезд, срок выхода и другое — в «Анкете о себе»</button>';
+}
 
 function paint(box) {
   const learned = data.learned;
-  box.innerHTML = cap('КТО ОТПРАВЛЯЕТ АНКЕТУ') + '<p class="hint">Планшет на сайтах компаний поступает так же.</p>' + radio('form_mode', FORM_MODES) +
+  box.innerHTML = salaryHtml() + cap('КТО ОТПРАВЛЯЕТ АНКЕТУ') + '<p class="hint">Планшет на сайтах компаний поступает так же.</p>' + radio('form_mode', FORM_MODES) +
     '<div data-ks-auto' + (ST.form_mode === 'me' ? ' hidden' : '') + '><div class="fm-conf"' + (ST.form_mode === 'sure' ? '' : ' hidden') + '><span class="cap">УВЕРЕННОСТЬ ОТ</span>' + seg('form_conf', [['80', '80%'], ['90', '90%'], ['95', '95%']]) + '</div>' +
     '<div class="card">' + tgRow('form_unknown', 'Незнакомые формы тоже сам', 'Если выключить, первую анкету с нового адреса Кейс покажет вам.') + '</div></div>' +
     cap('МОИ РЕЗЮМЕ') + '<p class="hint">Те же, что в Настройках: замените здесь, и они сменятся везде. На русскую анкету Кейс отвечает по русскому, на английскую по английскому.</p><div class="sh-embed">' + window.CJSettingsHub.resumeCards() + '</div>' +
-    '<button type="button" class="lnk" data-ks-profile>Зарплата, переезд и другое — в «Анкете о себе»</button>' +
     questionsHtml(data.questions || []) +
     '<div class="cap">ЧЕМУ НАУЧИЛСЯ' + (learned.length ? ' · ' + learned.length : '') + '</div>' + learnedHtml(learned) +
     cap('ВХОД ДЛЯ АНКЕТ') + '<p class="hint">Некоторые формы открываются только после входа. «Выйти» удаляет оба входа.</p><div class="card" id="fmAuth" data-platform-auth="google yandex"></div>';
   window.renderPlatformAuth(box.querySelector('#fmAuth'));
 }
 
+async function loadProfile() {
+  const r = await fetch('/api/hh/profile', { headers: { Accept: 'application/json' } });
+  if (!r.ok) throw new Error('Не удалось загрузить анкету о себе');
+  return (await r.json()).values;
+}
+
 ACT['kase-set'] = async () => {
-  sheet('Настройки Кейса', '<div id="kaseSet">' + spinner('Загружаю…') + '</div>', { sub: 'анкеты из чатов и формы LinkedIn' });
+  sheet('Настройки Кейса', '<div id="kaseSet">' + spinner('Загружаю…') + '</div>', { sub: 'ответы в чатах, анкеты и формы LinkedIn' });
   const box = document.getElementById('kaseSet');
   const send = async (path, body) => {
     try { data = await post('/api/forms/' + path, body); saved(); } catch (e) { toast(e.message); return false; }
@@ -56,6 +68,15 @@ ACT['kase-set'] = async () => {
   };
   box.addEventListener('change', async e => {
     const a = e.target.dataset.ksA, q = e.target.dataset.ksQ;
+    if ('ksSalary' in e.target.dataset) {
+      const salary = e.target.value.trim();
+      try {
+        const fresh = await post('/api/hh/profile', { ...await loadProfile(), salary });
+        profile = fresh.values;
+        window.CJSettingsHub.setProfile(fresh); // иначе «Анкета о себе» вернёт старую сумму
+        saved();
+      } catch (err) { toast(err.message); }
+    }
     if (q && e.target.value.trim() && await send('learned', { question: data.questions[+q].question, answer: e.target.value.trim() })) paint(box);
     if (a && await send('learned', { question: data.learned[+a].question, answer: e.target.value.trim() })) paint(box);
   });
@@ -68,6 +89,7 @@ ACT['kase-set'] = async () => {
     const r = await fetch('/api/forms/setup', { headers: { Accept: 'application/json' } });
     if (!r.ok) throw new Error('Не удалось загрузить настройки');
     data = await r.json();
+    profile = await loadProfile();
   } catch (e) { box.innerHTML = hint(esc(e.message)); return; }
   takeFormSettings(data.settings);
   if (box.isConnected) paint(box);

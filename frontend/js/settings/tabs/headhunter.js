@@ -132,7 +132,7 @@ function replierLine(sched) {
   if (!sched.reply) return '';
   const r = sched.replier || {};
   const since = r.started ? new Date(r.started).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '';
-  const text = { wait: 'автоответчик работает' + (since ? ' с ' + since : ''), captcha: 'автоответчик ждёт капчу', code: 'автоответчик ждёт код входа', input: 'автоответчик ждёт ответа', error: 'автоответчик остановился с ошибкой' }[r.stage] || 'начнёт отвечать, когда запустите агента в «Общении»';
+  const text = { wait: 'автоответчик работает' + (since ? ' с ' + since : ''), captcha: 'автоответчик ждёт капчу', code: 'автоответчик ждёт код входа', input: 'автоответчик ждёт ответа', error: 'автоответчик остановился с ошибкой' }[r.stage] || 'начнёт отвечать вместе с запуском hh';
   return '<span class="sh-field-hint">' + h(text) + '</span>';
 }
 
