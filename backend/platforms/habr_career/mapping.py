@@ -90,6 +90,19 @@ def parse_search_texts(html: str) -> dict[str, str]:
     return texts
 
 
+def parse_levelled_ids(html: str) -> set[str]:
+    """id карточек, где работодатель указал уровень (значок «grade»)."""
+    return {
+        str(link.get("href", "")).removeprefix("/vacancies/")
+        for card in BeautifulSoup(html, "html.parser").select(".vacancy-card")
+        if (link := card.select_one("a.vacancy-card__backdrop-link[href]"))
+        and any(
+            str(icon.get("xlink:href", "")).endswith("#grade")
+            for icon in card.select("use")
+        )
+    }
+
+
 def habr_vacancy_to_job(html: str, vacancy_id: str) -> Job:
     """Подтверждено прямым запросом (2026-08-28): .vacancy-header__title/
     .vacancy-company__title/.vacancy-header__salary/.vacancy-description__text

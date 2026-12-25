@@ -12,6 +12,7 @@ from backend.jobs.filters import (
 from backend.jobs.filters import remote_only as remote_only_filter
 from backend.jobs.filters import (
     single_employment,
+    title_breaks_filters,
 )
 from backend.jobs.job import Job
 from backend.jobs.preferences import effective_list
@@ -20,6 +21,7 @@ from backend.platforms.common.settings import platform_search
 from backend.platforms.habr_career.client import HabrCareerClient
 from backend.platforms.habr_career.mapping import (
     habr_vacancy_to_job,
+    parse_levelled_ids,
     parse_search_dates,
     parse_search_results,
     parse_search_texts,
@@ -29,6 +31,9 @@ from backend.platforms.habr_career.mapping import (
 # страница приносит что-то новое для этого поиска. Потолок — на случай, если
 # сайт зациклит выдачу.
 MAX_PAGES = 30
+# Добор вакансий без уровня: подходящие стоят первыми, а запросы идут с
+# паузой — вся выдача растянула бы ход на минуты.
+ANY_LEVEL_PAGES = 5
 
 
 class HabrCareerSource:
@@ -49,9 +54,10 @@ class HabrCareerSource:
 
         # Общие «Уровни» («Что ищу»): Habr принимает один уровень за запрос —
         # ищем по каждому выбранному (дешёвый HTTP). Не выбраны — любой.
-        qualifications: list[Optional[str]] = [
-            *habr_qualifications(preferences)
-        ] or [None]
+        # Последним идёт поиск без уровня: вакансии, где работодатель его не
+        # указал, Habr по фильтру прячет (вживую 25.12) — решает оценка.
+        chosen_levels = habr_qualifications(preferences)
+        qualifications: list[Optional[str]] = [*chosen_levels, None]
         city_ids = hc_preferences.get("location_ids") or []
         if not isinstance(city_ids, list):
             city_ids = []
@@ -71,7 +77,10 @@ class HabrCareerSource:
             city_ids,
         ):
             off_topic: set = set()  # чужая технология — для этой должности
-            for page in range(1, MAX_PAGES + 1):
+            any_level = bool(chosen_levels) and qualification is None
+            for page in range(
+                1, (ANY_LEVEL_PAGES if any_level else MAX_PAGES) + 1
+            ):
                 if search_requests >= max_new:
                     return jobs
                 search_requests += 1
@@ -114,6 +123,7 @@ class HabrCareerSource:
                 if all(v in seen_ids or v in off_topic for v in page_ids):
                     break  # выдача кончилась (или пошли повторы)
                 texts = parse_search_texts(html)
+                levelled = parse_levelled_ids(html) if any_level else set()
                 for vacancy_id in page_ids:
                     if vacancy_id in seen_ids:
                         continue
@@ -125,6 +135,14 @@ class HabrCareerSource:
                     if posted_too_old(posted.get(vacancy_id, ""), preferences):
                         continue  # старше выбранного периода
                     seen_ids.add(vacancy_id)
+                    if vacancy_id in levelled or (
+                        any_level
+                        and title_breaks_filters(
+                            texts.get(vacancy_id, ""), preferences
+                        )
+                    ):
+                        off_topic.add(vacancy_id)  # уровень есть, и не наш
+                        continue
                     if vacancy_id in already_seen:
                         continue  # уже в журнале — страницу не открываем
                     if opened >= max_new:

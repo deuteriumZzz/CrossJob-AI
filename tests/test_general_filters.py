@@ -69,7 +69,8 @@ def _habr_kwargs(prefs):
     client = MagicMock()
     client.search_html.return_value = ""
     HabrCareerSource(client).search({**prefs, "positions": ["python"]})
-    return client.search_html.call_args.kwargs
+    # первый запрос: с уровнем (последний идёт без него)
+    return client.search_html.call_args_list[0].kwargs
 
 
 def _getmatch_drops_unsalaried(prefs):

@@ -270,7 +270,10 @@ class AppliedLog:
         apply_once_at_company, чтобы одна компания с несколькими
         подходящими вакансиями не получала отклики повторно."""
         company = job.company.strip().lower()
-        return bool(company) and company in self.companies(job.source)
+        applied = bool(company) and company in self.companies(job.source)
+        if applied:  # на карточке площадки видно, почему отклика нет
+            activity.verdict("skip", job, "В эту компанию уже откликались")
+        return applied
 
     def companies(self, source: str) -> set[str]:
         """Компании, куда с этой площадки уже ушёл отклик."""

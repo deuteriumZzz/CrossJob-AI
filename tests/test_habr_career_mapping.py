@@ -101,7 +101,7 @@ def test_source_search_passes_remote_only_and_qualification_filters():
         }
     )
 
-    client.search_html.assert_called_with(
+    client.search_html.assert_any_call(
         "python",
         page=1,
         remote_only=True,
