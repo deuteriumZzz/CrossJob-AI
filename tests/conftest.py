@@ -2,6 +2,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import httpx
 import pytest
 
 from backend.core.logging import logger
@@ -14,6 +15,17 @@ logger.remove()
 logger.add(sys.stderr, level="WARNING")
 # Курсы валют в тестах — запасные, в сеть не ходим.
 pay.ECB_URL = "http://127.0.0.1:9/"
+# И вообще никуда: забытая заглушка 25.12 дошла до настоящего LinkedIn.
+_real_request = httpx.HTTPTransport.handle_request
+
+
+def _local_only(self, request):
+    if request.url.host not in ("127.0.0.1", "localhost"):
+        raise AssertionError(f"Тест пошёл в сеть: {request.url}")
+    return _real_request(self, request)
+
+
+httpx.HTTPTransport.handle_request = _local_only
 
 
 def _make_data_folder(tmp: str) -> Path:
