@@ -89,6 +89,29 @@ class _LastError(logging.Handler):
         self.text = record.getMessage()
 
 
+def _solve_captcha_with_ai(
+    tool: Any, image_data: bytes, ask: Callable[..., str]
+) -> str:
+    """Капчу читает нейросеть; не смогла — показываем её в окне приложения.
+
+    Штатный _solve_captcha пакета при --manual-captcha всегда уходит в
+    ручной режим, а без флага при ошибке ИИ не отдаёт картинку человеку.
+    Поэтому пробуем vision сами и только при сбое или пустом ответе
+    спрашиваем интерфейс.
+    """
+    try:
+        if getattr(tool, "ai_enabled", False):
+            chat = getattr(tool, "captcha_ai", None)
+            if chat is not None:
+                text = (chat.recognize_text(image_data) or "").strip()
+                if text:
+                    return text
+    except Exception:  # noqa: BLE001 — сеть/модель не смогли: ручной ввод
+        logger.warning("Капча нейросетью не распознана", exc_info=True)
+    image = base64.b64encode(image_data).decode()
+    return ask("captcha", image=image).strip()
+
+
 def _run(
     argv: list[str], ask: Callable[..., str], tool_cls: type
 ) -> tuple[Any, str]:
@@ -98,8 +121,7 @@ def _run(
 
     class Tool(tool_cls):  # type: ignore[misc, valid-type]
         def _solve_captcha(self, image_data: bytes) -> str:
-            image = base64.b64encode(image_data).decode()
-            return ask("captcha", image=image).strip()
+            return _solve_captcha_with_ai(self, image_data, ask)
 
     errors = _LastError(logging.ERROR)
     logger.addHandler(errors)
@@ -164,8 +186,7 @@ def _open(config_dir: str, ask: Callable[..., str], tool_cls: type) -> Any:
 
     class Tool(tool_cls):  # type: ignore[misc, valid-type]
         def _solve_captcha(self, image_data: bytes) -> str:
-            image = base64.b64encode(image_data).decode()
-            return ask("captcha", image=image).strip()
+            return _solve_captcha_with_ai(self, image_data, ask)
 
     tool = Tool()
     args = tool._create_parser().parse_args(

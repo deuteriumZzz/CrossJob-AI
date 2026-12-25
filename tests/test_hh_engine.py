@@ -1,3 +1,4 @@
+import base64
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -91,6 +92,117 @@ def test_worker_prompts_go_to_ui(tmp_path):
             "resumes": [{"id": "r1", "title": "T", "status": "ok"}],
         }
     ]
+
+
+def test_worker_captcha_is_solved_by_ai_without_ui(tmp_path):
+    """Нейросеть сама читает капчу — окно приложения не беспокоим."""
+    pytest.importorskip("hh_applicant_tool")
+    seen = []
+
+    class Chat:
+        def recognize_text(self, image_data):
+            seen.append(image_data)
+            return " abcd \n"
+
+    class FakeTool:
+        ai_enabled = True
+        captcha_ai = Chat()
+
+        def run(self, argv):
+            assert self._solve_captcha(b"img") == "abcd"
+            assert input("code?") == "1234"
+            return None
+
+        def get_resumes(self):
+            return [{"id": "r1", "title": "T", "status": {"name": "ok"}}]
+
+    asked = []
+
+    def ask(kind, **kwargs):
+        asked.append((kind, kwargs))
+        return "1234"
+
+    worker.login(str(tmp_path), "+79000000000", lambda **_: None, ask, FakeTool)
+    assert seen == [b"img"]
+    assert [kind for kind, _ in asked] == ["code"]
+
+
+def test_worker_captcha_falls_back_to_ui_when_ai_cannot_read(tmp_path):
+    """ИИ не распознал (ошибка или пусто) — картинка уходит в окно."""
+    pytest.importorskip("hh_applicant_tool")
+
+    class Chat:
+        def __init__(self, answer):
+            self.answer = answer
+
+        def recognize_text(self, image_data):
+            if isinstance(self.answer, Exception):
+                raise self.answer
+            return self.answer
+
+    for answer, enabled in (
+        (ValueError("все сети не ответили"), True),
+        ("   ", True),
+        ("", False),
+    ):
+        asked = []
+
+        class FakeTool:
+            ai_enabled = enabled
+
+            def run(self, argv):
+                assert self._solve_captcha(b"img") == "wxyz"
+                assert input("") == "1234"
+                return None
+
+            def get_resumes(self):
+                return []
+
+        FakeTool.captcha_ai = Chat(answer)
+
+        def ask(kind, **kwargs):
+            asked.append((kind, kwargs))
+            return "wxyz" if kind == "captcha" else "1234"
+
+        worker.login(
+            str(tmp_path), "+79000000000", lambda **_: None, ask, FakeTool
+        )
+        captcha = [kw for kind, kw in asked if kind == "captcha"]
+        assert captcha == [
+            {"image": base64.b64encode(b"img").decode()}
+        ], answer
+
+
+def test_worker_open_captcha_also_tries_ai(tmp_path):
+    """Короткие запросы (_open) идут через тот же выбор ИИ/окно."""
+    pytest.importorskip("hh_applicant_tool")
+    image = b"img"
+
+    class Chat:
+        def recognize_text(self, data):
+            assert data == image
+            return "qwerty"
+
+    class FakeTool:
+        ai_enabled = True
+        captcha_ai = Chat()
+
+        def _create_parser(self):
+            class Parser:
+                def parse_args(self, argv):
+                    return None
+
+            return Parser()
+
+        def _assign_args(self, args):
+            pass
+
+        def setup(self):
+            pass
+
+    ask = lambda *a, **kw: pytest.fail("не должен спрашивать человека")
+    tool = worker._open(str(tmp_path), ask, FakeTool)
+    assert tool._solve_captcha(image) == "qwerty"
 
 
 def _offline_search(tmp_path, **extra):
