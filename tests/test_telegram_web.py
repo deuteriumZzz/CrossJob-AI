@@ -2,6 +2,10 @@ import json
 
 from backend.contacts.contact_book import ContactBook
 from backend.platforms.telegram import web
+from backend.platforms.telegram.watch_posts import (
+    list_watch_posts,
+    save_watch_post,
+)
 
 PAGE = """
 <div class="tgme_widget_message" data-post="back_rabota/101">
@@ -84,23 +88,26 @@ def test_scan_puts_only_verified_emails_into_base_once(monkeypatch, tmp_path):
         or verdicts[emails[0]],
     )
     assert web.scan_web_channels(params, "key") == 1
-    assert asked == [
-        ["hr@acme.ru"],
-        ["jobs@other.ru"],
-    ]  # без слова Python пост тоже видит ИИ — он и отсеял Java
+    assert asked == [["hr@acme.ru"]]
+    # Java-пост не прошёл предфильтр по должности — до ИИ не дошёл
     [card] = ContactBook(tmp_path).all().values()
     assert [c["value"] for c in card["contacts"]] == ["hr@acme.ru"]
     assert json.loads((tmp_path / web.SEEN_FILE).read_text()) == {
         "back_rabota": 103
     }
+    posts = list_watch_posts(tmp_path)
+    assert len(posts) == 1
+    post = next(iter(posts.values()))
+    assert post["channel"] == "back_rabota"
+    assert post["recipient_options"][0]["value"] == "hr@acme.ru"
     assert (
-        web.scan_web_channels(params, "key") == 0 and len(asked) == 2
+        web.scan_web_channels(params, "key") == 0 and len(asked) == 1
     )  # второй заход — посты уже видели
     params["telegram"][
         "watch_enabled"
     ] = True  # канал уже читает шлюз с подпиской — веб его не трогает
     (tmp_path / web.SEEN_FILE).unlink()
-    assert web.scan_web_channels(params, "key") == 0 and len(asked) == 2
+    assert web.scan_web_channels(params, "key") == 0 and len(asked) == 1
 
 
 def test_scan_stops_at_the_ai_cap_and_resumes_next_pass(monkeypatch, tmp_path):
@@ -171,3 +178,106 @@ def test_silent_ai_leaves_the_post_for_the_next_pass(monkeypatch, tmp_path):
     for _ in range(3):
         web.scan_web_channels(params, "key")
     assert len(asked) == 2  # молчание, потом ответ; третий заход — уже видели
+
+
+def test_scan_saves_nickname_post_to_watch_posts_without_email_base(
+    monkeypatch, tmp_path
+):
+    asked = []
+    monkeypatch.setattr(
+        web,
+        "fetch_channel",
+        lambda client, ch: [
+            {
+                "id": 11,
+                "text": "Ищем Python-разработчика, пишите @anna_hr",
+                "date": "",
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        web,
+        "check_post_with_llm",
+        lambda text, key, emails, *a: asked.append(emails)
+        or (True, True, True, ""),
+    )
+    params = {
+        "outputFileDirectory": tmp_path,
+        "telegram": {"watch_keywords": ["python"]},
+        "telegram_web": {"channels": ["back_rabota"]},
+    }
+    assert web.scan_web_channels(params, "key") == 1
+    assert asked == [[]]
+    [post] = list_watch_posts(tmp_path).values()
+    assert post["channel"] == "back_rabota"
+    assert post["link"] == "https://t.me/back_rabota/11"
+    assert post["contacts"] == [{"kind": "telegram", "value": "anna_hr"}]
+    assert post["recipient_options"] == [
+        {"kind": "telegram", "value": "anna_hr", "source": "explicit"}
+    ]
+    assert ContactBook(tmp_path).all() == {}
+
+
+def test_scan_keeps_link_only_post_and_skips_post_without_any_action(
+    monkeypatch, tmp_path
+):
+    posts = [
+        {
+            "id": 21,
+            "text": "Ищем Python-разработчика, отклик: "
+            "https://boards.greenhouse.io/acme/jobs/1",
+            "date": "",
+        },
+        {"id": 22, "text": "Ищем Python-разработчика", "date": ""},
+    ]
+    monkeypatch.setattr(web, "fetch_channel", lambda client, ch: posts)
+    monkeypatch.setattr(
+        web,
+        "check_post_with_llm",
+        lambda text, key, emails, *a: (True, True, True, ""),
+    )
+    params = {
+        "outputFileDirectory": tmp_path,
+        "telegram": {"watch_keywords": ["python"]},
+        "telegram_web": {"channels": ["back_rabota"]},
+    }
+    assert web.scan_web_channels(params, "key") == 1
+    [post] = list_watch_posts(tmp_path).values()
+    assert post["contacts"] == []
+    assert post["links"] == ["https://boards.greenhouse.io/acme/jobs/1"]
+    assert ContactBook(tmp_path).all() == {}
+    assert json.loads((tmp_path / web.SEEN_FILE).read_text()) == {
+        "back_rabota": 22
+    }
+
+
+def test_scan_skips_same_post_already_saved_by_watcher(monkeypatch, tmp_path):
+    text = "Ищем Python-разработчика, пишите @anna_hr"
+    save_watch_post(
+        tmp_path,
+        {
+            "channel": "geekjobs",
+            "link": "https://t.me/geekjobs/5",
+            "text": text,
+            "contacts": [{"kind": "telegram", "value": "anna_hr"}],
+        },
+    )
+    asked = []
+    monkeypatch.setattr(
+        web,
+        "fetch_channel",
+        lambda client, ch: [{"id": 7, "text": text, "date": ""}],
+    )
+    monkeypatch.setattr(
+        web,
+        "check_post_with_llm",
+        lambda *a: asked.append(a) or (True, True, True, ""),
+    )
+    params = {
+        "outputFileDirectory": tmp_path,
+        "telegram": {"watch_keywords": ["python"]},
+        "telegram_web": {"channels": ["back_rabota"]},
+    }
+    assert web.scan_web_channels(params, "key") == 0
+    assert asked == []
+    assert len(list_watch_posts(tmp_path)) == 1

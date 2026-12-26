@@ -15,6 +15,7 @@ from backend.api.services.telegram_account import (
     telegram_secrets,
     telegram_session_path,
 )
+from backend.api.services.telegram_posts import assert_email_draft_sendable
 from backend.contacts.drafts import HR_DRAFTS_FILE, DraftStore
 from backend.contacts.telegram_conversations import TelegramConversations
 from backend.outreach.campaign import CampaignStore
@@ -71,6 +72,10 @@ def post_send_hr_draft(
     draft = DraftStore(ctx.output_folder / HR_DRAFTS_FILE).get(code) or {}
     resume = resume_path_or_400(ctx, body.resume or "")
     is_email = draft.get("channel") == "email"
+    if is_email and draft:
+        # Защита от второго письма тому же адресату (например, уже
+        # отправил Почтальон из рассылки).
+        assert_email_draft_sendable(ctx, draft, code)
     result = send_hr_draft(
         ctx.config, code, body.text, attachment=resume if is_email else None
     )

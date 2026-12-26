@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from backend.api.context import AppContext, get_ctx
 from backend.api.services.background import TG_WEB, WAKE
-from backend.api.services.resumes import telegram_resume_list
 from backend.contacts.contact_book import ContactBook
 from backend.core.config_editor import (
     ConfigWriteError,
@@ -21,7 +19,6 @@ from backend.core.config_editor import (
     unset_source_field,
 )
 from backend.jobs.preferences import effective_list
-from backend.outreach.telegram_watcher import TELEGRAM_FOLDER
 from backend.platforms.common.apply_pacing import (
     MAX_TELEGRAM_MESSAGE_DELAY_SECONDS,
     MIN_TELEGRAM_MESSAGE_DELAY_SECONDS,
@@ -229,7 +226,6 @@ def telegram_watch_snapshot(ctx: AppContext) -> dict:
         "greeting": telegram.get("intro_message_template") or "",
         "smart_greeting": bool(telegram.get("smart_greeting", True)),
         "llm_vacancy_filter": bool(telegram.get("llm_vacancy_filter", True)),
-        "resumes": telegram_resume_list(ctx),
         "resume_route_ru": (lambda r: r.name if r else "")(
             resolve_resume(ctx.config, "telegram", True)
         ),
@@ -251,43 +247,6 @@ def telegram_watch_snapshot(ctx: AppContext) -> dict:
         "preview_before_send": bool(telegram.get("preview_before_send")),
         "night_to_morning": bool(telegram.get("night_to_morning")),
     }
-
-
-@router.post("/api/telegram/resumes")
-async def post_telegram_resume(
-    file: UploadFile = File(...), ctx: AppContext = Depends(get_ctx)
-) -> dict:
-    """Резюме для кнопки «👋 + 📎» — сохраняется в data_folder/telegram/
-    под своим именем (оно же подпись на кнопке)."""
-    content = await file.read()
-    if not content.startswith(b"%PDF-"):
-        raise HTTPException(400, "Файл не похож на PDF.")
-    if len(content) > 20 * 1024 * 1024:
-        raise HTTPException(
-            400, "Файл больше 20 МБ — Telegram такой не примет."
-        )
-    stem = (
-        re.sub(r"[^\w\-]+", "_", Path(file.filename or "resume").stem).strip(
-            "_"
-        )
-        or "resume"
-    )
-    folder = ctx.config["dataFolder"] / TELEGRAM_FOLDER
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / f"{stem[:60]}.pdf").write_bytes(content)
-    return {"resumes": telegram_resume_list(ctx)}
-
-
-@router.delete("/api/telegram/resumes/{name}")
-def delete_telegram_resume(
-    name: str, ctx: AppContext = Depends(get_ctx)
-) -> dict:
-    folder = ctx.config["dataFolder"] / TELEGRAM_FOLDER
-    target = (folder / name).resolve()
-    if target.parent != folder.resolve() or target.suffix != ".pdf":
-        raise HTTPException(400, "Неверное имя файла")
-    target.unlink(missing_ok=True)
-    return {"resumes": telegram_resume_list(ctx)}
 
 
 @router.get("/api/settings/telegram-watch")

@@ -1,14 +1,13 @@
 """Language-aware resume selection for Gmail, Telegram and forms.
 
-The fixed root PDFs remain the safe defaults for email/platform flows.  PDFs
-under ``data_folder/telegram`` are a separate pool for quick replies from the
-Telegram parser.  ``resume_routing`` in work_preferences.yaml may override any
-of the routes with a relative path from data_folder.
+The fixed root PDFs (Russian and English) are the defaults for every channel.
+``resume_routing`` in work_preferences.yaml points each route at the named copy
+in ``data_folder/telegram``.  Other PDFs there are spare sheets of the «Резюме»
+screen: they are never sent until the user makes one of them the main resume.
 """
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -21,9 +20,6 @@ ROUTE_KEYS = (
     "email_en",
     "telegram_ru",
     "telegram_en",
-)
-_RU_MARKER = re.compile(
-    r"(?:^|[_\-.\s])(ru|rus|russian|рус)(?:$|[_\-.\s])", re.I
 )
 
 
@@ -67,23 +63,6 @@ def _safe_configured_path(parameters: dict, value: object) -> Optional[Path]:
     return candidate
 
 
-def _telegram_default(parameters: dict, russian: bool) -> Optional[Path]:
-    data_folder = Path(parameters["dataFolder"])
-    folder = data_folder / "telegram"
-    extras = sorted(folder.glob("*.pdf")) if folder.exists() else []
-    marked_ru = [p for p in extras if _RU_MARKER.search(p.stem)]
-    unmarked = [p for p in extras if p not in marked_ru]
-    if russian and marked_ru:
-        return marked_ru[0]
-    if not russian and unmarked:
-        return unmarked[0]
-    fallback = data_folder / (RESUME_PDF if russian else RESUME_PDF_LINKEDIN)
-    if fallback.is_file():
-        return fallback
-    other = data_folder / RESUME_PDF
-    return other if other.is_file() else (extras[0] if extras else None)
-
-
 def resolve_resume(
     parameters: dict, channel: ResumeChannel, russian: bool
 ) -> Optional[Path]:
@@ -96,8 +75,6 @@ def resolve_resume(
     )
     if configured is not None:
         return configured
-    if channel == "telegram":
-        return _telegram_default(parameters, russian)
     data_folder = Path(parameters["dataFolder"])
     both = [data_folder / RESUME_PDF, data_folder / RESUME_PDF_LINKEDIN]
     ordered = both if russian else both[::-1]

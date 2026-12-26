@@ -17,6 +17,7 @@ BACKUP_FILES = (
     "applied_log.json",
     "telegram_conversations.json",
     ".watch_posts.json",
+    "source_registry.json",
     ".pending_telegram_sends.json",
     ".telegram_backfilled_channels.json",
     ".night_posts.json",

@@ -153,7 +153,7 @@ def put_resume(
     touched += [p for p in _named_copies(ctx, kind) if p not in others]
     named = None
     if content:
-        stem = re.sub(r"[^\w\-() ]+", "_", Path(filename or "resume").stem)
+        stem = re.sub(r"[^\w\-—() ]+", "_", Path(filename or "resume").stem)
         stem = stem.strip("_ ")[:60] or "resume"
         folder = (ctx.config["dataFolder"] / TELEGRAM_FOLDER).resolve()
         folder.mkdir(parents=True, exist_ok=True)

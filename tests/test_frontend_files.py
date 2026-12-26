@@ -21,3 +21,19 @@ def test_every_module_is_preloaded():
         for path in (FRONTEND / "js" / folder).rglob("*.js")
     }
     assert listed == modules
+
+
+def test_resume_module_owns_resume_and_settings_have_no_resume_blocks():
+    assert "js/resume/resume.js" in PAGE
+    assert "css/resume.css" in PAGE
+    assert not (FRONTEND / "js/settings/resumes.js").exists()
+    settings = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in (FRONTEND / "js/settings").rglob("*.js")
+    )
+    assert "card-resume" not in settings
+    assert "getElementById('resume')" not in settings
+    # внутренний id SVG в сцене Хабр Карьеры не должен перекрывать экран #resume
+    assert 'id="resume"' not in (
+        FRONTEND / "js/home/stages/habr.js"
+    ).read_text(encoding="utf-8")

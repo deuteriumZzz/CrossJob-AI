@@ -1,3 +1,4 @@
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -7,6 +8,11 @@ import pytest
 
 from backend.core.logging import logger
 from backend.jobs import pay
+
+# Тесты не должны поднимать фоновый тикер приложения (он бы взял реальный
+# data_folder и мог запустить настоящий Telegram-шлюз) — TestClient с
+# lifespan в тестах платформенной авторизации иначе делает именно это.
+os.environ.setdefault("CROSSJOB_QUIET", "1")
 
 # Тесты не должны писать в рабочий log/app.log бота — иначе в нём
 # вперемешку с настоящими прогонами оказываются тысячи строк от

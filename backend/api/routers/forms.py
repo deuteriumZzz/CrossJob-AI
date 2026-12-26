@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -20,6 +21,7 @@ from backend.contacts.contact_book import ContactBook
 from backend.core import agent_journal
 from backend.core.config_editor import set_source_field
 from backend.jobs import activity, pay
+from backend.jobs.applied_log import Status
 from backend.platforms.common import auth as platform_auth
 from backend.platforms.headhunter import candidate_profile
 
@@ -66,17 +68,48 @@ def get_forms_setup(ctx: AppContext = Depends(get_ctx)) -> dict:
     }
 
 
+# чем кончались анкеты, пока агент не вёл их журнал
+OUTCOMES: tuple[Status, ...] = ("applied", "skipped_easy_apply_failed")
+
+
 @router.get("/api/linkedin/agent")
 def get_linkedin_agent(ctx: AppContext = Depends(get_ctx)) -> dict:
     """Агент LinkedIn: что делает сейчас и чему научился на анкетах."""
-    from backend.platforms.linkedin.form_memory import FormMemory
+    from backend.platforms.linkedin.form_memory import FormMemory, last_forms
 
-    memory = FormMemory(ctx.config["outputFileDirectory"])
+    output = ctx.config["outputFileDirectory"]
+    memory = FormMemory(output)
     learned = candidate_profile.load_learned(user_data_folder() / "hh")
+    forms = last_forms(output)
+    known = {f["link"] for f in forms}
+    # отклики до появления журнала анкет: ответов нет, но итог известен
+    forms += [
+        {
+            "link": e["link"],
+            "company": e["company"],
+            "title": e["title"],
+            "state": (
+                "sent"
+                if e["status"] == "applied"
+                else str(e.get("failure_reason") or "stuck")
+            ),
+            "at": e["applied_at"],
+            "answers": {},
+            "missing": [],
+        }
+        for status in OUTCOMES
+        for e in ctx.applied_log.entries_by_source_and_status(
+            "linkedin", status
+        )
+        if e["link"] not in known
+    ]
+    forms.sort(key=lambda f: datetime.fromisoformat(f["at"]), reverse=True)
     return {
         "now": activity.now().get("linkedin"),
         "learned": sum(1 for rec in memory.all().values() if rec.get("ok")),
-        "questions": len(memory.open_questions(learned)),
+        "questions": memory.open_questions(learned),
+        "forms": forms[:12],
+        "recent": memory.recent(),
         "sent": len(
             ctx.applied_log.entries_by_source_and_status("linkedin", "applied")
         ),

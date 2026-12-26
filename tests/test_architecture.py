@@ -14,6 +14,7 @@ LAYERS = [
     "interview",
     "platforms",
     "outreach",
+    "sources",
     "scheduling",
     "api",
     "cli",

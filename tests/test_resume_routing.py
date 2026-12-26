@@ -26,13 +26,14 @@ def test_default_routing_separates_channel_and_language(tmp_path):
         resolve_resume(parameters, "email", russian=False).name
         == "resume_linkedin.pdf"
     )
+    # запасные листы из папки telegram сами никуда не уходят
     assert (
         resolve_resume(parameters, "telegram", russian=True).name
-        == "Dmitry_CV_RU.pdf"
+        == "resume.pdf"
     )
     assert (
         resolve_resume(parameters, "telegram", russian=False).name
-        == "Dmitry_CV.pdf"
+        == "resume_linkedin.pdf"
     )
 
 

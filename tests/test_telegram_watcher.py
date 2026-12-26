@@ -359,6 +359,9 @@ class _FakeConnectingClient:
     async def is_user_authorized(self):
         return True
 
+    def is_connected(self):
+        return False
+
     def add_event_handler(self, *a, **k):
         pass
 
@@ -447,7 +450,11 @@ def test_backfill_channel_only_forwards_recent_matches():
 
     now = datetime.now(timezone.utc)
     history = [
-        SimpleNamespace(message="Ищем Python-разработчика", id=10, date=now),
+        SimpleNamespace(
+            message="Ищем Python-разработчика, пишите @anna_hr",
+            id=10,
+            date=now,
+        ),
         SimpleNamespace(
             message="Java 1С developer", id=11, date=now
         ),  # стоп-слово — не совпадает
@@ -1304,9 +1311,11 @@ def test_poll_missed_posts_picks_up_posts_live_updates_lost():
 
         history += [
             SimpleNamespace(
-                message="KVINT: Python Backend Developer", id=1854
+                message="KVINT: Python Backend Developer, @anna_hr", id=1854
             ),
-            SimpleNamespace(message="QSOFT: Python-разработчик", id=1856),
+            SimpleNamespace(
+                message="QSOFT: Python-разработчик, @other_hr", id=1856
+            ),
         ]
         asyncio.run(watcher._poll_missed_posts(object(), "p_rabota"))
         assert watcher.client.forwarded == [("me", 1854), ("me", 1856)]
@@ -1492,9 +1501,9 @@ def test_post_waits_for_the_ai_when_a_format_is_chosen(monkeypatch):
     monkeypatch.setattr(telegram_watcher, "RECHECK_SECONDS", 0)
     with tempfile.TemporaryDirectory() as tmp:
         watcher = _llm_watcher(tmp, {})
-        monkeypatch.setattr(
-            telegram_watcher, "work_formats", lambda p: ["remote"]
-        )
+        from backend.platforms.telegram import ingest
+
+        monkeypatch.setattr(ingest, "work_formats", lambda p: ["remote"])
 
         async def run():
             await watcher._on_channel_post(_event("Python Dev: hr@acme.io"))
@@ -1503,3 +1512,76 @@ def test_post_waits_for_the_ai_when_a_format_is_chosen(monkeypatch):
 
         asyncio.run(run())
         assert not answers and len(ContactBook(Path(tmp)).all()) == 1
+
+
+def test_watcher_skips_post_without_contact_or_link(tmp_path):
+    watcher = _llm_watcher(str(tmp_path), {"llm_vacancy_filter": False})
+    asyncio.run(watcher._on_channel_post(_event("Ищем Python-разработчика")))
+    assert watch_posts.list_watch_posts(tmp_path) == {}
+    assert watcher.client.forwarded == []
+
+
+def test_fake_apply_email_from_ai_is_never_put_into_base(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(
+        telegram_watcher,
+        "check_post_with_llm",
+        lambda *a: (True, True, True, "fake@evil.io"),
+    )
+    watcher = _llm_watcher(str(tmp_path), {})
+    asyncio.run(
+        watcher._on_channel_post(_event("Python Dev, пишите @anna_hr"))
+    )
+    assert ContactBook(tmp_path).all() == {}
+    [post] = watch_posts.list_watch_posts(tmp_path).values()
+    assert post["contacts"] == [{"kind": "telegram", "value": "anna_hr"}]
+
+
+def test_subscribe_joins_channels_only_when_explicitly_enabled(tmp_path):
+    import time as _time
+
+    class SubscribeClient:
+        def __init__(self):
+            self.calls = []
+
+        async def get_entity(self, channel):
+            return SimpleNamespace(left=True)
+
+        async def __call__(self, request):
+            self.calls.append(request)
+
+        def remove_event_handler(self, *args):
+            pass
+
+        def add_event_handler(self, *args):
+            pass
+
+    def make(telegram):
+        watcher = telegram_watcher.TelegramWatcher(
+            1,
+            "h",
+            tmp_path / "s",
+            ["geekjobs"],
+            ["python"],
+            [],
+            "me",
+            {
+                "outputFileDirectory": tmp_path,
+                "dataFolder": tmp_path,
+                "telegram": telegram,
+            },
+        )
+        watcher.client = SubscribeClient()
+        # не трогаем сверку удалений и досмотр истории — проверяем вступление
+        watcher._last_deleted_reconcile_at = _time.monotonic()
+        watcher._backfills_in_progress.add("geekjobs")
+        return watcher
+
+    watcher = make({})
+    asyncio.run(watcher._subscribe())
+    assert watcher.client.calls == []  # по умолчанию аккаунт не вступает
+
+    joining = make({"join_channels": True})
+    asyncio.run(joining._subscribe())
+    assert len(joining.client.calls) == 1

@@ -20,6 +20,8 @@ from backend.api.services.applications import (
 from backend.api.services.errors import classify_error
 from backend.api.services.forms import FORMS_RUN
 from backend.core import agent_journal
+from backend.outreach import finds
+from backend.outreach.source_registry import SourceRegistry
 from backend.platforms.headhunter import candidate_profile
 from backend.scheduling.runner import ALL_SOURCES
 from backend.scheduling.state import load_state
@@ -90,6 +92,12 @@ def get_agent_journal(
     }
 
 
+@router.get("/api/scout")
+def get_scout(ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Что нашёл Сыщик: компании, каналы, вакансии из каналов."""
+    return finds.recent(ctx.output_folder)
+
+
 _SKIP_REASONS = {
     "skipped_low_fit": "Не подошло по смыслу",
     "skipped_requirements": "Не прошло ваши требования",
@@ -102,6 +110,58 @@ _SCORE_BANDS = (
     ("7–8", 7, 8.99),
     ("9–10", 9, 10),
 )
+
+
+def _registry_analytics(output_folder) -> dict:
+    """Что нашла разведка источников: сайты компаний и Telegram-каналы."""
+    data = SourceRegistry(output_folder).all()
+    companies = data.get("companies") or {}
+    channels = data.get("channels") or {}
+
+    def _counts(items: dict) -> dict:
+        out: dict[str, int] = {}
+        for item in items.values():
+            status = str(item.get("status") or "unknown")
+            out[status] = out.get(status, 0) + 1
+        return out
+
+    def _recent(items, status, limit=10):
+        rows = [
+            item for item in items.values() if item.get("status") == status
+        ]
+        rows.sort(
+            key=lambda item: str(item.get("updated_at") or ""), reverse=True
+        )
+        return rows[:limit]
+
+    active_companies = [
+        {
+            "name": item.get("name")
+            or item.get("slug")
+            or item.get("domain")
+            or "",
+            "ats": item.get("ats") or "",
+            "slug": item.get("slug") or "",
+            "parser": item.get("parser") or "",
+            "jobs_seen": item.get("jobs_seen") or 0,
+            "matches": item.get("matches") or 0,
+        }
+        for item in _recent(companies, "active")
+    ]
+    active_channels = [
+        {
+            "username": item.get("username") or "",
+            "matches": item.get("matches") or 0,
+            "posts_seen": item.get("posts_seen") or 0,
+        }
+        for item in _recent(channels, "active")
+    ]
+    return {
+        "companies": {"total": len(companies), **_counts(companies)},
+        "channels": {"total": len(channels), **_counts(channels)},
+        "active_companies": active_companies,
+        "active_channels": active_channels,
+    }
 
 
 @router.get("/api/analytics")
@@ -320,4 +380,5 @@ def get_analytics(
             key=lambda r: -r["count"],
         ),
         "agent": agent,
+        "registry": _registry_analytics(ctx.output_folder),
     }

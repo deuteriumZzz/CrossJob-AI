@@ -118,6 +118,8 @@ def _wait_until_ready(
 
 
 def main() -> None:
+    # без этого «Скачать PDF» в окне молча ничего не сохраняет
+    webview.settings["ALLOW_DOWNLOADS"] = True
     existing_port = _try_acquire_single_instance()
     if existing_port is not None:
         # Уже есть живой экземпляр CrossJob-AI на этом порту — просто

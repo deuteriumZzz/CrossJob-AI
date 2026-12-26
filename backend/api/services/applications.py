@@ -19,8 +19,11 @@ from backend.api.context import (
 from backend.api.services.headhunter import hh_reply_session, hh_session
 from backend.core import agent_journal
 from backend.core.config_validator import ConfigValidator
+from backend.jobs import activity
 from backend.jobs.applied_log import effective_stage
 from backend.outreach.campaign import CampaignJob, CampaignStore
+from backend.platforms.headhunter import candidate_profile
+from backend.platforms.linkedin.form_memory import FormMemory
 
 
 def last_run_summaries(ctx: AppContext) -> dict:
@@ -64,6 +67,10 @@ def entry_or_404(ctx: AppContext, source: str, external_id: str) -> dict:
         raise HTTPException(404, "Заявка не найдена")
     return entry
 
+
+# где ищет Сыщик: каналы и сайты компаний, а не ленты площадок (про них
+# рассказывают карточки на Главной)
+SCOUT_SOURCES = ("telegram_web", "telegram", "direct")
 
 # ветка дерева Кейса ← какие события журнала про неё
 _BRANCH_KINDS = {"bot": ("bot", "draft"), "form": ("form", "learn")}
@@ -118,6 +125,12 @@ def agent_branches(ctx: AppContext, now: Optional[dict]) -> list[dict]:
     stage = hh_session.status(hh_dir, 10**9)["stage"] if hh_on else "idle"
     run_now = ctx.run_now_thread is not None and ctx.run_now_thread.is_alive()
     busy = stage not in ("idle", "done", "error") or run_now
+    doing = activity.now()
+    rounds = any(
+        (ctx.config.get(s) or {}).get("schedule_enabled")
+        for s in SCOUT_SOURCES
+    )
+    look = next((doing[s] for s in SCOUT_SOURCES if s in doing), None)
     text = (
         "Ждёт вас: hh просит код или капчу"
         if stage in ("code", "captcha", "input")
@@ -127,7 +140,19 @@ def agent_branches(ctx: AppContext, now: Optional[dict]) -> list[dict]:
             else (
                 "Ищет вакансии на площадках"
                 if run_now
-                else ("Ищет по расписанию" if daemon else "Поиск на паузе")
+                else (
+                    "Обходит каналы и сайты компаний"
+                    if look
+                    else (
+                        "Ищет по расписанию"
+                        if daemon
+                        else (
+                            "Ждёт следующего обхода"
+                            if rounds
+                            else "Поиск на паузе"
+                        )
+                    )
+                )
             )
         )
     )
@@ -135,9 +160,14 @@ def agent_branches(ctx: AppContext, now: Optional[dict]) -> list[dict]:
         {
             "key": "search",
             "label": "Ищет вакансии",
-            "state": ("on" if busy else "armed" if daemon else "off"),
+            "state": (
+                "on"
+                if busy or look
+                else "armed" if daemon or rounds else "off"
+            ),
             "text": text,
-            "at": stamp if busy else "",
+            "at": stamp if busy or look else "",
+            "now": look,
         }
     )
 
@@ -201,6 +231,30 @@ def agent_branches(ctx: AppContext, now: Optional[dict]) -> list[dict]:
                 )
             ),
             "at": "",
+        }
+    )
+
+    link = doing.get("linkedin")
+    link_on = daemon and bool(
+        (ctx.config.get("linkedin") or {}).get("schedule_enabled")
+    )
+    out.append(
+        {
+            "key": "linkedin",
+            "label": "Анкеты LinkedIn",
+            "state": "on" if link else "armed" if link_on else "off",
+            "text": (
+                "Работает на LinkedIn"
+                if link
+                else "Ждёт хода LinkedIn" if link_on else "Не запущен"
+            ),
+            "at": stamp if link else "",
+            "now": link,
+            "ask": len(
+                FormMemory(ctx.output_folder).open_questions(
+                    candidate_profile.load_learned(hh_dir)
+                )
+            ),
         }
     )
     return out

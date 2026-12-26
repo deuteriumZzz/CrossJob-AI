@@ -686,10 +686,92 @@ def test_mail_check_saves_only_after_both_logins_pass(client, monkeypatch):
 
 def test_agent_tree_branches_come_from_real_state(client):
     branches = client.get("/api/agent/journal").json()["branches"]
-    assert [b["key"] for b in branches] == ["bot", "search", "form", "mail"]
+    assert [b["key"] for b in branches] == [
+        "bot",
+        "search",
+        "form",
+        "mail",
+        "linkedin",
+    ]
     # в чистой папке ничего не запущено и не включено — ни одного огонька
     assert {b["state"] for b in branches} == {"off"}
     assert branches[3]["text"] == "Почта не подключена"
+
+
+def test_scout_and_link_wake_up_only_while_they_really_work(client):
+    from backend.jobs import activity
+    from backend.jobs.job import Job
+
+    def branch(key):
+        d = client.get("/api/agent/journal").json()["branches"]
+        return next(b for b in d if b["key"] == key)
+
+    with activity.running("telegram_web"):
+        activity.say("look", what="channels", name="@py", n=2, of=9)
+        assert branch("search")["state"] == "on"
+        assert branch("search")["now"]["name"] == "@py"
+    with activity.running("linkedin"):
+        activity.say("form", Job(role="Dev", company="Acme"), step=1)
+        assert branch("linkedin")["now"]["company"] == "Acme"
+        assert branch("search")["state"] == "off"  # это не поиск Сыщика
+    assert branch("linkedin")["state"] == "off"
+
+
+def test_scout_finds_come_from_registry_and_posts(client):
+    from datetime import datetime, timedelta
+
+    from backend.api import context
+    from backend.outreach.source_registry import SourceRegistry
+    from backend.platforms.telegram.watch_posts import save_watch_post
+
+    out = context.get_ctx().output_folder
+    now = datetime.now().astimezone()
+    registry = SourceRegistry(out)
+    key, _ = registry.add_company_candidate(domain="acme.io", name="Acme")
+    registry.add_company_candidate(domain="new.io", name="Ещё не проверена")
+    registry.update_company(key, status="active", last_checked=now.isoformat())
+    registry.add_channel_candidate("old_jobs")
+    registry.update_channel(
+        "old_jobs",
+        status="active",
+        last_checked=(now - timedelta(days=30)).isoformat(),
+    )
+    save_watch_post(
+        out,
+        {"channel": "py", "link": "https://t.me/py/1", "title": "Python dev"},
+    )
+    d = client.get("/api/scout").json()
+    assert {(x["kind"], x["name"]) for x in d["items"]} == {
+        ("company", "Acme"),
+        ("post", "Python dev"),
+    }
+    assert d["today"] == {"company": 1, "channel": 0, "post": 1}
+
+
+def test_link_menu_shows_last_form_with_answers_and_older_outcomes(client):
+    from backend.api import context
+    from backend.jobs.job import Job
+    from backend.platforms.linkedin.form_memory import FormMemory, save_form
+
+    ctx = context.get_ctx()
+    old = Job(role="Go", company="Old", link="https://l/1", source="linkedin")
+    old.external_id = "1"
+    ctx.applied_log.record(old, "", "", "applied", 8, [])
+    new = Job(role="Python", company="Acme", link="https://l/2")
+    save_form(
+        ctx.output_folder, new, "need_answer", {"City": "Oslo"}, ["Visa"]
+    )
+    save_form(ctx.output_folder, old, "no_button", {}, [])  # до вопросов нет
+    FormMemory(ctx.output_folder).unknown(
+        {"label": "Visa", "kind": "text", "options": []}, "Acme"
+    )
+    d = client.get("/api/linkedin/agent").json()
+    assert [(f["company"], f["state"]) for f in d["forms"]] == [
+        ("Acme", "need_answer"),
+        ("Old", "sent"),
+    ]
+    assert d["forms"][0]["answers"] == {"City": "Oslo"}
+    assert d["questions"][0]["question"] == "Visa"
 
 
 def test_companies_letters_feed_reads_campaigns_without_sending(
@@ -791,6 +873,9 @@ def test_site_search_also_fills_missing_emails(monkeypatch):
 
     calls = []
     monkeypatch.setattr(
+        runner, "discover_companies", lambda *a, **k: calls.append("discover")
+    )
+    monkeypatch.setattr(
         runner, "search_direct", lambda *a, **k: calls.append("search")
     )
     monkeypatch.setattr(
@@ -798,11 +883,11 @@ def test_site_search_also_fills_missing_emails(monkeypatch):
     )
     source = dict(runner.ALL_SOURCES)["direct"]
     source({}, "key")
-    assert calls == ["search", "emails"]
+    assert calls == ["discover", "search", "emails"]
     stopped = threading.Event()
     stopped.set()
     source({}, "key", stop_event=stopped)
-    assert calls == ["search", "emails", "search"]
+    assert calls == ["discover", "search", "emails", "discover", "search"]
 
 
 def test_web_channels_save_into_their_own_block_and_switch_the_scan_on(client):

@@ -20,10 +20,13 @@ from backend.api.services.telegram_dialogs import (
     telegram_dialog_cache,
 )
 from backend.api.services.telegram_posts import (
+    EmailStateIndex,
     TelegramPostSend,
+    assert_email_can_send,
     cancel_post_send,
     draft_view,
     post_draft,
+    post_options_done,
     prepare_telegram_starter_draft,
     telegram_post_actionable,
     telegram_post_or_404,
@@ -83,6 +86,7 @@ def get_telegram_posts(
     out = ctx.output_folder
     tg = ctx.config.get("telegram") or {}
     conversations = TelegramConversations(out / "telegram_conversations.json")
+    email_index = EmailStateIndex(out)
     now = datetime.now().astimezone()
     cutoff = now - timedelta(days=TELEGRAM_INBOX_DAYS)
     waiting = []
@@ -167,9 +171,23 @@ def get_telegram_posts(
             {**c, "note": notes.get(str(c.get("value", "")).lower(), "")}
             for c in visible_contacts
         ]
-        p["recipient_options"] = telegram_recipient_options(
-            ctx, p, conversations
-        )
+        options = [
+            dict(option)
+            for option in telegram_recipient_options(ctx, p, conversations)
+        ]
+        for option in options:
+            if option.get("kind") != "email":
+                continue
+            state = email_index.state(
+                str(option.get("value", "")), post_id=p["id"]
+            )
+            option["state"] = state["state"]
+            option["state_label"] = state["label"]
+            option["can_send"] = state["can_send"]
+            option["sent_at"] = state["sent_at"]
+            option["draft_code"] = state["draft_code"]
+        p["recipient_options"] = options
+        p["done"] = post_options_done(options, conversations)
         p["russian"] = _looks_russian(p.get("text") or p.get("title", ""))
         p["draft"] = drafts.get(p["id"])
         p["scheduled"] = (
@@ -294,6 +312,10 @@ def post_telegram_post_draft(
         raise HTTPException(400, "Нет ключа ИИ — Настройки → Провайдер ИИ")
     russian = _looks_russian(post.get("text") or post.get("title", ""))
     is_email = contact["kind"] == "email"
+    if is_email:
+        # Письмо уже ушло (вручную/Почтальоном) или стоит в рассылке —
+        # второй раз из Вестника не пишем.
+        assert_email_can_send(ctx, contact["value"], post_id=post_id)
     resume = resolve_resume(
         ctx.config, "email" if is_email else "telegram", russian
     )

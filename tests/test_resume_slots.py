@@ -61,7 +61,7 @@ def test_one_upload_reaches_letters_telegram_and_forms(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     ctx.reload_config()
-    slots = client.get("/api/resume/slots").json()
+    slots = client.get("/api/resume/studio").json()
     assert slots["slots"]["primary"]["name"] == "old.pdf"
 
     slot = _upload(client, "primary", "CV Иван (RU).pdf").json()["slot"]
@@ -71,7 +71,7 @@ def test_one_upload_reaches_letters_telegram_and_forms(tmp_path, monkeypatch):
         assert sent.name == "CV Иван (RU).pdf" and sent.read_bytes() == PDF
     assert (tmp_path / "resume.pdf").read_bytes() == PDF
     # прежний файл не остаётся лишним в списке
-    assert client.get("/api/resume/slots").json()["extra"] == []
+    assert client.get("/api/resume/studio").json()["extra"] == []
 
     client.post("/api/resume/undo?kind=primary")
     assert resolve_resume(ctx.config, "email", True).name == "old.pdf"
