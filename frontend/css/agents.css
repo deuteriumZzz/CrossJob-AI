@@ -206,14 +206,14 @@ body:has(#home[hidden]) #troupe, body:has(.ov:not(.out)) #troupe { opacity: 0; v
 #troupe.is-party .tr-say > * { white-space: nowrap; }
 #troupe.is-party .tr-say b { margin: 0; font-size: 12.5px; }
 #troupe.is-party .tr-say small { font-size: 11.5px; }
-#troupe.is-party .tr-body { --ks: 76px; }
 #troupe.has-guest .tr-say { display: none; }
 #troupe.has-guest .tr-m { flex: none; width: auto; }
 #troupe.has-guest { gap: 26px; }
-#troupe.has-guest .tr-body { --ks: 60px; }
 /* окно низкое: облачка закрыли бы переключатель площадок — показываем по наведению */
-@media (max-height: 779px) { #troupe.is-party .tr-m { flex: none; width: auto; } #troupe.is-party { gap: 26px; } #troupe.is-party .tr-body { --ks: 64px; } #troupe.is-party .tr-say { position: absolute; bottom: calc(100% + 12px); width: max-content; max-width: 210px; opacity: 0; pointer-events: none; transition: opacity .2s; } #troupe.is-party .tr-m:last-child .tr-say { right: -6px; } #troupe.is-party .tr-m:last-child .tr-say::after { left: auto; right: 32px; } #troupe.is-party .tr-m:is(:hover, :focus-visible) .tr-say { opacity: 1; } }
-@media (max-width: 1199px) { #troupe.has-guest .tr-body { --ks: 48px; } #troupe.is-party.has-guest { gap: 18px; } #troupe.is-party.has-guest .tr-body { --ks: 48px; } }
+@media (max-height: 779px) { #troupe.is-party .tr-m { flex: none; width: auto; } #troupe.is-party:not(.has-guest) { gap: 34px; } #troupe.is-party .tr-say { position: absolute; bottom: calc(100% + 12px); width: max-content; max-width: 210px; opacity: 0; pointer-events: none; transition: opacity .2s; } #troupe.is-party .tr-m:last-child .tr-say { right: -6px; } #troupe.is-party .tr-m:last-child .tr-say::after { left: auto; right: 32px; } #troupe.is-party .tr-m:is(:hover, :focus-visible) .tr-say { opacity: 1; } }
+/* размер у всех один и не меняется, кто бы ни вышел; ужимаются, только если четверо-пятеро не влезают рядом с гостем */
+#troupe.is-party.has-guest:has(.tr-m:nth-child(5)) { gap: 12px; }
+@media (max-width: 1199px) { #troupe.is-party.has-guest { gap: 18px; } #troupe.has-guest:has(.tr-m:nth-child(4)) .tr-body { --ks: 60px; } #troupe.has-guest:has(.tr-m:nth-child(5)) .tr-body { --ks: 48px; } }
 /* танец: такт общий (--sync), а движение у каждого своё, поэтому танец зависит от того, кто сейчас работает */
 .is-party .tr-m .tr-body { animation: trSway 1.2s ease-in-out var(--sync) infinite; }
 .is-party .tr-m.n-bot .tr-body { animation-name: trHop; }
@@ -226,7 +226,7 @@ body:has(#home[hidden]) #troupe, body:has(.ov:not(.out)) #troupe { opacity: 0; v
 @keyframes trHop { 0%, 50%, 100% { transform: scale(1.07, .91); } 25% { transform: translateY(-9px) scale(.96, 1.05) rotate(5deg); } 75% { transform: translateY(-9px) scale(.96, 1.05) rotate(-5deg); } }
 @keyframes trTwist { 0%, 100% { transform: rotate(6deg); } 12.5%, 37.5% { transform: translateY(-6px) scaleX(.8); } 25% { transform: rotate(-6deg); } 50% { transform: translate(5px, 0) rotate(6deg); } 62.5% { transform: translateY(-9px) scaleX(-.2); } 75% { transform: scale(1.06, .92); } 87.5% { transform: translateY(-9px) scaleX(.2); } }
 @media (max-width: 1023px) { #troupe { right: 12px; bottom: 88px; gap: 8px; } #troupe.has-guest { visibility: hidden; } .tr-body { --ks: 72px; } .tr-say { max-width: 250px; margin-bottom: 14px; } }
-@media (max-width: 640px) { #troupe.is-party .tr-say { display: none; } #troupe.is-party .tr-m { flex: none; width: auto; } #troupe.is-party { gap: 14px; } #troupe.is-party .tr-body { --ks: 50px; } }
+@media (max-width: 640px) { #troupe.is-party .tr-say { display: none; } #troupe.is-party .tr-m { flex: none; width: auto; } #troupe.is-party { gap: 14px; } #troupe.is-party:has(.tr-m:nth-child(5)) .tr-body { --ks: 56px; } }
 @media (prefers-reduced-motion: reduce) { .tr-body, .lk-ans > div, .sc-find { animation: none !important; } }
 
 /* Линк в меню и плашка в «Общении» */

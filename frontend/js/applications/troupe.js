@@ -48,7 +48,7 @@ function dress(m, b) {
 
 /* ── перестроение: выходят по одному; новенький плечом двигает соседа, тот — следующего ── */
 
-const MOVE = 1900, LEAP = 1200, EASE = 'cubic-bezier(.35, 0, .3, 1)';
+const MOVE = 1900, LEAP = 1200, LAG = 60, EASE = 'cubic-bezier(.35, 0, .3, 1)';
 let moving = 0, timer = 0;
 
 const at = m => { const r = m.querySelector('.tr-body').getBoundingClientRect(); return r.left + r.width / 2; };
@@ -57,17 +57,18 @@ const hush = (m, ms, from) => m.querySelector('.tr-say').animate([{ opacity: fro
 const key = (offset, x, y, turn) => ({ offset, transform: 'translate(' + x + 'px, ' + y + 'px) rotate(' + turn + 'deg)' });
 
 function walkIn(m, shift) {
-  const out = shift ? shift - 100 : 0; // стоит вплотную к соседу, почти весь за краем
+  // стоит вплотную к соседу, почти весь за краем; дальше держит дистанцию в свой рост, пока сосед отъезжает
+  const room = Math.max(0, shift - m.querySelector('.tr-body').offsetWidth * 1.2), by = k => Math.max(0, shift * k - room);
   m.animate(shift
-    ? [key(0, shift + 60, 0, 0), key(.14, out, 0, -10), key(.2, out + 14, 0, 7), key(.32, Math.max(0, out - shift * .2), 0, -12), key(.4, Math.max(0, out - shift * .2) + 12, 0, 7), key(.62, 0, 0, -12), key(.76, 0, -12, 5), key(1, 0, 0, 0)]
+    ? [key(0, shift + 60, 0, 0), key(.14, by(1), 0, -8), key(.2, by(1) + 14, 0, 7), key(.32, by(.8), 0, -8), key(.4, by(.8) + 12, 0, 7), key(.62, by(.25), 0, -8), key(.76, 0, -12, 5), key(1, 0, 0, 0)]
     : [key(0, 170, 0, 0), key(.18, 95, 0, -12), key(.42, 95, 0, -12), key(.58, 60, -10, 6), key(.74, 28, 0, -5), key(.88, 6, -9, 4), key(1, 0, 0, 0)], { duration: MOVE, easing: EASE });
   m.querySelector('.tr-say').animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: MOVE - 250, fill: 'backwards', easing: 'cubic-bezier(.3, 1.5, .5, 1)' });
 }
 
 // n — который по счёту от новенького: толчок доходит до него позже
 function shoved(m, x, n) {
-  hush(m, MOVE + n * 130);
-  m.animate([key(0, x, 0, 0), key(.16, x, 0, 0), key(.32, x * .8, 0, -13), key(.4, x * .8, 0, 5), key(.62, x * .25, -5, -15), key(.78, -12, 0, 8), key(.9, 4, 0, -3), key(1, 0, 0, 0)], { duration: MOVE, delay: n * 130, fill: 'backwards', easing: EASE });
+  hush(m, MOVE + n * LAG);
+  m.animate([key(0, x, 0, 0), key(.16, x, 0, 0), key(.32, x * .8, 0, -13), key(.4, x * .8, 0, 5), key(.62, x * .25, -5, -15), key(.78, -12, 0, 8), key(.9, 4, 0, -3), key(1, 0, 0, 0)], { duration: MOVE, delay: n * LAG, fill: 'backwards', easing: EASE });
 }
 
 const slide = (m, x) => { hush(m, LEAP + 900); m.animate([key(0, x, 0, 0), key(.1, x, 0, 0), key(.6, x * .4, -8, x < 0 ? 6 : -6), key(1, 0, 0, 0)], { duration: 900, delay: LEAP, fill: 'backwards', easing: EASE }); };
@@ -77,7 +78,7 @@ function walkOut(m, box, right) {
   const gap = box.getBoundingClientRect().right - m.getBoundingClientRect().right, far = gap + 200;
   delete m.dataset.tr; m.inert = true; m.classList.add('is-leaving');
   Object.assign(m.style, { position: 'absolute', right: gap + 'px', bottom: '0' });
-  const top = -132; // выше голов вместе с их танцем
+  const top = -152; // выше голов вместе с их танцем
   m.animate(right.length ? [key(0, 0, 0, 0), key(.14, 0, 5, -9), key(.36, 14, top, -4), key(.82, far * .85, top, 14), key(1, far, top, 24)]
     : [key(0, 0, 0, 0), key(.2, 0, 4, -9), key(.5, far * .4, -14, 7), key(1, far, 0, 14)], { duration: LEAP, easing: 'linear' }).finished.finally(() => m.remove());
   right.forEach((r, i) => {
@@ -105,7 +106,7 @@ function paint() {
   const stay = from.filter(([m]) => m !== gone).reverse().map(([m, x]) => [m, x - at(m)]);
   stay.forEach(([m, x], n) => { if (fresh) shoved(m, x, n); else if (Math.abs(x) > 1) slide(m, x); });
   if (fresh) walkIn(fresh, stay.length ? stay[0][1] : 0);
-  moving = Date.now() + (fresh ? MOVE + stay.length * 130 : LEAP + 900);
+  moving = Date.now() + (fresh ? MOVE + stay.length * LAG : LEAP + 900);
   timer = setTimeout(paint, moving - Date.now()); // следующий выходит, когда этот встал
 }
 
