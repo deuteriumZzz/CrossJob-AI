@@ -20,6 +20,8 @@
 <link rel="stylesheet" href="css/cycle.css">
 <link rel="stylesheet" href="css/applications.css">
 <link rel="stylesheet" href="css/companies.css">
+<link rel="stylesheet" href="css/resume.css">
+<link rel="stylesheet" href="css/resume-deck.css">
 <link rel="stylesheet" href="css/agents.css">
 <link rel="stylesheet" href="css/telegram.css">
 <link rel="stylesheet" href="css/settings.css">
@@ -34,6 +36,7 @@
 <link rel="modulepreload" href="js/applications/agent-branches.js">
 <link rel="modulepreload" href="js/applications/agent-feed.js">
 <link rel="modulepreload" href="js/applications/analytics.js">
+<link rel="modulepreload" href="js/applications/an-flow.js">
 <link rel="modulepreload" href="js/applications/buddy.js">
 <link rel="modulepreload" href="js/applications/chat-data.js">
 <link rel="modulepreload" href="js/applications/chat-list.js">
@@ -44,10 +47,11 @@
 <link rel="modulepreload" href="js/applications/events.js">
 <link rel="modulepreload" href="js/applications/home-promo.js">
 <link rel="modulepreload" href="js/applications/linkedin-agent.js">
+<link rel="modulepreload" href="js/applications/scout.js">
+<link rel="modulepreload" href="js/applications/troupe.js">
 <link rel="modulepreload" href="js/applications/loading.js">
 <link rel="modulepreload" href="js/applications/main.js">
 <link rel="modulepreload" href="js/applications/platform-menu.js">
-<link rel="modulepreload" href="js/applications/popover.js">
 <link rel="modulepreload" href="js/applications/shell.js">
 <link rel="modulepreload" href="js/applications/toast.js">
 <link rel="modulepreload" href="js/settings/actions.js">
@@ -77,7 +81,6 @@
 <link rel="modulepreload" href="js/settings/platform-gate.js">
 <link rel="modulepreload" href="js/settings/query-counts.js">
 <link rel="modulepreload" href="js/settings/render.js">
-<link rel="modulepreload" href="js/settings/resumes.js">
 <link rel="modulepreload" href="js/settings/saving.js">
 <link rel="modulepreload" href="js/settings/search-index.js">
 <link rel="modulepreload" href="js/settings/state.js">
@@ -91,7 +94,9 @@
 <body>
 <div class="phone">
  <main>
-  <section class="scr" id="home" aria-label="Главная" hidden></section>  <section class="scr" id="stats" aria-label="Общение" hidden></section>
+  <section class="scr" id="home" aria-label="Главная" hidden></section>
+  <section class="scr" id="resume" aria-label="Резюме" hidden></section>
+  <section class="scr" id="stats" aria-label="Общение" hidden></section>
   <section class="scr" id="set" aria-label="Настройки" hidden></section>
   <section class="scr" id="co" aria-label="Компании" hidden></section>
  </main>
@@ -136,7 +141,6 @@
 <script src="js/telegram/posts.js"></script>
 <script src="js/telegram/letter.js"></script>
 <script src="js/telegram/channels.js"></script>
-<script src="js/headhunter/resume-review.js"></script>
 <script src="js/headhunter/schedule.js"></script>
 <script src="js/home/offers.js"></script>
 <script src="js/headhunter/skipped.js"></script>
@@ -146,6 +150,9 @@
 <script src="js/headhunter/queries.js"></script>
 <script src="js/core/connect.js"></script>
 <script src="js/companies/companies.js"></script>
+<script src="js/resume/deck.js"></script>
+<script src="js/resume/split.js"></script>
+<script src="js/resume/resume.js"></script>
 <script src="js/companies/mail-login.js"></script>
 <script src="js/home/cycle.js"></script>
 <script src="js/onboarding/first-run.js"></script>

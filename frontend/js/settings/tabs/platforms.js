@@ -4,7 +4,6 @@ import { HUB } from '../state.js';
 import { fieldLabel, hintLine, inputField, selectField, toggleRow } from '../controls.js';
 import { isPlatformConnected, platformGateHtml, platformShell } from '../platform-gate.js';
 import { suggestField } from '../suggestions.js';
-import { linkedinRead, resumeInfo, resumeSlot } from '../resumes.js';
 import {
   generalFiltersNote, platformCatalogBody, platformKeywordsField,
 } from '../platform-catalog.js';
@@ -15,7 +14,6 @@ export function renderHabr() {
   if (!isPlatformConnected('habr')) return platformGateHtml('habr');
   const p = HUB.snap.platform.habr_career || {};
   return platformShell('habr', {
-    resume: [{ anchor: 'habr-resume', icon: 'resume', color: '#F59E0B', title: 'По чему ИИ пишет письма', sub: 'Резюме для писем и оценки вакансий', body: resumeInfo('habr'), search: 'резюме pdf письма оценка' }],
     search: [{ anchor: 'habr-search', icon: 'code', color: '#38BDF8', title: 'Должности и специализации', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('habr_career', p) + platformCatalogBody('habr_career'), search: 'хабр ключевые слова специализации каталог' }],
     filters: [{ anchor: 'habr-filters', icon: 'filter', color: '#F59E0B', title: 'Фильтры Хабра', sub: 'Зарплата, навыки, города и компании',
       body: generalFiltersNote('habr_career') +
@@ -36,8 +34,6 @@ export function renderLinkedIn() {
   if (!isPlatformConnected('linkedin')) return platformGateHtml('linkedin');
   const p = HUB.snap.platform.linkedin || {};
   return platformShell('linkedin', {
-    agent: [{ anchor: 'li-agent', icon: 'spark', color: '#0A66C2', title: 'Агент Линк', sub: 'Заполняет анкеты LinkedIn', body: window.CJAppsHub.linkedinAgentHtml(), search: 'linkedin агент линк анкета easy apply ответы' }],
-    resume: [{ anchor: 'li-resume', icon: 'resume', color: '#0A66C2', title: 'Резюме для LinkedIn', sub: 'Английское из «Моих резюме»: уходит с Easy Apply', body: resumeSlot('linkedin') + linkedinRead(), search: 'linkedin резюме pdf easy apply английское' }],
     search: [{ anchor: 'li-search', icon: 'search', color: '#0A66C2', title: 'Должности', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('linkedin', p), search: 'linkedin должности ключевые слова' }],
     filters: [{ anchor: 'li-filters', icon: 'filter', color: '#38BDF8', title: 'Фильтры LinkedIn', sub: 'Где, сортировка и компании',
       body: generalFiltersNote('linkedin') +
@@ -59,7 +55,6 @@ export function renderAvito() {
   if (!isPlatformConnected('avito')) return platformGateHtml('avito');
   const p = HUB.snap.platform.avito || {};
   return platformShell('avito', {
-    resume: [{ anchor: 'av-resume', icon: 'resume', color: '#00AAFF', title: 'По чему ИИ пишет письма', sub: 'Резюме для писем и оценки вакансий', body: resumeInfo('avito'), search: 'резюме pdf письма оценка' }],
     search: [{ anchor: 'av-search', icon: 'search', color: '#00AAFF', title: 'Должности', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('avito', p), search: 'авито ключевые слова должности' }],
     filters: [{ anchor: 'av-filters', icon: 'filter', color: '#10B981', title: 'Фильтры Авито', sub: 'Точный опыт, график, зарплата и особенности',
       body: generalFiltersNote('avito') +
@@ -81,7 +76,6 @@ export function renderGeekJob() {
   if (!isPlatformConnected('geekjob')) return platformGateHtml('geekjob');
   const p = HUB.snap.platform.geekjob || {};
   return platformShell('geekjob', {
-    resume: [{ anchor: 'geekjob-resume', icon: 'resume', color: '#65B762', title: 'По чему ИИ пишет письма', sub: 'Резюме для писем и оценки вакансий', body: resumeInfo('geekjob'), search: 'резюме pdf письма оценка' }],
     search: [{ anchor: 'geekjob-search', icon: 'code', color: '#65B762', title: 'Должности и специализации', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('geekjob', p) + platformCatalogBody('geekjob'), search: 'geekjob ключевые слова специализации теги' }],
     filters: [{ anchor: 'geekjob-filters', icon: 'filter', color: '#65B762', title: 'Фильтры GeekJob', sub: 'Зарплата, сортировка, переезд и агентства',
       body: generalFiltersNote('geekjob') +
@@ -101,7 +95,6 @@ export function renderGetMatch() {
   if (!isPlatformConnected('getmatch')) return platformGateHtml('getmatch');
   const p = HUB.snap.platform.getmatch || {};
   return platformShell('getmatch', {
-    resume: [{ anchor: 'getmatch-resume', icon: 'resume', color: '#8B5CF6', title: 'По чему ИИ пишет письма', sub: 'Резюме для писем и оценки вакансий', body: resumeInfo('getmatch'), search: 'резюме pdf письма оценка' }],
     search: [{ anchor: 'getmatch-search', icon: 'search', color: '#8B5CF6', title: 'Должности и специализации', sub: 'Пусто — берём должности из Общих', body: platformKeywordsField('getmatch', p) + platformCatalogBody('getmatch'), search: 'getmatch ключевые слова специализации' }],
     filters: [{ anchor: 'getmatch-filters', icon: 'filter', color: '#8B5CF6', title: 'Фильтры GetMatch', sub: 'Зарплата от',
       body: generalFiltersNote('getmatch') +

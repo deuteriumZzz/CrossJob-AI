@@ -7,7 +7,6 @@ import {
   chipBox, fieldLabel, hintLine, inputField, selectField, textareaField, toggleRow,
 } from '../controls.js';
 import { isPlatformConnected, platformGateHtml, platformShell } from '../platform-gate.js';
-import { resumeExtraList, resumeSlots } from '../resumes.js';
 
 function tgWatchBody() {
   const w = HUB.snap.telegram_watch || {};
@@ -58,7 +57,7 @@ function tgChannelsBody(list) {
       '<button type="button" class="sh-mini-x" data-sh-action="tg-remove-channel" data-list="' + list + '" data-channel="' + h(r.name) + '" aria-label="Убрать канал @' + h(r.name) + '" title="Убрать канал">' + shUI('close', 12) + '</button></li>').join('') + '</ul>' +
       (rows.length > CHANNELS_SHOWN + 3 ? '<button type="button" class="sh-btn ghost sm sh-channels-more" data-sh-action="tg-channels-more" data-list="' + list + '" aria-expanded="' + open + '">' + (open ? 'Свернуть' : 'Показать ещё ' + (rows.length - CHANNELS_SHOWN)) + '</button>' : '')
       : '<div class="sh-empty-line">' + shIcon('channels', 18) + '<span>Каналов пока нет.</span></div>') +
-    (list === 'web_channels' ? hintLine('info', 'Читаются раз в час, подписка и аккаунт не нужны. Почту из вакансий получает «Почтальон» в «Компаниях».') : '');
+    (list === 'web_channels' ? hintLine('info', 'Читаются раз в час, подписка и аккаунт не нужны. Вакансии попадают в «Вестник», почта для отклика — в «Рассылка».') : '');
 }
 
 function tgAutoBody() {
@@ -86,11 +85,7 @@ export function renderTelegram() {
   return platformShell('telegram', {
     search: [{ anchor: 'tg-watch', icon: 'filter', color: '#8B5CF6', title: 'Какие посты брать', sub: 'Ключевые слова, стоп-слова и отсев ИИ', body: tgWatchBody(), search: 'telegram парсер ключевые слова стоп-слова ии отсев' }],
     filters: [{ anchor: 'tg-channels', icon: 'channels', color: '#0EA5E9', title: 'Каналы и чаты', sub: 'Сверху те, где больше вакансий', badge: (tg.channels || []).length + ' каналов', body: tgChannelsBody(), search: 'telegram каналы чаты добавить канал' },
-      { anchor: 'tg-web-channels', icon: 'channels', color: '#0EA5E9', title: 'Каналы без подписки', sub: 'Только почты из вакансий, читаются через веб', badge: (tg.web_channels || []).length + ' каналов', body: tgChannelsBody('web_channels'), search: 'telegram каналы без подписки почта веб' }],
-    resume: [{ anchor: 'tg-resume', icon: 'resume', color: '#8FA3BF', title: 'Резюме для откликов в Telegram', sub: 'Файл уходит HR вместе с сообщением, по языку вакансии. Это те же «Мои резюме» из Общих',
-      body: resumeSlots() +
-        '<div class="sh-field-label"><span>Ещё файлы</span><span class="sh-field-hint">для кнопки «👋 + 📎»</span></div>' + resumeExtraList(),
-      search: 'telegram резюме pdf русское английское файлы' }],
+      { anchor: 'tg-web-channels', icon: 'channels', color: '#0EA5E9', title: 'Каналы без подписки', sub: 'Читаются через веб, без подписки и аккаунта', badge: (tg.web_channels || []).length + ' каналов', body: tgChannelsBody('web_channels'), search: 'telegram каналы без подписки почта веб' }],
     messages: [{ anchor: 'tg-auto', icon: 'letter', color: '#F97316', title: 'Первое сообщение HR', sub: 'Лимит, часы активности и шаблон', body: tgAutoBody(), search: 'telegram автосообщения hr лимит часы шаблон приветствие' }]
   });
 }

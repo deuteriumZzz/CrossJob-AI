@@ -22,7 +22,6 @@
 [data-theme=light] .ch.on{color:#fff}
 [data-theme=light] .mini{background:#fff;border-color:#E6E6EB;box-shadow:0 4px 14px rgba(20,20,40,.05)}
 [data-theme=light] .mini::after{opacity:.14}
-[data-theme=light] .dk{background:#fff;border-color:#E6E6EB}
 [data-theme=light] .chip:not(.on),[data-theme=light] .field{background:#fff;border-color:#E2E2E8}
 [data-theme=light] .ring circle{stroke:#E8E8EE}
 #set .cap > svg:first-child {--icon-accent:color-mix(in srgb,var(--cc,#8E8E93) 65%,var(--t1))}

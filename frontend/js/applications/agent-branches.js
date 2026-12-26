@@ -1,7 +1,6 @@
-/* Ветки работы агента и счётчики в меню. */
+/* Ветки работы агента и плашки агентов в разделах. */
 
 import { REDUCE, esc, icon } from './common.js';
-import { POP, fillPop } from './popover.js';
 import { BUDDY, buddy, buddyMood, kase } from './buddy.js';
 
 // журнал агента: «что Кейс делает сейчас» в шапке и лента «что делал и почему»
@@ -10,7 +9,7 @@ export const AG = { events: [], now: null, since: 0, timer: 0, key: '', branches
 /* P5: дерево агентов. Каждая ветка — агент (чаты, поиск, анкеты, письма); огонёк горит, пока агент правда
    работает (по серверу: живой процесс, поток, рассылка). Кейс сидит на ветке, где сейчас дело или только что
    что-то случилось, и перепрыгивает, когда дело переходит на другую ветку. Тишина — Кейс у корня. */
-const BR_IC = { bot: 'reply', search: 'search', form: 'paper', mail: 'send' };
+const BR_IC = { bot: 'reply', search: 'search', form: 'paper', mail: 'send', linkedin: 'edit' };
 
 export function seatOf() {
   const t = x => (x.at ? new Date(x.at).getTime() : 0) || 0;
@@ -47,25 +46,11 @@ export function hop(old) {
 
 export function paintTrees() {
   document.querySelectorAll('[data-ag-tree]').forEach(box => { box.innerHTML = treeHtml(box.dataset.agTree === 'big'); });
-  paintNav();
+  paintChips();
 }
 
-/* Агенты у разделов меню: у каждого агента свой персонаж рядом с разделом, где он работает (чаты — у «Общения»,
-   поиск — у «Главной», анкеты и письма — у «Компаний»). Работает — живёт своей анимацией; без дела — спит прямо
-   на названии. Наведение — карточка «что делает», клик закрепляет её с кнопками «туда» и «журнал». */
-const NAV_HOST = { search: '[data-tab="home"]', bot: '[data-tab="stats"]', form: '[data-tab="co"]', mail: '[data-tab="co"]' };
-
-export const NAV_GO = { bot: ['Открыть чаты', () => show('stats')], search: ['К поиску', () => show('home')], form: ['К анкетам', () => ACT.forms()], mail: ['К рассылке', () => ACT.forms()] };
-export const NAV_SAY = { on: 'работает', armed: 'ждёт дела · дремлет', off: 'спит' };
-
-const ART = {
-  bot: '<path d="M6 4.5h12a3 3 0 0 1 3 3V14a3 3 0 0 1-3 3h-5.5L8 20.5V17H6a3 3 0 0 1-3-3V7.5a3 3 0 0 1 3-3z"/><g class="p-dots" fill="currentColor" stroke="none"><circle cx="8.2" cy="10.8" r="1.3"/><circle cx="12" cy="10.8" r="1.3"/><circle cx="15.8" cy="10.8" r="1.3"/></g><path class="p-shut" d="M7 10.6q1.5 1.3 3 0M14 10.6q1.5 1.3 3 0"/>',
-  search: '<g class="p-loupe"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/><path class="p-glint" d="M7.8 8.8a3.2 3.2 0 0 1 2.8-2.2"/><path class="p-shut" d="M8.2 11q2.3 1.7 4.6 0"/></g>',
-  form: '<rect x="3.5" y="3" width="12.5" height="17" rx="2.2"/><path class="p-l p-l1" d="M6.5 8h6.5"/><path class="p-l p-l2" d="M6.5 11.5h6.5"/><path class="p-l p-l3" d="M6.5 15h3.5"/><g class="p-pen"><path d="M13.6 18.4l6.6-6.6a1.4 1.4 0 0 1 2 2l-6.6 6.6-2.6.6z"/></g>',
-  mail: '<g class="p-env"><rect x="2.5" y="8" width="15" height="11" rx="2"/><path d="M3 9.2l7 5 7-5"/></g><path class="p-plane" d="M12.5 7.6L21.5 3l-2.7 9.2-2.5-3.3z"/>'
-};
-
-export const art = k => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (ART[k] || '') + '</svg><b class="nag-z" aria-hidden="true">z</b>';
+// куда ведёт нажатие на агента
+export const NAV_GO = { bot: ['Открыть чаты', () => show('stats')], search: ['Что нашёл', () => ACT.scout()], linkedin: ['Меню Линка', () => ACT['link-open']()], form: ['К анкетам', () => coOpenAgent('form')], mail: ['К рассылке', () => coOpenAgent('mail')] };
 
 /* Агентов чатов, анкет и писем запускают отдельно от «Откликов 24/7». run: true — запущен, false — можно запустить,
    null — кнопки нет (не подключён, нечего делать или уже занят). Обработчик — ACT['agent-run'] в agent-feed.js. */
@@ -75,36 +60,14 @@ export function runBtn(b, what) {
     icon(b.run ? 'stop' : 'play', 13) + '<span>' + (b.run ? 'Остановить' : 'Запустить') + (what ? ' ' + what : '') + '</span></button>';
 }
 
-function paintNav() {
-  if (!AG.branches.length) return;
-  AG.branches.forEach(b => {
-    const host = document.querySelector('#tabs ' + (NAV_HOST[b.key] || '#none'));
-    if (!host) return;
-    const at = NAV_HOST[b.key];
-    let box = [...document.querySelectorAll('#tabs .nags')].find(x => x.dataset.for === at);
-    if (!box) { box = document.createElement('div'); box.className = 'nags side-only'; box.dataset.for = at; }
-    if (host.nextElementSibling !== box) host.after(box); // меню дописывает разделы позже — держимся своего
-    let n = box.querySelector('[data-nag="' + b.key + '"]');
-    if (!n) { n = document.createElement('button'); n.type = 'button'; n.className = 'nag n-' + b.key; n.dataset.nag = b.key; n.innerHTML = art(b.key); box.append(n); }
-    const was = n.dataset.state;
-    if (was === b.state && n.dataset.text === b.text) return;
-    n.dataset.state = b.state; n.dataset.text = b.text;
-    ['on', 'armed', 'off'].forEach(x => n.classList.toggle('s-' + x, b.state === x));
-    n.setAttribute('aria-label', b.label + ' — ' + NAV_SAY[b.state] + ': ' + b.text);
-    // проснулся: подпрыгнул и встряхнулся
-    if (was && was !== 'on' && b.state === 'on' && !REDUCE) n.animate([{ transform: 'scale(.7) rotate(-8deg)' }, { transform: 'translateY(-5px) scale(1.2) rotate(6deg)', offset: .5 }, { transform: 'none' }], { duration: 560, easing: 'cubic-bezier(.3, .7, .4, 1)' });
-  });
-  if (POP.key) fillPop();
-  paintChips();
-}
-
-/* Агент внутри раздела — плашка как у Кейса в шапке «Общения»: свой персонаж, что делает сейчас; клик — журнал.
+/* Агент внутри раздела — плашка как у Кейса в шапке «Общения»: свой персонаж, что делает сейчас; клик — журнал, у Линка — его меню.
    Место под неё — любой [data-ag-chips="search"] или "form,mail". */
-const CHIP_SUB = { on: 'работает · журнал', armed: 'ждёт дела', off: 'не запущен' };
+const CHIP_SUB = { on: 'работает', armed: 'ждёт дела', off: 'не запущен' };
+const chipSub = b => b.ask ? 'ждёт ваших ответов: ' + b.ask : CHIP_SUB[b.state];
 
 function chipHtml(b) {
-  return '<button type="button" class="ah-now ag-chip n-' + b.key + (b.state === 'on' ? ' is-on' : '') + '" data-ah-journal data-sig="' + esc(b.state + b.text) + '" title="' + esc(BUDDY[b.key] + ' — ' + b.label.toLowerCase()) + '">' +
-    buddy(b.key, buddyMood(b), BUDDY[b.key]) + '<span><b>' + esc(b.text) + '</b><small>' + esc(BUDDY[b.key] + ' · ' + CHIP_SUB[b.state]) + '</small></span></button>';
+  return '<button type="button" class="ah-now ag-chip n-' + b.key + (b.state === 'on' ? ' is-on' : '') + '" ' + (b.key === 'linkedin' ? 'data-act="link-open"' : 'data-ah-journal') + ' data-sig="' + esc(b.state + b.text + b.ask) + '" title="' + esc(BUDDY[b.key] + ' — ' + b.label.toLowerCase()) + '">' +
+    buddy(b.key, buddyMood(b), BUDDY[b.key]) + '<span><b>' + esc(b.text) + '</b><small>' + esc(BUDDY[b.key] + ' · ' + chipSub(b)) + '</small></span></button>';
 }
 
 function paintChips() {
@@ -114,10 +77,10 @@ function paintChips() {
       if (!b) return;
       const c = box.querySelector('.n-' + key);
       if (!c) { box.insertAdjacentHTML('beforeend', chipHtml(b)); return; }
-      if (c.dataset.sig === b.state + b.text) return;
+      if (c.dataset.sig === b.state + b.text + b.ask) return;
       const k = c.querySelector('.kase'), mood = buddyMood(b);
-      c.classList.toggle('is-on', b.state === 'on'); c.dataset.sig = b.state + b.text;
-      c.querySelector('b').textContent = b.text; c.querySelector('small').textContent = BUDDY[b.key] + ' · ' + CHIP_SUB[b.state];
+      c.classList.toggle('is-on', b.state === 'on'); c.dataset.sig = b.state + b.text + b.ask;
+      c.querySelector('b').textContent = b.text; c.querySelector('small').textContent = BUDDY[b.key] + ' · ' + chipSub(b);
       if (k && k.dataset.mood !== mood) k.dataset.mood = mood; // меняется только настроение — анимация не перезапускается
     });
   });

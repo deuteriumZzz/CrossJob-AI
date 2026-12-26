@@ -49,6 +49,7 @@ function mailBody() {
 function mailPaint() {
   const b = $('#mlBody'); if (!b) return;
   b.innerHTML = mailStepper() + mailBody();
+  const box = b.closest('.co-join'); if (box) box.dataset.step = MAIL.result && MAIL.result.ok ? 'done' : MAIL.step;
   setTimeout(() => $('#mlBody [autofocus]')?.focus({ preventScroll: true }), 60);
 }
 async function mailCheck(withNew) {
@@ -63,10 +64,19 @@ async function mailCheck(withNew) {
   // конверт успевает долететь туда и обратно, даже если сервер ответил мгновенно
   await new Promise(done => setTimeout(done, Math.max(0, 1600 - (Date.now() - t0))));
   MAIL.result = r;
-  if (r.ok) { MAIL.connected = true; MAIL.pass = ''; if ($('#coBody')) { try { await coLoad(); coPaint(false); } catch { /* сводка обновится при следующем открытии */ } } }
+  if (r.ok) { MAIL.connected = true; MAIL.pass = ''; }
   mailPaint();
+  if (!r.ok || !$('#coBody')) return;
+  // подключали прямо в «Компаниях» — дать увидеть, что вышло, и открыть маршрут писем
+  const inline = !!$('.co-join #mlBody');
+  if (inline) await new Promise(done => setTimeout(done, 1500));
+  try { await coLoad(); coPaint(inline); } catch { /* сводка обновится при следующем открытии */ }
+  if (inline) { MAIL.step = 0; MAIL.result = null; toast('Почта подключена. Можно запускать агента'); }
 }
 async function openMailFlow() {
+  const here = $('.co-join #mlBody');
+  if (here && cur === 'co') { here.scrollIntoView({ behavior: REDUCE ? 'auto' : 'smooth', block: 'center' }); $('#mlBody input')?.focus({ preventScroll: true }); return; }
+  if (here) here.remove(); // шаги уходят в шторку; «Компании» при открытии нарисуют их заново
   let s = {};
   try { s = await fetch('/api/settings/outreach').then(r => r.json()); } catch { /* шаги покажем с пустым адресом */ }
   Object.assign(MAIL, { address: s.email_address || '', pass: '', connected: !!s.email_connected, result: null, step: 0 });

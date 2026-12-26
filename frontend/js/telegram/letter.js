@@ -67,7 +67,9 @@ function tgLetter(p, card) {
     (p.recipient_options ||= []).push(added);
     return (contact = added);
   }
-  const showTo = () => { toBox.innerHTML = `<b>${esc(label(contact))}</b> <small>${contact.kind === 'email' ? 'почта' : 'Telegram'}</small>`; };
+  const blockedEmail = c => c && c.kind === 'email' && c.can_send === false;
+  const stateNote = c => c && c.kind === 'email' && c.state_label ? ' · ' + esc(c.state_label) : '';
+  const showTo = () => { toBox.innerHTML = `<b>${esc(label(contact))}</b> <small>${contact.kind === 'email' ? 'почта' + stateNote(contact) : 'Telegram'}</small>`; };
   // пишущая машинка: буквы ложатся по одной
   function typeIn(text, then) {
     const t = ++typing; let n = 0;
@@ -108,6 +110,7 @@ function tgLetter(p, card) {
     if (busy) return;
     try {
       const c = await recipient();
+      if (c.kind === 'email' && c.can_send === false) return toast(`Почта: ${c.state_label || 'уже обработано'} — повторно не отправляем`);
       if (!auto && !confirm(`Отправить ${label(c)} ${c.kind === 'email' ? 'с вашей почты' : 'с вашего аккаунта Telegram'}${resume ? ' вместе с резюме' : ''}?`)) return;
       busy = true; typing++; card.classList.add('is-sending'); $b('.lt-st').textContent = 'отправляю…';
       const file = resume ? resume.name : '';
@@ -144,8 +147,10 @@ function tgLetter(p, card) {
     await wait(450);
     const cs = known();
     if (cs.length) {
-      contact = cs[0]; showTo();
-      if (cs.length > 1) note(`в посте ещё: ${cs.slice(1).map((c, i) => `<button type="button" class="lnk" data-lt-c="${i + 1}">${esc(label(c))}</button>`).join(', ')}`);
+      contact = cs.find(c => c.kind !== 'email' || c.can_send !== false) || cs[0];
+      showTo();
+      if (cs.length > 1) note(`в посте ещё: ${cs.map((c, i) => c === contact ? '' : `<button type="button" class="lnk" data-lt-c="${i}">${esc(label(c))}</button>`).join(', ')}`);
+      if (blockedEmail(contact)) { mood('idle'); return note(`по этому адресу писать уже не нужно: ${esc(contact.state_label || 'письмо уже отправлено')}`, 'warn'); }
       return draft(false);
     }
     mood('idle');
@@ -158,7 +163,11 @@ function tgLetter(p, card) {
 
   bk.addEventListener('click', async e => {
     const a = e.target.closest('[data-lt]')?.dataset.lt, alt = e.target.closest('[data-lt-c]');
-    if (alt) { contact = known()[+alt.dataset.ltC]; code = ''; showTo(); return draft(false, `пишу на ${esc(label(contact))}…`); }
+    if (alt) {
+      contact = known()[+alt.dataset.ltC]; code = ''; showTo();
+      if (blockedEmail(contact)) { mood('idle'); return note(`по этому адресу писать уже не нужно: ${esc(contact.state_label || 'письмо уже отправлено')}`, 'warn'); }
+      return draft(false, `пишу на ${esc(label(contact))}…`);
+    }
     if (a === 'back') { card.classList.remove('is-letter'); $('#deck').focus({ preventScroll: true }); }
     if (a === 'pick') picker();
     if (a === 'ai') draft(true, tpl ? 'пробую ИИ ещё раз…' : 'пишу другой вариант…');

@@ -41,7 +41,7 @@ const OBV = {
   resume: () => {
     const list = OB.resumes.map(r => [esc(r.id), esc(r.title), esc(r.status)]);
     if (!list.some(r => r[0] === ST.ob_resume)) ST.ob_resume = list[0]?.[0];
-    return `<h2>Выберите резюме</h2><p class="t2">Им агент будет откликаться. Поменять можно в настройках.</p>${list.length ? radio('ob_resume', list) : '<p class="t2">В аккаунте нет резюме. Создайте его на hh.ru.</p>'}${next('Продолжить')}`;
+    return `<h2>Выберите резюме</h2><p class="t2">Им агент будет откликаться. Поменять можно в разделе «Резюме».</p>${list.length ? radio('ob_resume', list) : '<p class="t2">В аккаунте нет резюме. Создайте его на hh.ru.</p>'}${next('Продолжить')}`;
   },
   w1: () => `<span class="cap red">ШАГ 1 ИЗ 5</span><h2>Что ищем</h2><p class="t2">Без запросов агент берёт вакансии, которые hh рекомендует к резюме.</p><div class="chips" id="obq">${D.queries.map(q => `<span class="chip static">${esc(q.q)}</span>`).join('')}</div><form class="inl" data-form="ob-qadd"><input class="field" name="q" placeholder="Например, Python-разработчик" autocomplete="off" aria-label="Запрос"><button class="btn" aria-label="Добавить">${ic('plus', 18)}</button></form>${next()}`,
   w2: () => `<span class="cap red">ШАГ 2 ИЗ 5</span><h2>Условия</h2><label class="pf"><span>Зарплата от, ₽</span><input class="field mono" data-k="min_salary" inputmode="numeric" placeholder="любая" value="${ST.min_salary ? num(ST.min_salary) : ''}"></label>${cap('ФОРМАТ')}${chips('fmt', Object.entries(FMT), true)}${cap('ЗАНЯТОСТЬ')}${chips('emp', Object.entries(EMP))}${next()}`,

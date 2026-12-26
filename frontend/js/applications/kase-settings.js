@@ -22,15 +22,6 @@ function learnedHtml(list) {
     '<button type="button" class="sq" data-ks-forget="' + i + '" title="Забыть ответ" aria-label="Забыть ответ: ' + esc(x.question) + '">' + icon('close', 14) + '</button></div>').join('') + '</div>';
 }
 
-// обязательный вопрос формы LinkedIn, на который в резюме нет ответа: агент не выдумывает
-function questionsHtml(list) {
-  if (!list.length) return '';
-  return '<div class="cap">НУЖЕН ВАШ ОТВЕТ · ' + list.length + '</div><p class="hint">Это спросили формы LinkedIn. Ответите один раз, дальше агент справится сам.</p>' +
-    '<div class="card ks-learned">' + list.map((x, i) => '<div class="ks-qa"><label><span>' + esc(x.question) + (x.company ? ' · ' + esc(x.company) : '') + '</span>' +
-    (x.options.length ? '<select class="field" data-ks-q="' + i + '"><option value="">Выберите</option>' + x.options.map(o => '<option>' + esc(o) + '</option>').join('') + '</select>'
-      : '<input class="field" data-ks-q="' + i + '">') + '</label></div>').join('') + '</div>';
-}
-
 let data = null, profile = null; // анкета о себе: вопрос → ответ
 
 // только для ответов: на поиск и отбор вакансий не влияет
@@ -49,8 +40,7 @@ function paint(box) {
   box.innerHTML = salaryHtml() + cap('КТО ОТПРАВЛЯЕТ АНКЕТУ') + '<p class="hint">Планшет на сайтах компаний поступает так же.</p>' + radio('form_mode', FORM_MODES) +
     '<div data-ks-auto' + (ST.form_mode === 'me' ? ' hidden' : '') + '><div class="fm-conf"' + (ST.form_mode === 'sure' ? '' : ' hidden') + '><span class="cap">УВЕРЕННОСТЬ ОТ</span>' + seg('form_conf', [['80', '80%'], ['90', '90%'], ['95', '95%']]) + '</div>' +
     '<div class="card">' + tgRow('form_unknown', 'Незнакомые формы тоже сам', 'Если выключить, первую анкету с нового адреса Кейс покажет вам.') + '</div></div>' +
-    cap('МОИ РЕЗЮМЕ') + '<p class="hint">Те же, что в Настройках: замените здесь, и они сменятся везде. На русскую анкету Кейс отвечает по русскому, на английскую по английскому.</p><div class="sh-embed">' + window.CJSettingsHub.resumeCards() + '</div>' +
-    questionsHtml(data.questions || []) +
+    cap('МОИ РЕЗЮМЕ') + '<p class="hint">На русскую анкету Кейс отвечает по русскому резюме, на английскую по английскому. Файлы лежат в разделе «Резюме».</p><button type="button" class="lnk" data-tab="resume">Открыть «Резюме»</button>' +
     '<div class="cap">ЧЕМУ НАУЧИЛСЯ' + (learned.length ? ' · ' + learned.length : '') + '</div>' + learnedHtml(learned) +
     cap('ВХОД ДЛЯ АНКЕТ') + '<p class="hint">Некоторые формы открываются только после входа. «Выйти» удаляет оба входа.</p><div class="card" id="fmAuth" data-platform-auth="google yandex"></div>';
   window.renderPlatformAuth(box.querySelector('#fmAuth'));
@@ -77,7 +67,7 @@ ACT['kase-set'] = async () => {
     return true;
   };
   box.addEventListener('change', async e => {
-    const a = e.target.dataset.ksA, q = e.target.dataset.ksQ;
+    const a = e.target.dataset.ksA;
     if ('ksSalary' in e.target.dataset || 'ksAbroad' in e.target.dataset) {
       const key = 'ksSalary' in e.target.dataset ? 'salary' : 'salary_abroad';
       try {
@@ -88,7 +78,6 @@ ACT['kase-set'] = async () => {
         if (key === 'salary_abroad') { data = await loadSetup(); paint(box); }
       } catch (err) { toast(err.message); }
     }
-    if (q && e.target.value.trim() && await send('learned', { question: data.questions[+q].question, answer: e.target.value.trim() })) paint(box);
     if (a && await send('learned', { question: data.learned[+a].question, answer: e.target.value.trim() })) paint(box);
   });
   box.addEventListener('click', async e => {

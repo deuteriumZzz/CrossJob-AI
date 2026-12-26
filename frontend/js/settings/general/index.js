@@ -10,7 +10,6 @@ import { cycleBody } from './cycle.js';
 import { distributionBody, selectionBody } from './limits.js';
 import { queriesBody, strictnessBody } from './search.js';
 import { lettersBody, notesBody } from './letters.js';
-import { resumeSlots } from '../resumes.js';
 
 export function currentTheme() {
   try { return localStorage.getItem('cj-theme') || (typeof ST !== 'undefined' && ST.theme) || 'dark'; } catch (e) { return 'dark'; }
@@ -44,7 +43,6 @@ export function renderGeneral() {
       shCard({ anchor: 'card-queries', icon: 'tag', color: '#F59E0B', title: 'Запросы и исключения', sub: 'Для всех площадок', cls: 'sh-col-6', index: 1, body: queriesBody(), search: 'запросы должности стоп-слова компании исключения blacklist positions title_blacklist' }) +
       shCard({ anchor: 'card-limits', icon: 'speedometer', color: '#22C55E', title: 'Строгость отбора', sub: 'Для всех площадок', cls: 'sh-col-6', index: 2, body: strictnessBody(), search: 'лимиты оценка ии match score порог балл суточный лимит linkedin хранение история' }) +
       shCard({ anchor: 'card-letters', icon: 'letter', color: '#A855F7', title: 'Письма', sub: 'Для всех площадок', cls: 'sh-col-6', index: 3, body: lettersBody(), search: 'сопроводительные письма стиль тон голос пожелания контакты свой текст cover letter prompt' }) +
-      shCard({ anchor: 'card-resume', icon: 'resume', color: '#8FA3BF', title: 'Мои резюме', sub: 'Одни на всё приложение: письма, площадки, Telegram и анкеты Кейса', cls: 'sh-col-12', index: 4, body: resumeSlots(), search: 'резюме pdf основное загрузить заменить cv' }) +
       '</div>';
   } else {
     body = '<div class="sh-bento">' +

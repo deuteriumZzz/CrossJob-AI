@@ -15,7 +15,6 @@ import { netInput } from './general/ai-drawer.js';
 import { setStrictness } from './general/search.js';
 import { sugClick, sugClose, sugInput, sugKeydown } from './suggestions.js';
 import { nearMapClick, nearRadiusInput } from './nearby.js';
-import { resumeUndo, resumeUpload } from './resumes.js';
 import { closeOverlay, openCatalogDrawer, openDrawer, refreshDrawerBody } from './drawers/index.js';
 import { refreshDistributionRows, renderContent, switchTab } from './render.js';
 import {
@@ -31,8 +30,6 @@ import { handleAction } from './actions.js';
 export function handleClick(e) {
   if (!HUB.root) return;
   const target = e.target;
-  const undoBtn = target.closest && target.closest('[data-sh-undo-resume]');
-  if (undoBtn) { q('#shToast').classList.remove('show'); resumeUndo(undoBtn.dataset.shUndoResume); return; }
   const inHub = target.closest && (target.closest('#shOverlay') || target.closest('#shPalette') || target.closest('.sh-wrap') || target.closest('.sh-embed'));
   if (!inHub) {
     return;
@@ -243,7 +240,6 @@ export function handleChange(e) {
   if (!HUB.root) return;
   const t = e.target;
   if (t.matches && t.matches('[data-sh-near-radius]')) { nearRadiusInput(t, true); return; }
-  if (t.matches && t.matches('[data-sh-drop-input]')) { const f = t.files[0]; t.value = ''; resumeUpload(t.closest('[data-sh-drop]'), f); return; }
   if (t.closest && t.closest('#shOverlay')) {
     if (t.matches('[data-sh-draft-select]')) {
       const key = t.dataset.shDraftSelect;

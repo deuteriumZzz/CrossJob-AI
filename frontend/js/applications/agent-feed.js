@@ -7,6 +7,8 @@ import { toast } from './toast.js';
 import { AG, hop, kaseX, paintTrees, runBtn, seatOf, treeHtml } from './agent-branches.js';
 import { chatByKey, chatTime, renderChats } from './chat-list.js';
 import { buddy, buddyMood, kase } from './buddy.js';
+import { troupe } from './troupe.js';
+import { announceWork } from './crew.js';
 
 export function nowHtml() {
   const last = AG.events[AG.events.length - 1];
@@ -15,7 +17,7 @@ export function nowHtml() {
   const t = AG.now ? AG.now.text : fresh ? last.text : 'Кейс на месте';
   const sub = AG.now ? AG.now.step || 'работает…' : fresh ? (last.why || chatTime(last.at)) : AG.events.length ? 'что делал и почему' : 'всё, что делает агент, видно здесь';
   const seat = AG.branches.find(x => x.key === AG.seat);
-  const head = seat && seat.state === 'on' && !AG.now ? seat.text : t;
+  const head = seat && seat.key === 'bot' && seat.state === 'on' && !AG.now ? seat.text : t; // о других агентах говорят они сами
   const botB = AG.branches.find(x => x.key === 'bot');
   const face0 = AG.now || mood === 'oops' || !botB ? mood : buddyMood(botB);
   return '<button type="button" class="ah-now' + (AG.now ? ' is-busy' : '') + '" data-ah-journal title="Что делает агент">' + kase(face0) + '<span><b>' + esc(head) + '</b><small>' + esc(sub) + '</small></span></button>' + runBtn(botB, 'агента') +
@@ -36,6 +38,7 @@ ACT['agent-run'] = async b => {
 };
 
 export async function loadAgent() {
+  let was = [];
   clearTimeout(AG.timer);
   try {
     const r = await fetch('/api/agent/journal?since=' + AG.since, { headers: { Accept: 'application/json' } });
@@ -44,6 +47,7 @@ export async function loadAgent() {
       AG.events = AG.events.concat(d.events || []).slice(-80);
       if (AG.events.length) AG.since = AG.events[AG.events.length - 1].id;
       AG.now = d.now || null;
+      was = AG.branches;
       AG.branches = d.branches || [];
     }
   } catch (e) { /* без журнала Кейс просто «на месте» */ }
@@ -57,9 +61,10 @@ export async function loadAgent() {
     paintTrees();
     if (had && from !== AG.seat) hop(old);
   }
+  troupe().then(fresh => announceWork(was, fresh));
   const busy = AG.now || AG.branches.some(x => x.state === 'on');
   clearTimeout(AG.timer); // два обновления разом не должны заводить два опроса
-  if (slot || document.querySelector('[data-ag-tree], #tabs .nags, [data-ag-chips]')) AG.timer = setTimeout(loadAgent, document.hidden ? 20000 : busy ? 3000 : 8000);
+  if (slot || document.querySelector('[data-ag-tree], #tabs, [data-ag-chips]')) AG.timer = setTimeout(loadAgent, document.hidden ? 20000 : busy ? 3000 : 8000);
 }
 
 export function openJournal() {

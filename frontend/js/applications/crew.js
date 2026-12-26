@@ -1,5 +1,6 @@
 /* Агенты выходят с новостями: персонаж выезжает из-за правого края, говорит в облачке и уходит.
-   Механик — сбои (лимиты ИИ, ключи, сеть, браузер), Кейс — анкеты и чаты, Линк — LinkedIn.
+   Механик — сбои (лимиты ИИ, ключи, сеть, браузер), Кейс — анкеты и чаты, Линк — LinkedIn, Сыщик — находки;
+   кто принялся за дело, тоже скажет. На Главной работающие стоят тут же рядом (troupe.js) и гостю уступают место.
    На Главной выходит целиком, в других разделах выглядывает одним глазом и спрашивает, можно ли отвлечь.
    На экране один, остальные ждут; одинаковые новости складываются в одну со счётчиком. */
 
@@ -8,12 +9,15 @@ import { BUDDY, buddy } from './buddy.js';
 import { CH, chatTaskOf, loadChats } from './chat-data.js';
 import { openNeed } from './chat-list.js';
 import { openChat } from './chat-pane.js';
+import { AG, NAV_GO } from './agent-branches.js';
+import { FOUND, scoutSays } from './scout.js';
+import { makeRoom } from './troupe.js';
 
 const STAY = 30000, STAY_BUSY = 12000; // за спиной очередь — говорит короче
 const QUIET = 10 * 60e3;               // о том же снова не раньше, дальше пауза удваивается
 const MAX_WAIT = 4;
 const POLL = 10000;
-const ROLE = { fix: 'следит за системой', bot: 'анкеты и чаты', linkedin: 'анкеты LinkedIn' };
+const ROLE = { fix: 'следит за системой', bot: 'анкеты и чаты', linkedin: 'анкеты LinkedIn', search: 'каналы и сайты', form: 'анкеты на сайтах', mail: 'письма HR' };
 
 const heard = new Map(); // ключ новости → { at, shown, n }
 const queue = [];
@@ -37,6 +41,7 @@ function lift(n) {
     .map(e => e.getBoundingClientRect().top);
   const box = n.offsetParent ? n.offsetParent.getBoundingClientRect() : { bottom: innerHeight };
   const up = foot.length ? Math.max(0, box.bottom - Math.min(...foot) - 12) : 0;
+  makeRoom(cur && !busy() ? cur.who : '', n.offsetWidth + 20); // место держим, пока гость не ушёл совсем
   n.style.setProperty('--lift', up + 'px');
   // обычные плашки — над облачком, а не поверх него
   document.getElementById('toasts').style.bottom = box.bottom - n.getBoundingClientRect().top + 10 + 'px';
@@ -87,10 +92,10 @@ function leave() {
   cur.gone = true;
   const n = stage();
   n.classList.remove('on'); n.classList.add('off');
-  setTimeout(() => { n.className = ''; n.innerHTML = ''; document.getElementById('toasts').style.bottom = ''; cur = null; next(); }, 1000);
+  setTimeout(() => { n.className = ''; n.innerHTML = ''; document.getElementById('toasts').style.bottom = ''; cur = null; next(); if (!cur) makeRoom('', 0); }, 1000);
 }
 
-function next() { if (!cur && queue.length && !document.hidden) show(queue.shift()); }
+function next() { while (queue.length && queue[0].away && !busy()) queue.shift(); if (!cur && queue.length && !document.hidden) show(queue.shift()); }
 
 setInterval(() => {
   const now = Date.now();
@@ -98,6 +103,7 @@ setInterval(() => {
   const n = stage(), held = document.hidden || n.matches(':hover') || n.querySelector(':focus-visible');
   if (!held) cur.left -= now - cur.t; // навели мышь или свернули окно — время стоит
   cur.t = now;
+  if (cur.away && !cur.wide && !busy()) { leave(); return; } // ушли на Главную — там он уже на сцене
   if (!cur.gone) pose();
   lift(n);
   if (cur.left <= 0 || (queue.length && STAY - cur.left > STAY_BUSY && !held)) leave();
@@ -164,7 +170,7 @@ async function toChat(e) {
 }
 
 const NEWS = [
-  [/^LinkedIn: нужен ваш ответ/, (e, co) => ({ who: 'linkedin', title: co + ' спрашивает то, чего я не знаю', text: e.why, label: 'Ответить', act: () => ACT['kase-set']() })],
+  [/^LinkedIn: нужен ваш ответ/, (e, co) => ({ who: 'linkedin', title: co + ' спрашивает то, чего я не знаю', text: e.why, label: 'Ответить', act: () => ACT['link-open']() })],
   [/^LinkedIn: отсеял/, (e, co) => ({ who: 'linkedin', title: co + ': отклик не отправил', text: e.why })],
   [/^Нужна ваша помощь/, (e, co) => ({ who: 'bot', title: co + ' ждёт ваших ответов', text: 'Заполнил, что знал. Допишите остальное, и я отправлю анкету.', label: 'Открыть анкету' })],
   [/^Форма просит войти/, (e, co) => ({ who: 'bot', title: 'Анкета просит войти в аккаунт', text: co + ': войдите один раз, дальше я сам.', label: 'Открыть анкету' })],
@@ -182,6 +188,23 @@ export function news(e) {
   const a = hit[1](e, co);
   if (a.label && !a.act) a.act = () => toChat(e);
   return { key: a.who + '|' + a.title, ...a };
+}
+
+// начал работать или что-то нашёл: на Главной это видно на сцене, в других разделах — выглянет и скажет
+export function announceWork(was, fresh) {
+  if (!was.length) return;
+  const home = !busy();
+  if (fresh.length && !(home && AG.branches.some(b => b.key === 'search' && b.state === 'on'))) {
+    const x = fresh[0], more = fresh.length - 1;
+    announce({ key: 'found:' + x.link, who: 'search', mood: 'done', title: FOUND[x.kind] + ': ' + x.name, text: [x.about, more ? 'и ещё находок: ' + more : ''].filter(Boolean).join(', '), label: 'Посмотреть', act: () => ACT.scout() });
+  }
+  if (home) return;
+  AG.branches.forEach(b => {
+    const old = was.find(x => x.key === b.key);
+    if (b.state !== 'on' || !old || old.state === 'on' || queue.length > 1) return; // очередь: новости важнее
+    const say = b.key === 'search' ? scoutSays(b) : [b.text, ''];
+    announce({ away: true, key: 'work:' + b.key, who: b.key, mood: b.key === 'bot' ? 'think' : 'work', title: say[0], text: say[1], label: NAV_GO[b.key][0], act: NAV_GO[b.key][1] });
+  });
 }
 
 let since = Date.now() * 1000; // о том, что было до открытия, не рассказываем

@@ -58,7 +58,6 @@ Promise.all([liveReady, pageReady]).then(async () => {
   ST.tempo = hhCarefulStored ? 'careful' : 'normal';
   await schLoad();
   APPLIED = await hhApi('applied-companies').catch(() => []);
-  $('#home .agsec').insertBefore(el(dockHtml()), $('#home .sw'));
   [['hh', 'hh'], ['tg', 'tg']].forEach(([src, k]) => { const svg = $(`.swb[data-src="${src}"] .swi svg`); if (svg) svg.outerHTML = BRAND[k]; });
   sideBuild();
   if (OB.resumes.length) hhApi('areas').then(a => { D.areas.splice(0, D.areas.length, ...a); }).catch(() => {});

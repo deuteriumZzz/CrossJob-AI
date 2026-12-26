@@ -1,72 +1,33 @@
-/* «Аналитика»: только цифры. */
+/* «Аналитика»: живая сцена «Путь откликов» (an-flow.js) и карточки под ней. */
 
 import { $$, AH, PERIODS, REDUCE, brand, esc, icon, num, plural, sourceLabel } from './common.js';
 import { shellLoading, shellOffline } from './shell.js';
-import { kase } from './buddy.js';
+import { buddy, kase } from './buddy.js';
+import { flowHtml, mountFlow } from './an-flow.js';
 
 export const AN = { period: localStorage.getItem('cj.ah.period') || 'week', data: null, error: '', seq: 0 };
 const PER_WORD = { week: 'за неделю', month: 'за месяц', all: 'за всё время' };
-const PREV_WORD = { week: 'на прошлой неделе', month: 'в прошлом месяце' };
 const SCREEN_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05'];
 function pct(a, b) { return b ? Math.round(a / b * 100) : 0; }
 
 // число «докручивается» до значения: data-count, а текст — уже итог (без JS и при reduced motion)
 function countHtml(n, cls) { return '<b class="' + (cls || '') + ' mono" data-count="' + (Number(n) || 0) + '">' + num(n) + '</b>'; }
 
-function ringHtml(p, color) {
-  const r = 15, c = 2 * Math.PI * r, v = Math.max(0, Math.min(100, p));
-  return '<svg class="an-ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="' + r + '" class="an-ring-bg"/>' +
-    '<circle cx="18" cy="18" r="' + r + '" class="an-ring-v" stroke="' + color + '" stroke-dasharray="' + c.toFixed(1) + '" style="--off:' + (c * (1 - v / 100)).toFixed(1) + ';--full:' + c.toFixed(1) + '"/></svg>';
-}
-
 function anCard(cls, title, sub, body, i) {
   return '<section class="an-card ' + cls + '" style="--d:' + (i * 70) + 'ms"><header><h4>' + title + '</h4>' + (sub ? '<p>' + sub + '</p>' : '') + '</header>' + body + '</section>';
 }
 
-function anHero(d) {
-  const k = d.kpi, prev = k.prev_sent, diff = prev == null ? null : k.sent - prev;
-  const delta = diff == null ? '' : '<span class="an-delta ' + (diff > 0 ? 'up' : diff < 0 ? 'down' : '') + '">' +
-    (diff === 0 ? 'столько же, сколько' : (diff > 0 ? '↑ ' : '↓ ') + num(Math.abs(diff)) + (diff > 0 ? ' больше, чем' : ' меньше, чем')) + ' ' + PREV_WORD[d.period] + '</span>';
-  const seen = k.sent + k.screened;
-  const tile = (label, n, p, sub, color) => '<div class="an-kpi">' + ringHtml(p, color) + '<span><small>' + label + '</small>' + countHtml(n) + '<em>' + sub + '</em></span></div>';
-  return '<section class="an-hero" style="--d:0ms"><div class="an-hero-main"><span class="an-cap">ОТКЛИКИ ' + esc(PER_WORD[d.period].toUpperCase()) + '</span>' +
-    countHtml(k.sent, 'an-big') + delta + '</div><div class="an-kpis">' +
-    tile('Ответили', k.replied, pct(k.replied, k.sent), pct(k.replied, k.sent) + '% откликов', '#e76624') +
-    tile('Позвали дальше', k.invited, pct(k.invited, k.sent), pct(k.invited, k.sent) + '% откликов', '#00a888') +
-    tile('Отсеял агент', k.screened, pct(k.screened, seen), seen ? 'из ' + num(seen) + ' вакансий' : 'вакансий не было', '#338ced') +
-    '</div></section>';
-}
-
-function anFunnel(d, i) {
-  const top = d.funnel[0].n || 1;
-  const rows = d.funnel.map((f, j) => {
-    const prev = j ? d.funnel[j - 1].n : 0;
-    const conv = j ? '<span class="an-conv">' + (prev ? pct(f.n, prev) + '%' : '—') + '</span>' : '<span class="an-conv"></span>';
-    return '<div class="an-frow" style="--w:' + Math.max(f.n ? 2 : 0, f.n / top * 100).toFixed(1) + '%;--j:' + j + '"><span class="an-flabel">' + esc(f.label) + '</span>' +
-      '<span class="an-ftrack"><i class="an-fbar"></i></span>' + countHtml(f.n, 'an-fn') + conv + '</div>';
-  }).join('');
-  return anCard('an-funnel', 'Воронка', 'Справа: какая доля прошла с прошлого шага', rows + ((d.funnel.find(f => f.key === 'offer') || {}).n ? '<button type="button" class="ah-link" data-act="offers">Сравнить офферы</button>' : ''), i);
-}
-
 function anTime(d, i) {
-  const max = Math.max(1, ...d.timeline.map(t => t.sent));
-  const unit = d.period === 'all' ? 'неделя с ' : '';
+  const max = Math.max(1, ...d.timeline.map(t => t.sent)), best = d.timeline.findIndex(t => t.sent === max);
+  const unit = d.period === 'all' ? 'неделя с ' : '', end = d.timeline.length - 1, step = Math.ceil(d.timeline.length / 8);
   const cols = d.timeline.map((t, j) => {
     const tip = unit + t.label + ': ' + plural(t.sent, 'отклик', 'отклика', 'откликов') + (t.sent ? ', ответили на ' + t.replied : '');
-    return '<button type="button" class="an-col" style="--h:' + (t.sent / max * 100).toFixed(1) + '%;--r:' + (t.sent ? t.replied / t.sent * 100 : 0).toFixed(1) + '%;--j:' + j + '" data-tip="' + esc(tip) + '" aria-label="' + esc(tip) + '">' +
-      '<i class="an-colbar"><i class="an-colrep"></i></i><small>' + (j % Math.ceil(d.timeline.length / 8) === 0 || j === d.timeline.length - 1 ? esc(t.label) : '') + '</small></button>';
+    return '<button type="button" class="an-col' + (t.sent ? '' : ' none') + (j === end ? ' an-today' : '') + '" style="--h:' + (t.sent / max * 88).toFixed(1) + '%;--r:' + (t.sent ? t.replied / t.sent * 100 : 0).toFixed(1) + '%;--j:' + j + '" data-tip="' + esc(tip) + '" aria-label="' + esc(tip) + '">' +
+      (j === best ? '<b class="an-peak mono">' + num(t.sent) + '</b>' : '') + '<i class="an-colbar"><i class="an-colrep"></i></i><small>' + (j === end || (j % step === 0 && end - j >= step) ? esc(t.label) : '') + '</small></button>';
   }).join('');
   const legend = '<div class="an-legend"><span><i style="background:#338ced"></i>Отклики</span><span><i style="background:#e76624"></i>из них ответили</span></div>';
-  return anCard('an-time', 'Ход поиска', d.period === 'all' ? 'Отклики по неделям' : 'Отклики по дням', legend + '<div class="an-cols" role="group" aria-label="Отклики по ' + (d.period === 'all' ? 'неделям' : 'дням') + '">' + cols + '<span class="an-tip" hidden></span></div>', i);
-}
-
-function anPlatforms(d, i) {
-  if (!d.platforms.length) return '';
-  const max = Math.max(1, ...d.platforms.map(p => p.sent));
-  const rows = d.platforms.slice(0, 8).map((p, j) => '<div class="an-prow" style="--w:' + (p.sent / max * 100).toFixed(1) + '%;--j:' + j + '">' +
-    '<span class="an-plabel">' + brand(p.id, 16) + '<span>' + esc(sourceLabel(p.id) || p.label) + '</span></span><span class="an-ptrack"><i></i></span>' +
-    countHtml(p.sent, 'an-pn') + '<span class="an-prate' + (p.replied ? '' : ' none') + '">' + (p.replied ? pct(p.replied, p.sent) + '% ответов' : 'ответов нет') + '</span></div>').join('');
-  return anCard('an-plat', 'Площадки', '', rows, i);
+  const sub = best < 0 ? '' : (d.period === 'all' ? 'Лучшая неделя с ' : 'Лучший день ') + esc(d.timeline[best].label) + ': ' + plural(max, 'отклик', 'отклика', 'откликов');
+  return anCard('an-time', 'Ход поиска', sub, legend + '<div class="an-cols" role="group" aria-label="Отклики по ' + (d.period === 'all' ? 'неделям' : 'дням') + '">' + cols + '</div>', i);
 }
 
 function anScores(d, i) {
@@ -85,35 +46,78 @@ function anScores(d, i) {
     '<p class="an-note">' + icon('spark', 13) + esc(note) + '</p>', i);
 }
 
+// сито: сто точек — сто процентов прочитанных вакансий; светлые прошли отбор и стали откликами
 function anScreened(d, i) {
-  const total = d.screened.reduce((s, r) => s + r.count, 0);
-  if (!total) return anCard('an-screen', 'Агент отсеял', '', '<p class="an-empty-line">' + esc(PER_WORD[d.period][0].toUpperCase() + PER_WORD[d.period].slice(1)) + ' агент ничего не отсеивал.</p>', i);
-  const segs = d.screened.map((r, j) => '<i style="--w:' + (r.count / total * 100).toFixed(2) + '%;--c:' + SCREEN_COLORS[j % 4] + ';--j:' + j + '" title="' + esc(r.reason + ': ' + num(r.count)) + '"></i>').join('');
-  const list = d.screened.map((r, j) => '<li><i style="background:' + SCREEN_COLORS[j % 4] + '"></i><span>' + esc(r.reason) + '</span><b class="mono">' + num(r.count) + '</b><small>' + pct(r.count, total) + '%</small></li>').join('');
-  return anCard('an-screen', 'Агент отсеял', '', countHtml(total, 'an-mid') + '<div class="an-seg">' + segs + '</div><ul class="an-reasons">' + list + '</ul>' +
+  const total = d.screened.reduce((s, r) => s + r.count, 0), sent = d.kpi.sent, seen = total + sent;
+  if (!total) return anCard('an-screen', 'Отбор вакансий', '', '<p class="an-empty-line">' + esc(PER_WORD[d.period][0].toUpperCase() + PER_WORD[d.period].slice(1)) + ' агент ничего не отсеивал.</p>', i);
+  const parts = d.screened.map((r, j) => ({ n: r.count, label: r.reason, c: SCREEN_COLORS[j % 4] }));
+  if (sent) parts.push({ n: sent, label: 'Прошли отбор: отклики', c: 'var(--an-ink)', ok: true });
+  const dots = shares(parts.map(p => p.n)).flatMap((n, j) => Array(n).fill(parts[j]));
+  const list = parts.map(p => '<li><i style="background:' + p.c + '"></i><span>' + esc(p.label) + '</span><b class="mono">' + num(p.n) + '</b><small>' + pct(p.n, seen) + '%</small></li>').join('');
+  return anCard('an-screen', 'Отбор вакансий', 'Одна точка — 1% из ' + plural(seen, 'прочитанной вакансии', 'прочитанных вакансий', 'прочитанных вакансий'),
+    '<div class="an-sieve" aria-hidden="true">' + dots.map((p, j) => '<i' + (p.ok ? ' class="ok"' : '') + ' style="--c:' + p.c + ';--j:' + j + ';--y:' + (j * 37 % 23) + '"></i>').join('') + '</div><ul class="an-reasons">' + list + '</ul>' +
     '<button type="button" class="ah-link" data-act="skips">Посмотреть отсеянное</button>', i);
 }
 
-function anAgent(d, i) {
-  const a = d.agent;
-  const tile = (n, label, ic) => '<div class="an-atile">' + icon(ic, 16) + countHtml(n) + '<span>' + label + '</span></div>';
-  return anCard('an-agent', 'Кейс сделал сам', esc(PER_WORD[d.period][0].toUpperCase() + PER_WORD[d.period].slice(1)),
-    '<div class="an-agent-row">' + kase(a.bot_replies + a.drafts + a.forms_sent ? 'done' : 'idle', 'Кейс') + '<div class="an-atiles">' +
-    tile(a.bot_replies, 'ответил чат-ботам', 'reply') + tile(a.drafts, 'написал черновиков', 'edit') +
-    tile(a.forms_sent, 'отправил анкет', 'send') + tile(a.learned, 'ответов помнит', 'check') + '</div></div>', i);
+// доли, которые в сумме дают ровно 100: остаток от округления достаётся тем, у кого дробная часть больше
+export function shares(list) {
+  const sum = list.reduce((s, x) => s + x, 0), raw = list.map(x => x / sum * 100), out = raw.map(Math.floor);
+  const order = raw.map((x, j) => [x - out[j], j]).sort((a, b) => b[0] - a[0]);
+  for (let left = 100 - out.reduce((s, x) => s + x, 0), k = 0; left > 0; left--, k++) out[order[k][1]]++;
+  return out;
 }
 
-function anHtml() {
-  const d = AN.data;
-  if (!d) return AN.error ? shellOffline() : shellLoading();
-  if (!d.kpi.sent && !d.kpi.screened && d.period !== 'all') {
-    return '<div class="an">' + anHero(d) + '<div class="ah-empty"><span class="ah-empty-art">' + icon('chart', 30) + '</span><b>' + esc(PER_WORD[d.period][0].toUpperCase() + PER_WORD[d.period].slice(1)) + ' откликов не было</b>' +
-      '<p><button type="button" class="ah-link" data-ah-period="all">Показать за всё время</button></p></div>' + anAgent(d, 1) + '</div>';
+// Кейс выкидывает карточки из чемодана: что сделал сам
+function anAgent(d, i) {
+  const a = d.agent;
+  const did = [[a.bot_replies, 'ответил чат-ботам', 'reply'], [a.drafts, 'написал черновиков', 'edit'], [a.forms_sent, 'отправил анкет', 'send'], [a.learned, 'ответов помнит', 'check']].filter(x => x[0]);
+  const tiles = did.map(([n, label, ic], j) => '<div class="an-atile" style="--j:' + j + ';--row:' + (j >> 1) + ';--col:' + j % 2 + '">' + icon(ic, 16) + countHtml(n) + '<span>' + label + '</span></div>').join('');
+  return anCard('an-agent', 'Кейс сделал сам', esc(PER_WORD[d.period][0].toUpperCase() + PER_WORD[d.period].slice(1)),
+    '<div class="an-agent-row" style="--n:' + did.length + '">' + kase(did.length ? 'done' : 'sleep', 'Кейс') +
+    (did.length ? '<div class="an-atiles">' + tiles + '</div>' : '<p class="an-empty-line">Пока дел не было. Кейс включается вместе с откликами или кнопкой в «Общении».</p>') + '</div>', i);
+}
+
+function anRegistry(d, i) {
+  const r = d.registry;
+  if (!r) return '';
+  const c = r.companies || {}, ch = r.channels || {};
+  if (!c.total && !ch.total) {
+    return anCard('an-registry', 'Источники', 'Сайты компаний и Telegram-каналы без подписки',
+      '<div class="an-agent-row">' + buddy('search', 'idle', 'Сыщик') + '<p class="an-empty-line">Пока пусто. Сыщик добавит сюда находки, когда пойдёт искать.</p></div>', i);
   }
+  const tile = (n, label, ic) => '<div class="an-atile">' + icon(ic, 16) + countHtml(n) + '<span>' + label + '</span></div>';
+  const col = (title, items, text, empty) => '<div><span class="an-cap">' + esc(title) + '</span>' +
+    (items.length
+      ? '<ul class="an-reasons">' + items.map((x, j) => '<li><i style="background:' + SCREEN_COLORS[j % 4] + '"></i><span>' + esc(text(x)) + '</span></li>').join('') + '</ul>'
+      : '<p class="an-empty-line">' + esc(empty) + '</p>') + '</div>';
+  const companies = (r.active_companies || []).slice(0, 8);
+  const channels = (r.active_channels || []).slice(0, 8);
+  const body = '<div class="an-agent-row"><div class="an-atiles">' +
+    tile(c.active || 0, 'активных сайтов', 'layers') +
+    tile(ch.active || 0, 'активных каналов', 'send') +
+    tile(c.no_ats || 0, 'сайтов без ATS', 'search') +
+    tile((ch.paused || 0) + (ch.dead || 0), 'каналов на паузе', 'cut') +
+    '</div></div>' +
+    '<div class="an-two">' +
+    col('Сайты компаний', companies,
+      x => (x.name || x.slug || 'сайт') + (x.ats && x.slug ? ' · ' + x.ats : x.parser === 'jsonld' ? ' · JSON-LD' : '') + (x.jobs_seen ? ' · ' + plural(x.jobs_seen, 'вакансия', 'вакансии', 'вакансий') : ''),
+      'Пока нет активных компаний — появятся после разведки.') +
+    col('Telegram-каналы', channels,
+      x => '@' + x.username + (x.matches ? ' · ' + plural(x.matches, 'пост', 'поста', 'постов') + ' по словам' : ''),
+      'Пока нет активных каналов — появятся после разведки.') +
+    '</div>';
+  return anCard('an-registry', 'Источники', 'Разведка: сайты компаний и Telegram-каналы без подписки', body, i);
+}
+
+function restHtml(d) {
   let i = 1;
-  return '<div class="an">' + anHero(d) + anFunnel(d, i++) + anTime(d, i++) +
-    '<div class="an-two">' + anPlatforms(d, i++) + anScores(d, i++) + '</div>' +
-    '<div class="an-two">' + anScreened(d, i++) + anAgent(d, i++) + '</div></div>';
+  if (!d.kpi.sent && !d.kpi.screened && d.period !== 'all') {
+    return '<div class="ah-empty"><b>' + esc(PER_WORD[d.period][0].toUpperCase() + PER_WORD[d.period].slice(1)) + ' откликов не было</b>' +
+      '<p><button type="button" class="ah-link" data-ah-period="all">Показать за всё время</button></p></div>' + anAgent(d, i++) + anRegistry(d, i++);
+  }
+  const offers = (d.funnel.find(f => f.key === 'offer') || {}).n;
+  return (offers ? '<button type="button" class="ah-link" data-act="offers">Сравнить офферы: ' + offers + '</button>' : '') + anTime(d, i++) + anScores(d, i++) +
+    '<div class="an-two">' + anScreened(d, i++) + anAgent(d, i++) + '</div>' + anRegistry(d, i++);
 }
 
 export async function loadAnalytics() {
@@ -154,20 +158,20 @@ function layerHtml() {
   return '<div class="sh-head ah-layer-head"><div class="grow"><h3>Аналитика</h3><div class="sub"><span class="ah-live"><i></i><span id="ahUpdated">' + esc(updatedText()) + '</span></span></div></div>' +
     '<div class="ah-period" role="group" aria-label="Период" style="--i:' + Math.max(0, PERIODS.findIndex(p => p[0] === AN.period)) + '"><i class="ah-period-thumb"></i>' + periods + '</div>' +
     '<button type="button" class="sq" data-close aria-label="Закрыть">' + icon('close', 18) + '</button></div>' +
-    '<div class="sh-body ah ah-an" id="ahLayer">' + anHtml() + '</div>';
+    '<div class="sh-body ah ah-an" id="ahLayer">' + (AN.data ? '' : shellLoading()) + '</div>';
 }
 
 function sideOn(on) {
   // пока открыта Аналитика, в меню отмечена только она
   document.querySelectorAll('#tabs .tab').forEach(b => b.classList.toggle('on', on ? b.dataset.act === 'analytics' : b.hasAttribute('aria-current')));
+  moveLens(true);
 }
 
 export function openLayer() {
   if (document.getElementById('ahLayer')) return;
   try { window.open(layerHtml(), { kind: 'side', cls: 'ah-side', label: 'Аналитика', onClose: () => { sideOn(false); AH.openEntry = null; } }); } catch (e) { return; }
   sideOn(true);
-  const box = document.getElementById('ahLayer');
-  if (box && AN.data) animateAn(box);
+  refreshLayer();
   loadAnalytics();
 }
 
@@ -182,26 +186,23 @@ export function refreshLayer() {
   }
   const up = document.getElementById('ahUpdated');
   if (up) up.textContent = updatedText();
-  const html = anHtml();
-  if (box._html === html) return;
-  box._html = html;
-  box.innerHTML = html;
-  animateAn(box);
+  const d = AN.data;
+  if (!d) { box.innerHTML = AN.error ? shellOffline() : shellLoading(); return; }
+  let rest = box.querySelector('.an-rest');
+  if (!rest) {
+    box.innerHTML = '<div class="an">' + flowHtml() + '<div class="an-rest"></div></div>';
+    rest = box.querySelector('.an-rest');
+    box._flow = mountFlow(box.querySelector('.an-flow'));
+  }
+  box._flow.update(d); // сцена живёт дальше, а карточки под ней меняются
+  const html = restHtml(d);
+  if (rest._html === html) return;
+  rest._html = html;
+  rest.innerHTML = html;
+  animateAn(rest);
 }
 
 export function setPeriod(p) {
   AN.period = p; localStorage.setItem('cj.ah.period', p);
   refreshLayer(); loadAnalytics();
-}
-
-// подсказка над столбиком — вместо системного title, сразу и у курсора
-export function anTip(e) {
-  const col = e.target.closest && e.target.closest('.an-col');
-  const box = col && col.closest('.an-cols');
-  const tip = (box || document).querySelector('.an-tip');
-  document.querySelectorAll('.an-tip').forEach(t => { if (t !== tip) t.hidden = true; });
-  if (!col || !tip) return;
-  tip.textContent = col.dataset.tip; tip.hidden = false;
-  const b = box.getBoundingClientRect(), c = col.getBoundingClientRect();
-  tip.style.left = Math.max(0, Math.min(b.width - tip.offsetWidth, c.left - b.left + c.width / 2 - tip.offsetWidth / 2)) + 'px';
 }

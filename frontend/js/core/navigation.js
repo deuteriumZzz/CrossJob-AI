@@ -9,7 +9,7 @@ function applyTheme() {
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => ST.theme === 'sys' && applyTheme());
 
 /* ---------- вкладки ---------- */
-const TABS = [['home', 'Главная', 'home'], ['stats', 'Общение', 'chat'], ['co', 'Компании', 'building'], ['set', 'Настройки', 'cog']];
+const TABS = [['home', 'Главная', 'home'], ['resume', 'Резюме', 'resume'], ['stats', 'Общение', 'chat'], ['co', 'Компании', 'building'], ['set', 'Настройки', 'cog']];
 let cur = null;
 const ONSHOW = {}; // вкладка, которая рисует себя сама при открытии (например «Компании»)
 function renderTabs() {
@@ -27,7 +27,7 @@ function show(v) {
 function moveLens(sweep) {
   const nav = $('#tabs'), lens = $('.lens', nav), tabs = $$('.tab', nav).filter(t => t.offsetParent), i = tabs.findIndex(t => t.classList.contains('on'));
   if (DESK.matches || i < 0) return;
-  const W = nav.clientWidth - 16, g = 2.26, u = W / (g + tabs.length - 1); // активная вкладка в 2,26 раза шире: 172 из 400 px
+  const W = nav.clientWidth - 16, g = 2.5, u = W / (g + tabs.length - 1); // активная вкладка в 2,5 раза шире (flex-grow у .tab.on)
   lens.style.left = 8 + i * u + 'px'; lens.style.width = g * u + 'px';
   if (sweep) restart(lens, 'sweep');
 }

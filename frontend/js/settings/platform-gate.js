@@ -133,8 +133,8 @@ function platformHead(tab) {
     '</section>';
 }
 
-const PLAT_SECTIONS = [['agent', 'Агент'], 
-  ['search', 'Что ищу'], ['filters', 'Фильтры'], ['resume', 'Резюме'],
+const PLAT_SECTIONS = [
+  ['search', 'Что ищу'], ['filters', 'Фильтры'],
   ['messages', 'Сообщения и ответы'], ['schedule', 'Расписание'], ['more', 'Ещё']
 ];
 

@@ -69,28 +69,3 @@ ACT['clear-run'] = async () => {
 };
 // на этих экранах окна капчи нет: сцена (запуск агента) его показывает
 const hhFail = text => /капч|captcha/i.test(text) ? toast('hh просит капчу — нажмите здесь', () => { show('home'); agentStart(); }) : null;
-
-async function resumeInterview(resume) {
-  sheet('Улучшить резюме', `<div id="ri">${spinner('Придумываю вопросы…')}</div>`);
-  try {
-    const list = await chatApi('questions', { resume_id: resume });
-    const box = $('#ri'); if (!box) return;
-    box.innerHTML = `<form class="stack" data-form="ri">${list.map((q, i) => `<label class="stack"><span class="sm">${esc(q)}</span><textarea class="field" name="a${i}" rows="2" maxlength="600"></textarea></label>`).join('')}<input class="field" name="vacancy" placeholder="Под вакансию: ссылка hh.ru, необязательно" autocomplete="off" aria-label="Вакансия"><button class="btn red w">Переписать резюме</button></form>`;
-    FORMS.ri = async f => {
-      const text = list.map((q, i) => [q, f.elements['a' + i].value.trim()]).filter(x => x[1]).map(x => x.join('\n')).join('\n\n').slice(0, 4000);
-      if (!text) return shake(f.elements.a0);
-      const vacancy = f.elements.vacancy.value.match(/vacancy\/(\d{5,})/)?.[1] || '';
-      box.innerHTML = spinner('Переписываю и сверяю факты…');
-      try {
-        const { text: out, check } = await chatApi('rewrite', { resume_id: resume, text, vacancy });
-        const warn = check.length ? `<div class="card pad warnbox">Этих чисел нет ни в резюме, ни в ответах: <b>${esc(check.join(', '))}</b>. Проверьте их перед публикацией.</div>` : '';
-        box.innerHTML = `${warn}<div class="card pad" id="printable"><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(out)}</p></div><button type="button" class="btn w" data-act="ri-copy">Скопировать</button><button type="button" class="btn w ghost" data-act="ri-pdf">Сохранить в PDF</button>${hint('Вставьте на hh сами: резюме там не меняется.')}`;
-        ACT['ri-pdf'] = () => {
-          const copy = el(`<pre id="print">${esc(out)}</pre>`);
-          document.body.append(copy); window.print(); copy.remove();
-        };
-        ACT['ri-copy'] = () => navigator.clipboard.writeText(out).then(() => toast('Скопировано'));
-      } catch (e) { box.innerHTML = hint(esc(e.message)); }
-    };
-  } catch (e) { const box = $('#ri'); if (box) box.innerHTML = hint(esc(e.message)); }
-}

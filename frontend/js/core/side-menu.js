@@ -28,7 +28,7 @@ function sidePlace() {
 function sideBuild() {
   const tabs = $('#tabs'); if (!tabs || $('#sideLow', tabs)) return;
   // «Аналитика» — слой, который выезжает из меню поверх раздела (applications/analytics.js)
-  $('[data-tab="co"]', tabs).insertAdjacentHTML('afterend', `<button type="button" class="tab side-only" data-act="analytics" aria-label="Аналитика">${ic('stats', 22)}<span>Аналитика</span></button>`);
+  $('[data-tab="co"]', tabs).insertAdjacentHTML('afterend', `<button type="button" class="tab" data-act="analytics" aria-label="Аналитика">${ic('stats', 22)}<span>Аналитика</span></button>`);
   const [i, t] = themeLabel();
   tabs.insertAdjacentHTML('beforeend', `<div id="sideLow" class="side-only"><div id="sideCards"></div>
     <button type="button" id="sideTheme" class="side-theme" data-act="theme-flip">${i}<span>${t}</span></button></div>`);

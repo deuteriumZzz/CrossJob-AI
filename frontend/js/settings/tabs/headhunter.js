@@ -67,21 +67,6 @@ function hhQueriesBody() {
     '<button type="submit" class="sh-btn primary sm">' + shUI('plus', 13) + 'Добавить запрос</button></form>';
 }
 
-function hhAccountBody() {
-  const hh = HUB.snap.hh;
-  const selected = hhParams().resume_id || '';
-  const resumes = hh.resumes || [];
-  const rows = resumes.length ? '<div class="sh-resumes">' +
-    resumes.map(r => '<button type="button" class="sh-resume-opt' + (selected === r.id ? ' on' : '') + '" data-sh-action="hh-set-resume" data-id="' + h(r.id || '') + '">' +
-      '<span class="sh-resume-ic">' + shIcon('resume', 15) + '</span><span class="sh-resume-txt"><b>' + h(r.title || 'Резюме') + '</b><small>' + h(r.status || 'на hh.ru') + '</small></span>' +
-      '<span class="sh-prov-check">' + shUI('check', 11) + '</span></button>').join('') +
-    (resumes.length > 1 ? '<button type="button" class="sh-resume-opt' + (!selected ? ' on' : '') + '" data-sh-action="hh-set-resume" data-id="">' +
-      '<span class="sh-resume-ic">' + shIcon('layers', 15) + '</span><span class="sh-resume-txt"><b>Все резюме по очереди</b><small>чередовать при откликах</small></span>' +
-      '<span class="sh-prov-check">' + shUI('check', 11) + '</span></button>' : '') + '</div>'
-    : '<div class="sh-empty-line">' + shIcon('resume', 18) + '<span>Резюме с hh.ru ещё не загружены.</span></div>';
-  return rows + toggleRow('hh.schedule.bump', 'Поднимать резюме', 'каждые 4 часа, пока приложение открыто', hh.schedule.bump);
-}
-
 function hhQueriesCardBody() {
   const counts = HUB.hhCounts;
   const total = counts ? Object.values(counts).reduce((n, v) => n + (Number(v) || 0), 0) : null;
@@ -179,10 +164,9 @@ export function renderHH() {
       shFilterCard({ drawer: 'hh-salary', anchor: 'hh-salary', icon: 'wallet', color: '#22C55E', title: 'Зарплата', sub: 'Минимум и валюта', value: hhLabelSalary(p), index: 2 }) +
       shFilterCard({ drawer: 'hh-geo', anchor: 'hh-geo', icon: 'geo', color: '#06B6D4', title: 'Где', sub: 'Город, переезд, удалёнка', value: hhLabelGeo(p), index: 3 }) +
       shFilterCard({ drawer: 'hh-conditions', anchor: 'hh-conditions', icon: 'briefcase', color: '#0EA5E9', title: 'График и выдача', sub: 'График, тесты, поиск в названии, сортировка', value: hhLabelConditions(p), index: 4 }) +
-      '</div>'
+      '</div>',
+      '<div class="sh-col-12">' + shFilterCard({ drawer: 'hh-profile', anchor: 'hh-profile', icon: 'user', color: '#A78BFA', title: 'Анкета о себе · ' + profileFilled(), sub: 'Ответы ИИ на тесты и вопросы работодателей', value: profileSummary(), hint: 'Пустые поля ИИ не использует', index: 5 }) + '</div>'
     ],
-    resume: [{ anchor: 'hh-account', icon: 'resume', color: '#8FA3BF', title: 'Резюме с hh.ru', sub: 'С каким резюме откликаться', body: hhAccountBody(), search: 'hh.ru резюме поднимать' },
-      '<div class="sh-col-12">' + shFilterCard({ drawer: 'hh-profile', anchor: 'hh-profile', icon: 'user', color: '#A78BFA', title: 'Анкета о себе · ' + profileFilled(), sub: 'Ответы ИИ на тесты и вопросы работодателей', value: profileSummary(), hint: 'Пустые поля ИИ не использует', index: 1 }) + '</div>'],
     messages: [{ anchor: 'hh-chat', icon: 'letter', color: '#F97316', title: 'Чат с работодателем', sub: '', body: hhMessagesBody(), search: 'hh чат переписка автоответ боты уведомления прощание напоминание' }],
     schedule: [{ anchor: 'hh-schedule', icon: 'calendar', color: '#F97316', title: 'Когда откликаться', sub: '', body: hhScheduleBody(), search: 'расписание hh дни часы заходы' }],
     more: [

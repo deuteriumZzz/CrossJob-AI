@@ -2,7 +2,7 @@
 
 import { POLL_MS } from './common.js';
 import { loadData } from './loading.js';
-import { anTip, loadAnalytics, openLayer } from './analytics.js';
+import { loadAnalytics, openLayer } from './analytics.js';
 import { loadChats, refreshChats } from './chat-data.js';
 import { AG, paintTrees } from './agent-branches.js';
 import { loadAgent } from './agent-feed.js';
@@ -12,7 +12,7 @@ import { openChat } from './chat-pane.js';
 import { renderStats } from './home-promo.js';
 import { onDocClick, onDocInput } from './events.js';
 import './kase-settings.js';
-import { linkedinAgentHtml } from './linkedin-agent.js';
+import './linkedin-agent.js';
 import { announce } from './crew.js';
 
 function watchTree() {
@@ -22,8 +22,6 @@ function watchTree() {
 
 document.addEventListener('click', onDocClick);
 document.addEventListener('input', onDocInput);
-document.addEventListener('pointerover', anTip);
-document.addEventListener('focusin', anTip);
 ACT.analytics = openLayer;
 ONSHOW.stats = renderStats;
 window.addEventListener('cj:live-ready', () => { loadData(false); loadChats(); });
@@ -36,6 +34,6 @@ setInterval(() => { if (document.getElementById('ahLayer') && !document.hidden) 
 renderStats();
 
 window.CJAppsHub = {
-  openNeed, kase, buddy, announce, watchTree, linkedinAgentHtml,
+  openNeed, kase, buddy, announce, watchTree,
   openChatWith: chat => { show('stats'); setTimeout(() => openChat(chat), 80); },
 };

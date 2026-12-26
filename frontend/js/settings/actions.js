@@ -11,7 +11,6 @@ import { addRule, setStrictness } from './general/search.js';
 import { letterPreview } from './general/letters.js';
 import { netAction } from './general/ai-drawer.js';
 import { nearSet } from './nearby.js';
-import { resumeDelete, resumeExtraDelete, resumeView } from './resumes.js';
 import {
   applyCatalogDrawer, applyDrawer, closeOverlay, openConfirmModal, refreshDrawerBody,
   removeCatalogItem,
@@ -29,12 +28,7 @@ export async function handleAction(action, button, e) {
   if (action === 'letter-preview') { letterPreview(button); return; }
   if (action === 'rule-add') { addRule(button.dataset.rule); return; }
   if (action === 'near-clear') { nearSet(null, null, 0, ''); return; }
-  if (action === 'resume-pick') { q('[data-sh-drop-input]', button.closest('[data-sh-drop]')).click(); return; }
-  if (action === 'resume-view') { resumeView(button.dataset.kind); return; }
-  if (action === 'resume-delete') { resumeDelete(button.dataset.kind); return; }
-  if (action === 'resume-extra-delete') { resumeExtraDelete(button); return; }
   if (action === 'goto-general-filters') { openSearchResult(SEARCH_INDEX.findIndex(x => x.anchor === 'card-selection')); return; }
-  if (action === 'goto-resume') { openSearchResult(SEARCH_INDEX.findIndex(x => x.anchor === 'card-resume')); return; }
   if (action === 'strict-preset') { setStrictness(Number(button.dataset.v), true); return; }
   if (action === 'toggle-total-limit') {
     const l = HUB.snap.limits;
@@ -114,14 +108,6 @@ export async function handleAction(action, button, e) {
     closeOverlay();
     if (typeof window.onboarding === 'function') window.onboarding(0);
     else window.location.hash = '#onboarding';
-    return;
-  }
-  if (action === 'hh-set-resume') {
-    const id = button.dataset.id || '';
-    HUB.snap.hh.schedule.params.resume_id = id;
-    qa('.sh-resume-opt', HUB.root).forEach(b => b.classList.toggle('on', (b.dataset.id || '') === id));
-    await execSave('hh', () => saveHHNow({ params: { resume_id: id } })).catch(() => {});
-    toastHub('<b>Резюме выбрано</b>');
     return;
   }
   if (action === 'hh-remove-query') {

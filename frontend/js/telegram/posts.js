@@ -7,7 +7,7 @@ async function tgApi(path, body) {
   if (!r.ok || j === null) throw new Error(typeof j?.detail === 'string' ? j.detail : 'Сервер не ответил');
   return j;
 }
-const TG = { channels: [], posts: [], total: 0 };
+const TG = { channels: [], webChannels: [], posts: [], total: 0 };
 
 /* ── Q2: «Вестник Telegram» — газета и письмо. Карточка на Главной — выпуск с настоящими цифрами парсера →
    газета разворачивается, как вход в канал → стопка вырезок. Влево — мимо, вниз — на потом, вправо — вырезка
@@ -16,13 +16,20 @@ const TG = { channels: [], posts: [], total: 0 };
 const TGS = { seen: 0, wrote: 0, skipped: 0 }; // счётчик за этот вход
 const tgDirect = () => localStorage.getItem('cj-tg-direct') === '1';
 const tgContactOf = p => (p.recipient_options || []).find(c => c.kind === 'telegram') || (p.recipient_options || []).find(c => c.kind === 'email') || null;
+const tgEmailOf = p => (p.recipient_options || []).find(c => c.kind === 'email') || null;
+const tgChannelCount = () => (TG.channels || []).length + (TG.webChannels || []).length;
 const tgKase = (m, l) => window.CJAppsHub?.kase ? CJAppsHub.kase(m, l) : '';
 // метка вырезки — честно из того, что знает парсер: свежесть и найден ли контакт
 function tgSignal(p) {
-  const h = p.found_at ? (Date.now() - new Date(p.found_at)) / 36e5 : Infinity, c = tgContactOf(p);
+  const h = p.found_at ? (Date.now() - new Date(p.found_at)) / 36e5 : Infinity, c = tgContactOf(p), email = tgEmailOf(p);
   const age = h < 24 ? ['fresh', 'свежая'] : h < 72 ? ['', 'за 3 дня'] : ['old', 'старше 3 дней'];
-  const who = c ? [c.kind === 'telegram' ? 'by-tg' : 'mail', c.kind === 'telegram' ? 'контакт в Telegram' : 'есть почта'] : ['none', 'контакта нет'];
-  return `<div class="nsig"><span class="ntag ${age[0]}">${age[1]}</span><span class="ntag ${who[0]}">${who[1]}</span></div>`;
+  const state = c ? (c.kind === 'email' ? c.state_label : '') : (email && email.state_label);
+  const who = c
+    ? (c.kind === 'telegram' ? ['by-tg', 'контакт в Telegram'] : ['mail', state ? `почта: ${state}` : 'есть почта'])
+    : email ? ['mail', state ? `почта: ${state}` : 'есть почта']
+    : ['none', p.links && p.links.length ? 'есть ссылка' : 'контакта нет'];
+  const mailTag = c && c.kind === 'telegram' && email && email.state_label ? `<span class="ntag mail">почта: ${esc(email.state_label)}</span>` : '';
+  return `<div class="nsig"><span class="ntag ${age[0]}">${age[1]}</span><span class="ntag ${who[0]}">${esc(who[1])}</span>${mailTag}</div>`;
 }
 function tgIssue(s) {
   const date = new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
@@ -32,10 +39,10 @@ function tgIssue(s) {
     : `<span><b>${s.day}</b> новых за сутки</span><span><b>${s.contact}</b> с контактом</span><span><b>${s.sent}</b> из ${s.limit} писем сегодня</span>`;
   const act = s.loading || s.error ? '' : off ? 'tg-connect' : 'tg-posts';
   return `<div class="npc${off ? ' is-off' : ''}${s.loading ? ' is-wait' : ''}"${act ? ` role="button" tabindex="0" data-act="${act}" aria-label="${off ? 'Подключить Telegram' : 'Открыть Вестник Telegram'}"` : ''}><div class="npc-sheet">
-      <div class="npc-mast"><span>${esc(date)}</span><b>Вестник Telegram</b><span>${plural(s.channels || TG.channels.length, 'канал', 'канала', 'каналов')}</span></div>
+      <div class="npc-mast"><span>${esc(date)}</span><b>Вестник Telegram</b><span>${plural(s.channels || tgChannelCount(), 'канал', 'канала', 'каналов')}</span></div>
       <h3 class="npc-head">${head}</h3>
       <div class="npc-lead">${lead}</div>
-      <nav class="npc-menu" aria-label="Вестник Telegram"><button type="button" data-act="tg-channels">Каналы · ${TG.channels.length}</button><button type="button" data-act="tg-settings">Отсев и парсер</button>
+      <nav class="npc-menu" aria-label="Вестник Telegram"><button type="button" data-act="tg-channels">Каналы · ${tgChannelCount()}</button><button type="button" data-act="tg-settings">Отсев и парсер</button>
         ${act ? `<span class="npc-hint" aria-hidden="true">${off ? 'нажмите, чтобы подключить' : 'нажмите, чтобы открыть'} →</span>` : ''}</nav>
     </div></div>`;
 }
@@ -45,9 +52,9 @@ async function tgPane() {
   box.onkeydown = e => { const c = e.target.closest('.npc[role="button"]'); if (c && e.target === c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); c.click(); } };
   try {
     const [settings, page, status] = await Promise.all([tgApi('settings/telegram'), tgApi('telegram/posts?scope=all&limit=200'), tgApi('telegram/status')]);
-    Object.assign(TG, { channels: settings.channels, posts: page.posts, resumes: page.resume_options || [], files: page.resumes || [] });
-    const fresh = TG.posts.filter(p => p.status === 'new');
-    box.innerHTML = tgIssue({ connected: !!status.connected, channels: TG.channels.length, day: dayCount(), wait: fresh.length, contact: fresh.filter(tgContactOf).length, sent: page.sent_today || 0, limit: page.daily_limit || 0 });
+    Object.assign(TG, { channels: settings.channels || [], webChannels: settings.web_channels || [], posts: page.posts, resumes: page.resume_options || [], files: page.resumes || [] });
+    const fresh = TG.posts.filter(p => p.status === 'new' && !p.done);
+    box.innerHTML = tgIssue({ connected: !!status.connected || TG.webChannels.length > 0, channels: tgChannelCount(), day: dayCount(), wait: fresh.length, contact: fresh.filter(tgContactOf).length, sent: page.sent_today || 0, limit: page.daily_limit || 0 });
   } catch (e) { box.innerHTML = tgIssue({ error: e.message }); }
 }
 const dayCount = () => TG.posts.filter(p => p.found_at && Date.now() - new Date(p.found_at) < 864e5).length;
@@ -63,7 +70,7 @@ const ago = t => {
 };
 function deckList() {
   const saved = savedIds(), q = (TG.q || '').toLowerCase();
-  TG.deck = TG.posts.filter(p => p.status === 'new' && saved.has(p.id) === !!TG.onlySaved
+  TG.deck = TG.posts.filter(p => p.status === 'new' && !p.done && saved.has(p.id) === !!TG.onlySaved
     && `${p.title} ${p.text} ${p.channel}`.toLowerCase().includes(q));
   TG.at = 0; TG.undo = [];
   renderDeck();
@@ -97,7 +104,7 @@ function tgDeck() {
 }
 function tgSess() {
   const s = $('#tgsess'); if (s) s.textContent = `прочитано ${TGS.seen} · писем ${TGS.wrote} · мимо ${TGS.skipped}`;
-  const sub = $('#tgsub'); if (sub) sub.textContent = `${plural(Math.max(0, TG.deck.length - TG.at), 'вырезка', 'вырезки', 'вырезок')} в стопке · новых за сутки ${dayCount()} · ${plural(TG.channels.length, 'канал', 'канала', 'каналов')}`;
+  const sub = $('#tgsub'); if (sub) sub.textContent = `${plural(Math.max(0, TG.deck.length - TG.at), 'вырезка', 'вырезки', 'вырезок')} в стопке · новых за сутки ${dayCount()} · ${plural(tgChannelCount(), 'канал', 'канала', 'каналов')}`;
 }
 const renderDeck = () => {
   const d = $('#deck'); if (!d) return;
@@ -107,9 +114,12 @@ const renderDeck = () => {
   if (!rest.length) { d.innerHTML = `<div class="post clip endp"><div class="face fr"><b>Выпуск прочитан</b><p>${TG.onlySaved ? 'Отложенных нет.' : 'Новые вакансии придут, когда каналы их опубликуют.'}</p></div></div>`; return; }
   d.innerHTML = '';
   rest.forEach((x, k) => {
-    const ct = tgContactOf(x), channel = String(x.channel || x.source || 'telegram').replace(/^@/, '');
+    const ct = tgContactOf(x), email = tgEmailOf(x), channel = String(x.channel || x.source || 'telegram').replace(/^@/, '');
     const link = String(x.link || '').startsWith('https://') ? `<a class="nlink" href="${esc(x.link)}" target="_blank" rel="noopener">пост ↗</a>` : '';
-    const to = ct ? '→ ' + esc(ct.kind === 'email' ? ct.value : '@' + String(ct.value).replace(/^@/, '')) : '→ контакта нет — впишете сами';
+    const withState = c => c.kind === 'email' && c.state_label ? ' · ' + c.state_label : '';
+    const to = ct ? '→ ' + esc(ct.kind === 'email' ? ct.value + withState(ct) : '@' + String(ct.value).replace(/^@/, ''))
+      : email ? '→ ' + esc(email.value + withState(email))
+      : x.links && x.links.length ? '→ ' + esc(x.links[0]) : '→ контакта нет — впишете сами';
     d.append(el(`<article class="post clip" style="--k:${rest.length - 1 - k}"><div class="clip-in">
       <section class="face fr"><span class="stamp l">МИМО</span><span class="stamp r">ПИСЬМО</span><span class="stamp d">НА ПОТОМ</span>
         <div class="clip-h"><span>№ ${TG.deck.indexOf(x) + 1} из ${TG.deck.length}</span><b>@${esc(channel)}</b><span>${x.found_at ? ago(x.found_at) : ''}</span></div>

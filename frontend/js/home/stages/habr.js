@@ -198,7 +198,7 @@
         <path d="M12 37q4 7-1 11" fill="none" stroke="currentColor" stroke-width="1.5"/>
       </g>
       <g id="inc-extra"></g>
-      <g id="resume" transform="translate(397 268) rotate(-7)">
+      <g id="habr-resume" transform="translate(397 268) rotate(-7)">
         <path d="M0 0h80l19 17 3 96H4Z" fill="url(#paper)"/>
         <path d="M80 0v18l19-1Z" fill="#7b9faf"/>
         <text x="14" y="21" fill="#101e28" font-family="Arial, sans-serif" font-weight="600" font-size="15.5">
@@ -709,7 +709,7 @@
       rayOut: q('ray-out'), rayPaper: q('ray-paper-beam'), rayPulseA: q('ray-pulse-a'), rayPulseB: q('ray-pulse-b'),
       rayArrows: q('ray-arrows'), rayArrowheads: q('ray-arrowheads'),
       incFar: q('inc-far'), incStreaks: q('inc-streaks'), incExtra: q('inc-extra'),
-      resume: q('resume'), resumeScan: q('resume-scan'), resumeLine: q('resume-line'), debris: q('debris'),
+      resume: q('habr-resume'), resumeScan: q('resume-scan'), resumeLine: q('resume-line'), debris: q('debris'),
       outF1: q('out-f1'), outF2: q('out-f2'), outF3: q('out-f3'), outF4: q('out-f4'),
       badge1: q('badge-1'), badge2: q('badge-2'), f3Halo: q('f3-halo'),
       opTorso: q('op-torso'), opScreen: q('op-screen'), opScreenGlow: q('op-screen-glow'),

@@ -56,7 +56,7 @@ h3{font:600 17px/1.3 var(--fd)}
 #tabs .lens::after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.38) 50%,transparent 70%);transform:translateX(-120%)}
 #tabs .lens.sweep::after{animation:tabSweep .9s var(--ease)}
 .tab{position:relative;z-index:1;flex:1 1 0;min-width:0;height:48px;display:flex;align-items:center;justify-content:center;border-radius:24px;color:var(--t2);transition:flex-grow .55s var(--ios),color .3s}
-.tab.on{flex-grow:2.26;color:#fff}
+.tab.on{flex-grow:2.5;color:#fff}
 .tab svg{transition:transform .35s var(--bounce)}
 .tab:active svg{transform:scale(.86)}
 .tab span{max-width:0;overflow:hidden;white-space:nowrap;font:600 13px var(--f);opacity:0;transition:max-width .55s var(--ios),margin .55s var(--ios),opacity .3s}
@@ -596,25 +596,6 @@ details summary{cursor:pointer;padding:8px 2px;color:var(--t2)}
 .tg[aria-checked=true]:active i{transform:translateX(14px)}
 .chip.on{color:var(--t1);box-shadow:0 0 0 1px rgba(255,46,61,.35),0 4px 12px rgba(255,46,61,.15)}
 
-.dock{display:grid;grid-template-columns:1fr;gap:10px}
-.dk{position:relative;display:flex;align-items:center;gap:12px;min-height:68px;padding:10px 14px;border-radius:22px;text-align:left;border:1px solid var(--hair);background:var(--s1);overflow:hidden;transition:transform .35s var(--bounce),box-shadow .3s,border-color .3s}
-.dk:active{transform:scale(.96)}
-.dk .dkt{display:flex;flex-direction:column;min-width:0}
-.dk b{font-size:14.5px;font-weight:600}
-.dk small{font-size:11.5px;color:var(--t2);line-height:1.25}
-.dki{position:relative;width:42px;height:42px;border-radius:14px;display:grid;place-items:center;flex:none}
-.dk.dfire .dki{background:radial-gradient(circle at 50% 70%,rgba(255,122,26,.35),rgba(255,46,61,.08) 70%)}
-.dk.dfire:hover{border-color:rgba(255,122,26,.45);box-shadow:0 8px 28px rgba(255,122,26,.18)}
-.flame{width:30px;height:30px;overflow:visible}
-.flame .fo,.flame .fi{transform-origin:50% 95%;transform-box:fill-box}
-.flame .fo{animation:flick 1.7s ease-in-out infinite}
-.flame .fi{animation:flick 1.1s ease-in-out infinite reverse}
-.dk.dfire:hover .fo{animation-duration:.7s}.dk.dfire:hover .fi{animation-duration:.5s}
-.dk.dfire.pop .flame{animation:flare .45s var(--bounce)}
-.ember{position:absolute;left:50%;bottom:30%;width:4px;height:4px;border-radius:50%;background:#FFC233;box-shadow:0 0 6px #FF7A1A;animation:ember 1s var(--ease) var(--d) both;pointer-events:none}
-@keyframes flick{0%,100%{transform:scale(1,1) skewX(0)}25%{transform:scale(.95,1.07) skewX(-3deg)}50%{transform:scale(1.04,.95) skewX(2deg)}75%{transform:scale(.98,1.04) skewX(-1deg)}}
-@keyframes flare{50%{transform:scale(1.35)}}
-@keyframes ember{from{transform:translate(-50%,0);opacity:1}to{transform:translate(calc(-50% + var(--x)),-46px);opacity:0}}
 .mini{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:96px;padding:11px 11px 10px;border-radius:18px;text-align:left;background:var(--s1);border:1px solid var(--hair);overflow:hidden;animation:miniIn .5s var(--spring) both;transition:transform .35s var(--bounce),border-color .25s,box-shadow .3s}
 .mini::after{content:"";position:absolute;inset:auto -30% -60% auto;width:90px;height:90px;border-radius:50%;background:var(--c);opacity:.09;filter:blur(18px);transition:opacity .3s}
 .mini:hover{border-color:color-mix(in srgb,var(--c) 45%,transparent);transform:translateY(-2px)}
@@ -678,7 +659,6 @@ details[open]>:not(summary){animation:apIn .35s var(--ease)}
 .fk-ask{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.fk-ask .sm{flex:1}
 .fm-conf{display:flex;flex-direction:column;gap:8px;margin:10px 0}
 .hnav{gap:4px}.rb{min-width:0;flex:1}
-.pane>.dock{margin-top:12px}
 .side-only{display:none}
 /* цифра на значке «Откликов»: сколько чатов hh ждут ответа */
 .tbadge{position:relative;top:-9px;z-index:1;min-width:16px;height:16px;margin:0 -6px 0 -10px;padding:0 4px;border-radius:999px;background:var(--red-b);color:#fff;font-size:11px;font-weight:700;line-height:16px;text-align:center;box-shadow:0 0 0 2px var(--bg-1)}

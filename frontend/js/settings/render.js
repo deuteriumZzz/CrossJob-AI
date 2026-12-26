@@ -12,7 +12,6 @@ import { cycleVisualHtml } from './general/cycle.js';
 import { distributionRowsHtml } from './general/limits.js';
 import { renderGeneral } from './general/index.js';
 import { sugHydrate } from './suggestions.js';
-import { resumeLoad, resumeReadLinkedin, resumeState } from './resumes.js';
 import { RENDERERS } from './tabs/index.js';
 import { loadHhCounts } from './query-counts.js';
 
@@ -96,12 +95,6 @@ export function renderContent(animate) {
   mountPlatformAuth();
   if (HUB.ui.tab === 'hh') loadHhCounts();
   sugHydrate();
-  if (q('[data-sh-drop], [data-sh-resume-info]', panel)) {
-    resumeLoad().then(() => {
-      const li = resumeState() && resumeState().slots.linkedin;
-      if (q('[data-sh-ai-read]', panel) && li && li.exists && !resumeState().preview.linkedin) resumeReadLinkedin();
-    });
-  }
   updateTabsDOM();
 }
 

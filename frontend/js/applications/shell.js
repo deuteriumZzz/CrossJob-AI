@@ -18,8 +18,7 @@ export function shellOffline() {
 // «Общение»: диалоги всех площадок; на компьютере чат открывается справа от списка
 export function shellHtml() {
   return '<div class="wrap ah ah-inbox">' +
-    '<header class="ah-top"><h1>Общение</h1><span class="ah-now-slot" id="ahNow">' + nowHtml() + '</span><span class="grow"></span>' +
-    '<button type="button" class="ah-btn outline ah-an-btn" data-act="analytics">' + icon('chart', 15) + '<span>Аналитика</span></button></header>' +
+    '<header class="ah-top"><h1>Общение</h1><span class="ah-now-slot" id="ahNow">' + nowHtml() + '</span><span data-ag-chips="linkedin"></span><span class="grow"></span></header>' +
     '<div class="ah-split"><div class="ah-split-list">' + chatsHtml() + '</div>' +
     '<div class="ah-pane" id="ahPane" aria-live="polite">' + paneEmptyHtml() + '</div></div></div>';
 }
