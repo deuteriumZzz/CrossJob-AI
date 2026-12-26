@@ -134,8 +134,12 @@ def test_main_probes_setup_status_not_status(monkeypatch):
     monkeypatch.setattr(
         desktop_app, "_wait_until_ready", fake_wait_until_ready
     )
+    pages = []
+    monkeypatch.setattr(desktop_app, "saved_theme", lambda folder: "light")
     monkeypatch.setattr(
-        desktop_app.webview, "create_window", lambda *a, **k: None
+        desktop_app.webview,
+        "create_window",
+        lambda title, url, **k: pages.append(url),
     )
     monkeypatch.setattr(desktop_app.webview, "start", lambda: None)
 
@@ -143,3 +147,4 @@ def test_main_probes_setup_status_not_status(monkeypatch):
 
     assert len(probed_urls) == 1
     assert probed_urls[0].endswith("api/setup/status")
+    assert pages == ["http://127.0.0.1:1/?theme=light"]

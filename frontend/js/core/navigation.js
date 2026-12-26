@@ -2,7 +2,10 @@
 /* Тема и вкладки. */
 
 function applyTheme() {
+  const was = localStorage.getItem('cj-theme');
   localStorage.setItem('cj-theme', ST.theme);
+  // окно приложения память страницы не хранит: выбор помнит сервер и отдаёт его в адресе (?theme=)
+  if (was && was !== ST.theme) fetch('/api/settings/theme', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme: ST.theme }) }).catch(() => {});
   const dark = ST.theme === 'dark' || (ST.theme === 'sys' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 }

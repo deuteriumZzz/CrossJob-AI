@@ -17,6 +17,8 @@ import webview
 from filelock import FileLock, Timeout
 
 from backend.core import autostart
+from backend.core.paths import app_home
+from backend.core.theme import saved_theme
 
 # Не в data_folder — на самом первом запуске его ещё нет, а проверять
 # наличие второго экземпляра нужно раньше, чем дашборд вообще спросит
@@ -117,6 +119,11 @@ def _wait_until_ready(
     raise RuntimeError(f"Server at {url} did not become ready in time.")
 
 
+def _page(port: int) -> str:
+    theme = saved_theme(app_home() / "data_folder")
+    return f"http://127.0.0.1:{port}/?theme={theme}"
+
+
 def main() -> None:
     # без этого «Скачать PDF» в окне молча ничего не сохраняет
     webview.settings["ALLOW_DOWNLOADS"] = True
@@ -127,7 +134,7 @@ def main() -> None:
         # планировщик поверх той же папки данных.
         webview.create_window(
             "CrossJob-AI",
-            f"http://127.0.0.1:{existing_port}/",
+            _page(existing_port),
             width=1200,
             height=800,
             min_size=(900, 600),
@@ -175,7 +182,11 @@ def main() -> None:
     from backend.platforms.common import auth as platform_auth
 
     window = webview.create_window(
-        "CrossJob-AI", url, width=1200, height=800, min_size=(900, 600)
+        "CrossJob-AI",
+        _page(port),
+        width=1200,
+        height=800,
+        min_size=(900, 600),
     )
 
     # Вход на площадку закончен, Chrome закрыт — показываем своё окно.

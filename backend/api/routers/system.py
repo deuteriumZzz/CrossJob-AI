@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -11,6 +12,7 @@ from pydantic import BaseModel
 from backend.api.context import AppContext, get_ctx
 from backend.core import autostart
 from backend.core.pause import set_paused
+from backend.core.theme import save_theme
 
 router = APIRouter()
 
@@ -31,6 +33,16 @@ def post_pause_all(
     if body.paused:
         stop_campaign_sending(ctx.output_folder)
     return state
+
+
+class ThemeUpdate(BaseModel):
+    theme: Literal["dark", "light", "sys"]
+
+
+@router.post("/api/settings/theme")
+def post_theme(body: ThemeUpdate, ctx: AppContext = Depends(get_ctx)) -> dict:
+    save_theme(ctx.output_folder.parent, body.theme)
+    return {"theme": body.theme}
 
 
 class AutostartUpdate(BaseModel):

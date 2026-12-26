@@ -243,7 +243,6 @@ export async function handleAction(action, button, e) {
   if (action === 'set-theme') {
     const theme = button.dataset.theme || 'dark';
     if (typeof ST !== 'undefined') ST.theme = theme;
-    try { localStorage.setItem('cj-theme', theme); } catch (err) { /* ignore */ }
     if (typeof applyTheme === 'function') applyTheme();
     const group = button.closest('[data-sh-group]');
     if (group) qa('button', group).forEach(b => {
