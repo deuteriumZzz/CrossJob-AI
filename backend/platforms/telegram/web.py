@@ -1,37 +1,40 @@
 """Каналы Telegram без подписки и без аккаунта: открытая веб-страница
 t.me/s/<канал> (последние ~20 постов) — обычным HTTPS-запросом в фоне.
-Берём только посты с почтой: проверенная ИИ вакансия по вашей должности →
-адрес в Базу, дальше письмо пишет «Почтальон». Платформенный шлюз Telegram
-(вступает в каналы, пишет в личку) этим не затрагивается."""
+
+Транспорт только забирает страницу; что делать с постом (фильтр, ИИ,
+контакты, Вестник, email в Базу) — общий ingest_post, как у живого шлюза.
+Поэтому подписанные и неподписанные каналы дают одинаковый результат:
+любой контакт (email, @ник, ссылка) → карточка в Вестнике, email для
+отклика → ещё и в Базу («Почтальон» / «Рассылка»)."""
 
 from __future__ import annotations
 
 import json
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from html import unescape
 from pathlib import Path
 
 import httpx
 
-from backend.contacts.contact_book import contacts_from_text
 from backend.core.logging import logger
-from backend.jobs.filters import levels, work_formats
+from backend.jobs import activity
 from backend.jobs.preferences import effective_list
+from backend.platforms.telegram.ingest import ingest_post
 from backend.platforms.telegram.post_filter import (
     check_post_with_llm,
-    match_keywords,
+    default_keywords,
     post_fingerprint,
 )
-from backend.platforms.telegram.watch_posts import (
-    remember_telegram_post_contact,
-)
+from backend.platforms.telegram.watch_posts import list_watch_posts
 
 WEB_CHANNELS = "telegram_web"
 SEEN_FILE = "telegram_web_seen.json"
 PAUSE_SECONDS = 2  # ponytail: пауза между каналами; сотни каналов — заход идёт минуты, это фон
 AI_CHECKS_PER_PASS = 80  # ponytail: потолок проверок ИИ за заход; остальное — в следующий (посты не помечаем просмотренными)
+FETCH_WORKERS = 4  # параллельных запросов t.me/s; пауза — между порциями
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131 Safari/537.36"
 }
@@ -42,6 +45,10 @@ _TEXT_RE = re.compile(
     r'class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>', re.S
 )
 _DATE_RE = re.compile(r'<time datetime="([^"]+)"')
+
+
+class _AiCapReached(Exception):
+    """За заход уже сделано AI_CHECKS_PER_PASS проверок ИИ."""
 
 
 def _plain(html: str) -> str:
@@ -77,11 +84,11 @@ def fetch_channel(client: httpx.Client, channel: str) -> list[dict]:
 
 
 def scan_web_channels(parameters: dict, llm_api_key: str = "") -> int:
-    """Один заход по telegram_web.channels. Новые посты (после прошлого захода,
-    не старше telegram.max_post_age_days) с почтой — ИИ решает, вакансия ли это
-    и подходит ли под ваши должности (слово «Python» в посте не обязательно: «Backend-
-    разработчик» тоже пройдёт); стоп-слова отсекают сразу. Подтверждённый адрес для
-    отклика — в Базу. Сколько адресов."""
+    """Один заход по telegram_web.channels. Новые посты (после прошлого
+    захода, не старше telegram.max_post_age_days) идут через общий
+    ingest_post: фильтр по должностям и стоп-словам, ИИ-проверка,
+    контакты; откликабельные посты — в Вестник, email для отклика — в
+    Базу. Возвращает, сколько постов попало в Вестник."""
 
     output_folder: Path = parameters["outputFileDirectory"]
     own = parameters.get(WEB_CHANNELS) or {}
@@ -99,6 +106,9 @@ def scan_web_channels(parameters: dict, llm_api_key: str = "") -> int:
         if c and c.casefold() not in watched
     ]
     stop_words = tg.get("watch_stop_words") or []
+    keywords = tg.get("watch_keywords") or default_keywords(
+        effective_list(parameters, "telegram", "positions")
+    )
     oldest = datetime.now(timezone.utc) - timedelta(
         days=int(tg.get("max_post_age_days") or 7)
     )
@@ -108,79 +118,88 @@ def scan_web_channels(parameters: dict, llm_api_key: str = "") -> int:
         if seen_path.exists()
         else {}
     )
+    # Тот же пост, уже сохранённый (шлюзом или прошлым веб-заходом),
+    # второй карточкой в Вестнике не появляется.
+    fingerprints: set[str] = {
+        post_fingerprint(post["text"])
+        for post in list_watch_posts(output_folder).values()
+        if post.get("text")
+    }
     found = checks = 0
-    fingerprints: set[str] = (
-        set()
-    )  # тот же пост в нескольких каналах — одна проверка
+
+    def capped_llm(*args, **kwargs):
+        nonlocal checks
+        if checks >= AI_CHECKS_PER_PASS:
+            raise _AiCapReached()
+        checks += 1
+        return check_post_with_llm(*args, **kwargs)
+
+    workers = max(1, int(own.get("fetch_workers") or FETCH_WORKERS))
+
+    def fetch_one(client, channel):
+        try:
+            return fetch_channel(client, channel)
+        except httpx.HTTPError as e:
+            logger.warning(f"Telegram без подписки: @{channel}: {e}")
+            return None
+
     with httpx.Client(
         headers=_HEADERS, follow_redirects=True, timeout=20
-    ) as client:
-        for i, channel in enumerate(channels):
-            if i:
+    ) as client, ThreadPoolExecutor(max_workers=workers) as pool:
+        for start in range(0, len(channels), workers):
+            chunk = channels[start : start + workers]
+            if start:
                 time.sleep(PAUSE_SECONDS)
-            try:
-                posts = fetch_channel(client, channel)
-            except httpx.HTTPError as e:
-                logger.warning(f"Telegram без подписки: @{channel}: {e}")
-                continue
-            last = int(seen.get(channel, 0))
-            newest = last
-            for post in sorted(posts, key=lambda p: p["id"]):
-                if post["id"] > last and checks >= AI_CHECKS_PER_PASS:
-                    break
-                if post["id"] <= last:
-                    continue
-                if not post["text"] or (
-                    post["date"]
-                    and datetime.fromisoformat(post["date"]) < oldest
-                ):
-                    newest = max(newest, post["id"])
-                    continue
-                emails = [
-                    c["value"]
-                    for c in contacts_from_text(
-                        post["text"], exclude=(channel,)
-                    )
-                    if c["kind"] == "email"
-                ]
-                before, newest = newest, max(newest, post["id"])
-                if not emails or not match_keywords(
-                    post["text"], ["@"], stop_words
-                ):
-                    continue  # match_keywords с «@» — только проверка стоп-слов: почта в посте есть всегда
-                fingerprint = post_fingerprint(post["text"])
-                if fingerprint in fingerprints:
-                    continue
-                fingerprints.add(fingerprint)
-                checks += 1
-                verdict = check_post_with_llm(
-                    post["text"],
-                    llm_api_key,
-                    emails,
-                    effective_list(parameters, "telegram", "positions"),
-                    tg.get("role_bonus", ""),
-                    work_formats(parameters),
-                    levels(parameters),
+            fetched = list(pool.map(lambda ch: fetch_one(client, ch), chunk))
+            for place, (channel, posts) in enumerate(zip(chunk, fetched)):
+                activity.say(
+                    "look",
+                    what="channels",
+                    name=f"@{channel}",
+                    n=start + place + 1,
+                    of=len(channels),
                 )
-                if verdict is None:
-                    newest = before
-                    break  # ИИ не ответил: начнём с этого поста в следующий заход
-                if not all(verdict[:-1]) or not verdict[-1]:
-                    continue  # не вакансия, не ваша роль или формат
-                link = f"https://t.me/{channel}/{post['id']}"
-                remember_telegram_post_contact(
-                    output_folder,
-                    [{"kind": "email", "value": verdict[-1]}],
-                    {
-                        "channel": channel,
-                        "link": link,
-                        "title": post["text"].splitlines()[0][:120],
-                        "text": post["text"][:4000],
-                    },
-                    sent=False,
-                )
-                found += 1
-            seen[channel] = newest
+                if posts is None:
+                    continue
+                last = int(seen.get(channel, 0))
+                newest = last
+                for post in sorted(posts, key=lambda p: p["id"]):
+                    if post["id"] <= last:
+                        continue
+                    if not post["text"] or (
+                        post["date"]
+                        and datetime.fromisoformat(post["date"]) < oldest
+                    ):
+                        newest = max(newest, post["id"])
+                        continue
+                    before, newest = newest, max(newest, post["id"])
+                    try:
+                        result = ingest_post(
+                            parameters,
+                            llm_api_key,
+                            channel=channel,
+                            post_id=post["id"],
+                            text=post["text"],
+                            keywords=keywords,
+                            stop_words=stop_words,
+                            check_llm=capped_llm,
+                            allow_unverified=False,
+                            is_seen=fingerprints.__contains__,
+                            mark_seen=fingerprints.add,
+                            forget_seen=fingerprints.discard,
+                        )
+                    except _AiCapReached:
+                        fingerprints.discard(post_fingerprint(post["text"]))
+                        newest = before
+                        break
+                    if result["status"] == "retry":
+                        # ИИ не ответил: пост не видели, вернёмся к нему в
+                        # следующий заход.
+                        newest = before
+                        break
+                    if result["status"] == "published":
+                        found += 1
+                seen[channel] = newest
     seen_path.write_text(
         json.dumps(seen, ensure_ascii=False), encoding="utf-8"
     )

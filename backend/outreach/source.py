@@ -8,6 +8,7 @@ from backend.jobs.job import Job
 from backend.jobs.preferences import effective_list
 from backend.outreach.ats import discover_ats, fetch_jobs
 from backend.outreach.boards import fetch_hn_hiring, fetch_trudvsem, fetch_wwr
+from backend.outreach.jsonld import fetch_jsonld_jobs
 
 # Слова, которые есть почти в любой должности и ничего не говорят о
 # специализации — без них "Python-разработчик" сводится к "python".
@@ -61,15 +62,36 @@ class DirectSource:
         jobs: list[Job] = []
         for company in config.get("companies") or []:
             company = dict(company)
+            if company.get("parser") == "jsonld":
+                # Самописный сайт из реестра разведки: JobPosting из JSON-LD.
+                url = company.get("careers_url") or company.get("website")
+                if not url:
+                    continue
+                try:
+                    jobs.extend(fetch_jsonld_jobs(url))
+                except Exception as e:
+                    logger.warning(f"direct: {company.get('name')}: {e}")
+                continue
             if not company.get("ats") and company.get("website"):
                 found = discover_ats(company["website"])
-                if found is None:
-                    logger.warning(
-                        f"direct: у {company.get('name')} не нашли ATS на "
-                        f"{company['website']} — пропускаю."
-                    )
+                if found is not None:
+                    company["ats"], company["slug"] = found
+                else:
+                    # ATS не нашли — пробуем стандартную разметку JobPosting.
+                    url = company.get("careers_url") or company["website"]
+                    try:
+                        jsonld_jobs = fetch_jsonld_jobs(url)
+                    except Exception as e:
+                        logger.warning(f"direct: {company.get('name')}: {e}")
+                        jsonld_jobs = []
+                    if jsonld_jobs:
+                        jobs.extend(jsonld_jobs)
+                    else:
+                        logger.warning(
+                            f"direct: у {company.get('name')} не нашли ATS на "
+                            f"{company['website']} — пропускаю."
+                        )
                     continue
-                company["ats"], company["slug"] = found
             if not company.get("ats") or not company.get("slug"):
                 continue
             company.setdefault("name", company["slug"])

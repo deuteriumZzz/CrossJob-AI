@@ -12,7 +12,7 @@ from typing import Any, Iterator, Literal, Optional
 
 from backend.jobs.job import Job
 
-Stage = Literal["search", "read", "letter", "pause", "form", "ask"]
+Stage = Literal["search", "look", "read", "letter", "pause", "form", "ask"]
 Verdict = Literal["skip", "sent", "ready", "fail"]
 _source: ContextVar[str] = ContextVar("activity_source", default="")
 _now: dict[str, dict[str, Any]] = {}
@@ -29,15 +29,20 @@ def running(source: str) -> Iterator[None]:
         _source.reset(token)
 
 
-def say(stage: Stage, job: Optional[Job] = None, **more: int) -> None:
-    """Без job — та же вакансия, что и шагом раньше."""
+def say(stage: Stage, job: Optional[Job] = None, **more: Any) -> None:
+    """Без job — та же вакансия, что и шагом раньше. look — Сыщик
+    просматривает место, а не вакансию: what (где ищет), name, n из of."""
     current = _now.get(_source.get())
     if current is None:  # не ход площадки: ручной запрос, Telegram, сайты
         return
     about = (
         {"role": job.role, "company": job.company}
         if job
-        else {k: current[k] for k in ("role", "company") if k in current}
+        else {
+            k: current[k]
+            for k in ("role", "company")
+            if k in current and stage != "look"
+        }
     )
     last = {"last": current["last"]} if "last" in current else {}
     _now[_source.get()] = {"stage": stage, **about, **more, **last}

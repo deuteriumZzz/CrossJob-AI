@@ -46,7 +46,7 @@ from backend.platforms.linkedin.easy_apply import (
     run_easy_apply,
 )
 from backend.platforms.linkedin.form_agent import LinkedInFormAgent
-from backend.platforms.linkedin.form_memory import FormMemory
+from backend.platforms.linkedin.form_memory import FormMemory, save_form
 from backend.platforms.linkedin.source import LinkedInSource
 from backend.resume.cover_letter import generate_cover_letter_for_job
 from backend.resume.routing import resolve_resume
@@ -307,21 +307,33 @@ def search_and_apply_linkedin(
                 # все следующие вакансии в этом заходе просто не
                 # обрабатывались. Одна сломанная форма не должна ронять
                 # весь прогон.
+                agent = LinkedInFormAgent(
+                    resume_pdf_path,
+                    resume_text,
+                    profile_text,
+                    cover_letter,
+                    llm_api_key,
+                    FormMemory(output_folder),
+                    candidate_profile.load_learned(hh_folder),
+                    salary,
+                )
                 submitted, skip_reason = run_easy_apply(
                     session.driver,
                     job,
-                    LinkedInFormAgent(
-                        resume_pdf_path,
-                        resume_text,
-                        profile_text,
-                        cover_letter,
-                        llm_api_key,
-                        FormMemory(output_folder),
-                        candidate_profile.load_learned(hh_folder),
-                        salary,
-                    ),
+                    agent,
                     dry_run=not auto_apply,
                     failure_log=output_folder / "easy_apply_failures.jsonl",
+                )
+                save_form(
+                    output_folder,
+                    job,
+                    (
+                        skip_reason
+                        if not submitted
+                        else "sent" if auto_apply else "ready"
+                    ),
+                    agent.filled,
+                    [q["label"] for q in agent.missing],
                 )
             except (SessionExpired, HttpSessionRequired) as e:
                 logger.warning(

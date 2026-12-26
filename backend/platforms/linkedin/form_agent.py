@@ -196,6 +196,7 @@ class LinkedInFormAgent:
         self.step: dict[int, tuple[dict, str, int]] = {}
         self.missing: list[dict] = []
         self.documents: list[str] = []  # просят номер паспорта или карты
+        self.filled: dict[str, str] = {}  # вся анкета: вопрос → ответ
 
     # --- чтение -----------------------------------------------------------
     def read(self, driver: Any, form: Any) -> list[dict]:
@@ -467,6 +468,13 @@ class LinkedInFormAgent:
             for q, _, _ in self.step.values()
             if q["kind"] == "combo" and q["label"] in notes
         ]
+        self.filled.update(
+            {
+                q["label"]: v
+                for q, v, _ in self.step.values()
+                if v and not _follow(q)
+            }
+        )
         logger.info(
             "LinkedIn, шаг формы: "
             + "; ".join(

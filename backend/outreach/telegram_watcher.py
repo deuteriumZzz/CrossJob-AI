@@ -10,13 +10,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Coroutine, Optional
 
-from backend.contacts.contact_book import ContactBook, contacts_from_text
+from backend.contacts.contact_book import ContactBook
 from backend.contacts.telegram_conversations import TelegramConversations
 from backend.core.language import looks_russian as _looks_russian
 from backend.core.logging import logger
 from backend.core.pause import is_paused
-from backend.jobs.filters import levels, work_formats
-from backend.jobs.preferences import effective_list
 from backend.outreach.message_writer import generate_first_message
 from backend.platforms.telegram.channel_progress import (
     load_backfilled_channels,
@@ -25,12 +23,12 @@ from backend.platforms.telegram.channel_progress import (
     remember_last_post_id,
 )
 from backend.platforms.telegram.client import _SESSION_LOCK, normalize_channel
-from backend.platforms.telegram.contact import post_recipient_options
 from backend.platforms.telegram.gateway import (
     clear_active_watcher,
     may_send,
     set_active_watcher,
 )
+from backend.platforms.telegram.ingest import ingest_post
 from backend.platforms.telegram.night_posts import (
     night_hold,
     queue_night_post,
@@ -39,7 +37,6 @@ from backend.platforms.telegram.night_posts import (
 from backend.platforms.telegram.post_filter import (
     check_post_with_llm,
     default_keywords,
-    match_keywords,
     post_fingerprint,
 )
 from backend.platforms.telegram.send_queue import (
@@ -48,7 +45,6 @@ from backend.platforms.telegram.send_queue import (
     pending_telegram_sends,
     queue_telegram_send,
 )
-from backend.platforms.telegram.source import passes_telegram_filters
 from backend.platforms.telegram.watch_posts import (
     get_watch_post,
     list_watch_posts,
@@ -99,6 +95,7 @@ class TelegramWatcher(threading.Thread):
         self._settings_task: Optional[asyncio.Task] = None
         self._stopping = threading.Event()
         self._seen: OrderedDict[str, None] = OrderedDict()
+        self._seen_lock = threading.Lock()
         self._rechecks: set[asyncio.Task] = set()
         self._backfills_in_progress: set[str] = set()
         self._channel_names_by_chat_id: dict[int, str] = {}
@@ -123,6 +120,20 @@ class TelegramWatcher(threading.Thread):
                 self._seen[post_fingerprint(post["text"])] = None
         while len(self._seen) > _SEEN_LIMIT:
             self._seen.popitem(last=False)
+
+    def _seen_fingerprint(self, fingerprint: str) -> bool:
+        with self._seen_lock:
+            return fingerprint in self._seen
+
+    def _remember_fingerprint(self, fingerprint: str) -> None:
+        with self._seen_lock:
+            self._seen[fingerprint] = None
+            if len(self._seen) > _SEEN_LIMIT:
+                self._seen.popitem(last=False)
+
+    def _forget_fingerprint(self, fingerprint: str) -> None:
+        with self._seen_lock:
+            self._seen.pop(fingerprint, None)
 
     def run(self) -> None:
         from telethon import TelegramClient
@@ -309,6 +320,12 @@ class TelegramWatcher(threading.Thread):
         from telethon import events, utils
         from telethon.tl.functions.channels import JoinChannelRequest
 
+        # Вступление в каналы — только по явному согласию: по умолчанию
+        # аккаунт ничего не подписывает, публичные каналы читаются без
+        # подписки (веб-обход t.me/s или история публичного канала).
+        join_new = bool(
+            (self.parameters.get("telegram") or {}).get("join_channels")
+        )
         backfilled = load_backfilled_channels(self.output_folder)
         chats = []
         self._channel_names_by_chat_id = {}
@@ -318,7 +335,7 @@ class TelegramWatcher(threading.Thread):
         for channel in self.channels:
             try:
                 entity = await self.client.get_entity(channel)
-                if getattr(entity, "left", False):
+                if getattr(entity, "left", False) and join_new:
                     await self.client(JoinChannelRequest(entity))
                     logger.info(
                         f"Telegram-шлюз: вступил в @{channel}, чтобы "
@@ -611,103 +628,57 @@ class TelegramWatcher(threading.Thread):
     async def _handle_post(
         self, channel: str, message, tries: int = 0
     ) -> None:
-        """Общая логика для живого поста (_on_channel_post) и досмотра
-        истории нового канала (_backfill_channel) — фильтр, дедуп,
-        автоотправка/доставка на модерацию одинаковы в обоих случаях."""
+        """Живой пост, досмотр истории и дочитывание идут через общий
+        ingest_post — тот же фильтр, ИИ, контакты и Вестник, что у каналов
+        без подписки (web.py). Здесь только то, что умеет шлюз: автоотправка
+        в Telegram и пересылка в избранное/чат."""
         # Любой путь (живой, досмотр, дочитывание) сдвигает отметку — иначе
         # после перезапуска _poll_missed_posts повторил бы уже доставленное.
         remember_last_post_id(self.output_folder, channel, message.id)
         text = (message.message or "").strip()
         if not text:
             return
-        matched = match_keywords(text, self.keywords, self.stop_words)
-        # Те же «Общие», что у поиска по расписанию: чёрные списки, города,
-        # «только с зарплатой».
-        if not matched or not passes_telegram_filters(text, self.parameters):
-            return
-        fingerprint = post_fingerprint(text)
-        if fingerprint in self._seen:
-            return  # тот же пост, репостнутый в другой канал
-        self._seen[fingerprint] = None
-        if len(self._seen) > _SEEN_LIMIT:
-            self._seen.popitem(last=False)
-
-        link = f"https://t.me/{channel}/{message.id}"
-        contacts = contacts_from_text(text, exclude=(channel,))
-        recipient_options = post_recipient_options(text, channel)
-        title = text.splitlines()[0][:120]
-        post = {
-            "channel": channel,
-            "link": link,
-            "title": title,
-            "text": text[:4000],
-        }
-        tg_prefs = self.parameters.get("telegram") or {}
-        # ИИ-проверка (тумблер): «не вакансия» — пост отброшен. ИИ
-        # недоступен — пост всё равно пересылается с пометкой, но без
-        # автоотправки и без Базы: потерянная вакансия дороже лишнего
-        # поста, а автоматическое действие — только по проверенному.
-        unverified = False
-        selected_formats = work_formats(self.parameters)
-        selected_levels = levels(self.parameters)
-        if (
-            tg_prefs.get("llm_vacancy_filter", True)
-            or selected_formats
-            or selected_levels
-        ):
-            verdict = await asyncio.get_event_loop().run_in_executor(
-                None,
-                check_post_with_llm,
-                text,
+        result = await asyncio.get_event_loop().run_in_executor(
+            None,
+            lambda: ingest_post(
+                self.parameters,
                 self.llm_api_key,
-                [c["value"] for c in contacts if c["kind"] == "email"],
-                effective_list(self.parameters, "telegram", "positions"),
-                tg_prefs.get("role_bonus", ""),
-                selected_formats,
-                selected_levels,
-            )
-            if verdict is None:
-                if selected_formats:
-                    # Показать нельзя: офис не должен попадать в удалённую
-                    # выдачу как «непроверенный». Терять тоже — ждём ИИ.
-                    self._seen.pop(fingerprint, None)
-                    if tries < RECHECK_TIMES:
-                        task = asyncio.create_task(
-                            self._recheck_post(channel, message, tries + 1)
-                        )
-                        self._rechecks.add(task)
-                        task.add_done_callback(self._rechecks.discard)
-                    return
-                unverified = True
-            else:
-                if len(verdict) == 2:
-                    is_vacancy, apply_email = verdict
-                    role_matches = True
-                    format_matches = True
-                elif len(verdict) == 3:
-                    is_vacancy, role_matches, apply_email = verdict
-                    format_matches = True
-                else:
-                    (
-                        is_vacancy,
-                        role_matches,
-                        format_matches,
-                        apply_email,
-                    ) = verdict
-                if not is_vacancy or not role_matches or not format_matches:
-                    return
-                if apply_email:
-                    # Email для отклика из проверенной вакансии — сразу в
-                    # Базу, как адреса с сайтов компаний. Остальные
-                    # контакты поста — только после отправки из приложения.
-                    remember_telegram_post_contact(
-                        self.output_folder,
-                        [{"kind": "email", "value": apply_email}],
-                        post,
-                        sent=False,
-                    )
+                channel=channel,
+                post_id=message.id,
+                text=text,
+                keywords=self.keywords,
+                stop_words=self.stop_words,
+                check_llm=check_post_with_llm,
+                allow_unverified=True,
+                is_seen=self._seen_fingerprint,
+                mark_seen=self._remember_fingerprint,
+                forget_seen=self._forget_fingerprint,
+            ),
+        )
+        if result["status"] == "retry":
+            # Показать нельзя: офис не должен попадать в удалённую выдачу
+            # как «непроверенный». Терять тоже — ждём ИИ.
+            if tries < RECHECK_TIMES:
+                task = asyncio.create_task(
+                    self._recheck_post(channel, message, tries + 1)
+                )
+                self._rechecks.add(task)
+                task.add_done_callback(self._rechecks.discard)
+            return
+        if result["status"] != "published":
+            return
+        matched = result["matched"]
+        post = result["post"]
+        contacts = result["contacts"]
+        recipient_options = result["recipient_options"]
+        unverified = result["unverified"]
+        post_id = result["post_id"]
         self.matched_count += 1
 
+        tg_prefs = self.parameters.get("telegram") or {}
+        title = post.get("title") or text.splitlines()[0][:120]
+        link = post.get("link", f"https://t.me/{channel}/{message.id}")
+        delivered = {**post, "unverified": unverified}
         telegram_contacts = [
             c for c in recipient_options if c["kind"] == "telegram"
         ]
@@ -746,20 +717,13 @@ class TelegramWatcher(threading.Thread):
                     await asyncio.get_event_loop().run_in_executor(
                         None,
                         self._draft_for_preview,
-                        {**post, "contacts": contacts, "unverified": False},
+                        {**delivered, "unverified": False},
                         contact_value,
                         intro_text,
                         resume_path,
                     )
                     return
-                delivered = {
-                    **post,
-                    "contacts": [
-                        {"kind": c["kind"], "value": c["value"]}
-                        for c in contacts
-                    ],
-                    "unverified": False,
-                }
+                delivered = {**delivered, "unverified": False}
                 entry_id = queue_telegram_send(
                     self.output_folder,
                     contact_value,
@@ -794,18 +758,8 @@ class TelegramWatcher(threading.Thread):
                 )
                 return
 
-        delivered = {
-            **post,
-            "contacts": [
-                {"kind": c["kind"], "value": c["value"]} for c in contacts
-            ],
-            "unverified": unverified,
-        }
-        # Всегда — для «Общения» в приложении: там пост ждёт ответа
-        # с черновиком.
-        post_id = await asyncio.get_event_loop().run_in_executor(
-            None, save_watch_post, self.output_folder, delivered
-        )
+        # ingest_post уже сохранил пост в Вестнике; остаётся «ночное
+        # утро» и пересылка в выбранный чат/избранное.
         if night_hold(tg_prefs):
             # «Ночные вакансии — утром»: перешлём в начале рабочих часов.
             # В «Общении» пост виден сразу.

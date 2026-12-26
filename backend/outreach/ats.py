@@ -102,6 +102,15 @@ def probe_slug(slug: str) -> tuple[str, str] | None:
     return None
 
 
+def board_exists(ats: str, slug: str) -> bool:
+    """Есть ли у компании доска на ATS: 404 — нет, 200 (даже пустая) — есть."""
+    response = _get(API_URLS[ats].format(slug=slug))
+    if response.status_code == 404:
+        return False
+    response.raise_for_status()
+    return True
+
+
 def fetch_jobs(company: dict) -> list[Job]:
     """company = {name, ats, slug}. Пустой список, если у компании на
     этой ATS нет доски (404) — не ошибка."""

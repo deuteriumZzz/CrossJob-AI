@@ -14,9 +14,12 @@ from pathlib import Path
 from typing import Any
 
 from backend.browser.form_fields import norm, worth_learning
-from backend.core.file_lock import state_file_lock
+from backend.core.file_lock import atomic_write_text, state_file_lock
+from backend.jobs.job import Job
 
 FILE = "linkedin_forms.json"
+LAST_FILE = "linkedin_last_forms.json"
+_KEEP_FORMS = 30
 MAX_QUESTIONS = 600
 REUSE_CONF = 80
 _KEEP_BAD = 5
@@ -29,6 +32,44 @@ _DEPENDS_ON_JOB = re.compile(
     r"date|consent|privacy",
     re.I,
 )
+
+
+def last_forms(output_folder: Path) -> list[dict[str, Any]]:
+    """Последние анкеты целиком, свежая первой: для меню Линка."""
+    path = Path(output_folder) / LAST_FILE
+    if not path.exists():
+        return []
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def save_form(
+    output_folder: Path,
+    job: Job,
+    state: str,
+    answers: dict[str, str],
+    missing: list[str],
+) -> None:
+    """state: sent, ready (проверка без отправки) или причина, почему нет."""
+    if not answers and not missing:
+        return  # до вопросов не дошло: показывать нечего
+    path = Path(output_folder) / LAST_FILE
+    with state_file_lock(path):
+        rest = [f for f in last_forms(output_folder) if f["link"] != job.link]
+        form = {
+            "link": job.link,
+            "company": job.company,
+            "title": job.role,
+            "state": state,
+            "at": datetime.now().astimezone().isoformat(),
+            "answers": {k[:400]: v[:500] for k, v in answers.items()},
+            "missing": missing,
+        }
+        atomic_write_text(
+            path,
+            json.dumps(
+                [form, *rest][:_KEEP_FORMS], ensure_ascii=False, indent=1
+            ),
+        )
 
 
 class FormMemory:
@@ -132,4 +173,12 @@ class FormMemory:
             }
             for key, rec in reversed(list(self.all().items()))
             if rec.get("ask") and key not in done
+        ]
+
+    def recent(self, limit: int = 8) -> list[dict]:
+        """Что агент отвечал последним и форма приняла."""
+        done = [r for r in self.all().values() if r.get("ok")]
+        return [
+            {"question": r["label"], "answer": r["answer"], "at": r["at"]}
+            for r in reversed(done[-limit:])
         ]

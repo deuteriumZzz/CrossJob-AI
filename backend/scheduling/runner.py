@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from typing import Any, Callable, Optional, Tuple
 
 from backend.core.logging import logger
+from backend.jobs import activity
 from backend.jobs.fit_scoring import set_selection_rules
 from backend.outreach.company_search import (
     fill_missing_emails,
@@ -23,23 +24,59 @@ from backend.platforms.telegram.web import scan_web_channels
 from backend.resume.cover_letter import set_cover_letter_options
 from backend.scheduling.scheduler import DEFAULT_INTERVAL_HOURS
 from backend.scheduling.state import record_run_result
+from backend.sources.channels import discover_channels
+from backend.sources.discover import discover_companies
+from backend.sources.links import enrich_watch_posts
 
 
+@activity.running("direct")
 def search_sites(
     parameters: dict,
     llm_api_key: str,
     stop_event: Optional[threading.Event] = None,
 ) -> None:
-    """«Сайты компаний»: вакансии — в Базу, потом почта с сайтов для
-    компаний без адреса. Письма им пишет рассылка."""
+    """«Сайты компаний»: сначала разведка новых сайтов/ATS из наших же
+    данных, потом вакансии — в Базу, потом почта с сайтов для компаний
+    без адреса. Письма им пишет рассылка."""
+    try:
+        discover_companies(parameters, stop_event=stop_event)
+    except Exception as e:  # noqa: BLE001 — разведка не должна ронять поиск
+        logger.warning(f"Разведка компаний не удалась: {e}")
+    activity.say("look", what="boards")
     search_direct(parameters, llm_api_key, stop_event=stop_event)
     if stop_event is None or not stop_event.is_set():
+        activity.say("look", what="emails")
         fill_missing_emails(parameters)
+
+
+@activity.running("telegram_web")
+def scan_telegram_web(
+    parameters: dict,
+    llm_api_key: str = "",
+    stop_event: Optional[threading.Event] = None,
+) -> int:
+    """Каналы без подписки: сначала разведка новых каналов по ссылкам из
+    постов/вакансий, потом обычный веб-обход t.me/s."""
+    try:
+        discover_channels(parameters, llm_api_key, stop_event=stop_event)
+    except Exception as e:  # noqa: BLE001 — разведка не должна ронять обход
+        logger.warning(f"Разведка каналов не удалась: {e}")
+    if stop_event is not None and stop_event.is_set():
+        return 0
+    found = scan_web_channels(parameters, llm_api_key)
+    if stop_event is None or not stop_event.is_set():
+        try:
+            enrich_watch_posts(parameters, stop_event=stop_event)
+        except (
+            Exception
+        ) as e:  # noqa: BLE001 — добор по ссылкам не роняет обход
+            logger.warning(f"Добор контактов по ссылкам не удался: {e}")
+    return found
 
 
 ALL_SOURCES: list[Tuple[str, Callable[..., Any]]] = [
     ("geekjob", search_geekjob),
-    ("telegram", search_telegram),
+    ("telegram", activity.running("telegram")(search_telegram)),
     ("getmatch", search_getmatch),
     ("linkedin", search_and_apply_linkedin),
     ("habr_career", search_and_apply_habr_career),
@@ -142,5 +179,5 @@ SCHEDULER_SOURCES: dict[str, Callable[..., Any]] = {
     **dict(ALL_SOURCES),
     "check_telegram_replies": check_telegram_replies,
     "check_email_replies": check_email_replies,
-    "telegram_web": scan_web_channels,
+    "telegram_web": scan_telegram_web,
 }

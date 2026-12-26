@@ -94,15 +94,21 @@ def normalize_post_contacts(post: dict) -> dict:
     ]
     options = post_recipient_options(text, channel)
     option_keys = {(c["kind"], c["value"].lower()) for c in options}
-    manual_options = [
-        {"kind": item["kind"], "value": item["value"], "source": "manual"}
+    # Контакты, добавленные вручную или добранные по ссылке из поста, —
+    # тоже адресаты (в тексте поста их нет, поэтому восстанавливаем).
+    extra_options = [
+        {
+            "kind": item["kind"],
+            "value": item["value"],
+            "source": item.get("source") or "manual",
+        }
         for item in stored
-        if item.get("source") == "manual"
+        if item.get("source") in ("manual", "link")
         and item["kind"] in {"telegram", "email"}
         and (item["kind"], item["value"].lower()) not in option_keys
     ]
     return {
         **post,
         "contacts": stored + recovered,
-        "recipient_options": options + manual_options,
+        "recipient_options": options + extra_options,
     }
