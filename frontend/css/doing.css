@@ -37,12 +37,12 @@
 }
 .doing--habrCard b,.doing--habrCard span,.doing--habrCard em{font-family:var(--fm)}
 .doing--habrCard em{-webkit-line-clamp:4}
-.doing--habrCard b{text-shadow:0 0 9px rgba(120,240,235,.55)}
+.doing--habrCard b{text-shadow:0 1px 4px rgba(0,0,0,.55)}
 
 /* LinkedIn: созвездие, звёзды стоят у строк и соединены линией */
 .doing--linkedinCard{--dc:#EAF4FF;--dm:#A9C7E6;padding-left:22px;gap:5px}
 .doing--linkedinCard::before{content:"";position:absolute;left:5px;top:8px;bottom:8px;width:1px;background:rgba(160,205,255,.4)}
-.doing--linkedinCard>*{text-shadow:0 1px 6px #0B1524,0 0 14px #0B1524}
+.doing--linkedinCard>*{text-shadow:0 1px 5px rgba(0,0,0,.65)}
 .doing--linkedinCard::after{
   content:"";position:absolute;left:1px;top:3px;bottom:3px;width:9px;
   background:radial-gradient(circle,#fff 1.6px,rgba(140,195,255,.35) 2.4px,transparent 4.5px) 0 0/9px 12px no-repeat,

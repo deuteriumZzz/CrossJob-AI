@@ -5,7 +5,7 @@
   padding: 8px 12px 8px 8px; border-radius: 18px;
   background: var(--s1); border: 1px solid var(--hair); color: var(--t1);
   text-align: left; cursor: pointer;
-  transition: background .25s, border-color .25s, transform .2s var(--bounce);
+  transition: background .25s, border-color .25s, transform .2s var(--ease);
 }
 .cyc:hover { background: var(--s2); }
 .cyc:active { transform: scale(.97); }
@@ -34,7 +34,7 @@
 .cyc-node.in { opacity: .5; }
 .cyc-mark {
   position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px;
-  border-radius: 50%; background: #fff; box-shadow: 0 0 8px 2px rgba(255, 92, 72, .9);
+  border-radius: 50%; background: #fff; box-shadow: 0 0 6px 1px rgba(0, 0, 0, .5);
   transform: rotate(calc(var(--mark) - 90deg)) translate(15px); opacity: 0;
   transition: transform 1.2s var(--ios), opacity .4s;
 }
@@ -51,12 +51,12 @@
 /* включено и идёт */
 .cyc.is-on .cyc-node.in { opacity: 1; }
 .cyc.is-on .cyc-trail { opacity: 1; animation: cycSpin 4.2s linear infinite; }
-.cyc.is-on .cyc-core { background: radial-gradient(circle at 35% 30%, #ff7a66, var(--red) 60%, #9e1c22); box-shadow: 0 0 14px var(--red-glow), inset 0 1px 0 rgba(255, 255, 255, .3); }
+.cyc.is-on .cyc-core { background: radial-gradient(circle at 35% 30%, #ff7a66, var(--red) 60%, #9e1c22); box-shadow: 0 4px 12px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .3); }
 .cyc.is-on .cyc-core b { color: #fff; }
 .cyc.is-on .cyc-t small { color: #4ade80; }
 .cyc.is-on.has-mark .cyc-mark { opacity: 1; }
 /* пульс — прозрачностью, её рисует видеокарта */
-.cyc-node::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 1.5px #fff, 0 0 6px 1px rgba(255, 92, 72, .75); opacity: 0; }
+.cyc-node::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 1.5px #fff; opacity: 0; }
 .cyc.is-on .cyc-node.is-now::after { opacity: 1; animation: cycNow 1.4s ease-in-out infinite; }
 /* ночью — тише, но идёт */
 .cyc.is-night .cyc-trail { animation-duration: 9s; opacity: .55; }
@@ -73,7 +73,7 @@
 .cyc-step b { font: 600 10.5px/1 var(--fm); color: var(--t3); }
 .cyc-step.is-next i { border: 1px dashed var(--t2); }
 .cyc-step.is-next b { color: var(--t1); }
-.cyc-step.is-now i { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-dim); }
+.cyc-step.is-now i { border-color: var(--red); background: var(--red-dim); }
 .cyc-step.is-now b { color: var(--red); }
 
 @keyframes cycSpin { to { transform: rotate(360deg); } }

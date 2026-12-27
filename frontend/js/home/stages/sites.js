@@ -978,7 +978,7 @@
         const t = mk('text', { x: 24 + i * W + W / 2, y: 7 + k * H, 'text-anchor': 'middle', 'font-family': "'JetBrains Mono', 'PT Mono', ui-monospace, monospace", 'font-size': 19, 'font-weight': 700, fill: '#f3e2bd' }, col);
         t.textContent = k % 10;
       }
-      col.style.transition = REDUCE ? 'none' : 'transform .8s cubic-bezier(.3,1.3,.5,1)';
+      col.style.transition = REDUCE ? 'none' : 'transform .8s cubic-bezier(.22, 1, .36, 1)';
       cols.push(col);
     }
     mk('rect', { x: 24, y: -H / 2, width: n * W, height: 7, fill: '#000', opacity: 0.35 }, g);
@@ -998,7 +998,7 @@
             col.addEventListener('transitionend', () => {
               if (col.dataset.d !== String(dgt)) return;
               col.style.transition = 'none'; col.style.transform = 'translateY(' + (-dgt * H) + 'px)';
-              col.getBoundingClientRect(); col.style.transition = 'transform .8s cubic-bezier(.3,1.3,.5,1)';
+              col.getBoundingClientRect(); col.style.transition = 'transform .8s cubic-bezier(.22, 1, .36, 1)';
             }, { once: true });
           } else col.style.transform = 'translateY(' + (-dgt * H) + 'px)';
         });

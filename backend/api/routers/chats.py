@@ -16,8 +16,10 @@ from backend.api.services.chats import (
     chat_platform,
     chat_platforms,
     hh_dialog,
+    hide_chat,
     telegram_history,
     tg_dialog,
+    visible_chats,
 )
 from backend.api.services.headhunter import human_error, query_hh
 from backend.api.services.telegram_account import (
@@ -82,12 +84,16 @@ def get_chats(cursor: str = "", ctx: AppContext = Depends(get_ctx)) -> dict:
                 "Telegram", getattr(e, "detail", e)
             )
         return {
-            "items": items,
+            "items": visible_chats(ctx, items),
             "next": nxt,
             "errors": errors,
             "platforms": chat_platforms(ctx),
         }
-    return {"items": items, "next": nxt, "errors": errors}
+    return {
+        "items": visible_chats(ctx, items),
+        "next": nxt,
+        "errors": errors,
+    }
 
 
 _TG_AVATAR_DAYS = 7
@@ -250,4 +256,18 @@ def post_chat_leave(platform: str, chat_id: str) -> dict:
         "chat",
         HHChatRequest(action="leave", chat_id=int(chat_id)).model_dump_json(),
     )
+    return {"ok": True}
+
+
+@router.delete("/api/chats/{platform}/{chat_id}")
+def delete_chat(
+    platform: str,
+    chat_id: str,
+    time: str = "",
+    ctx: AppContext = Depends(get_ctx),
+) -> dict:
+    """Удалить чат из приложения (на hh сам диалог не покидаем — только
+    скрываем у себя; новый ответ работодателя вернёт его в список)."""
+    chat_platform(platform)
+    hide_chat(ctx, platform, chat_id, time)
     return {"ok": True}

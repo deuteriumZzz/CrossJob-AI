@@ -95,6 +95,33 @@ def test_chats_error_of_one_platform_does_not_hide_others(client, monkeypatch):
     assert [i["platform"] for i in out["items"]] == ["telegram"]
 
 
+def test_delete_chat_hides_it_and_new_message_brings_it_back(
+    client, monkeypatch
+):
+    (context.user_data_folder() / "hh").mkdir(exist_ok=True)
+    (context.user_data_folder() / "hh" / "resumes.json").write_text("[]")
+    item = dict(HH_ITEM)
+    monkeypatch.setattr(
+        chats_routes,
+        "query_hh",
+        lambda command, value="": {"items": [item], "next": ""},
+    )
+    monkeypatch.setattr(
+        chats_routes, "get_telegram_conversations", lambda ctx: []
+    )
+    assert [i["id"] for i in client.get("/api/chats").json()["items"]] == ["7"]
+    assert client.delete(
+        "/api/chats/headhunter/7", params={"time": item["time"]}
+    ).json() == {"ok": True}
+    assert client.get("/api/chats").json()["items"] == []
+
+    # работодатель написал позже — чат возвращается в список
+    item["time"] = "2026-12-23T12:00:00"
+    assert [i["id"] for i in client.get("/api/chats").json()["items"]] == ["7"]
+    # у площадки без чатов удалять нечего
+    assert client.delete("/api/chats/avito/1").status_code == 404
+
+
 def test_chat_actions_route_to_platform(client, monkeypatch):
     sent = []
     monkeypatch.setattr(

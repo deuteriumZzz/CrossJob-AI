@@ -96,6 +96,17 @@ class ResumeRewriteBody(BaseModel):
     vacancy: str = ""
 
 
+class ResumeInventBody(BaseModel):
+    kind: str = "primary"
+    mode: str = "auto"
+    answers: Any = ""
+    vacancy: str = ""
+    keywords: Any = ""
+    issues: Any = ""
+    quick_wins: Any = ""
+    verdict: str = ""
+
+
 class ResumeRebuildBody(BaseModel):
     kind: str = "primary"
     doc: Optional[dict] = None
@@ -167,6 +178,25 @@ def post_resume_rewrite(
 ) -> dict:
     """Переписать резюме по ответам (только факты из источника)."""
     return resume_studio.rewrite(ctx, body.kind, body.answers, body.vacancy)
+
+
+@router.post("/api/resume/invent")
+def post_resume_invent(
+    body: ResumeInventBody, ctx: AppContext = Depends(get_ctx)
+) -> dict:
+    """Режим агента: дополнить резюме правдоподобными фактами —
+    автоматически по пробелам аналитики или вручную по ответам."""
+    return resume_studio.invent(
+        ctx,
+        body.kind,
+        body.mode,
+        body.answers,
+        body.vacancy,
+        body.keywords,
+        body.issues,
+        body.quick_wins,
+        body.verdict,
+    )
 
 
 @router.post("/api/resume/rebuild")

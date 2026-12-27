@@ -14,7 +14,7 @@ html[data-src=sites][data-theme=dark]{
 }
 html[data-src=sites][data-theme=dark] .swb[data-src=sites].on{
   background:#3A2A14;color:#FFF4DF;
-  box-shadow:0 0 0 1px rgba(232,184,110,.55),0 4px 16px rgba(226,162,74,.28);
+  box-shadow:0 4px 12px rgba(0,0,0,.28);
 }
 html[data-src=sites][data-theme=dark] .swb[data-src=sites].on .swi{color:#F2C879}
 
@@ -24,12 +24,12 @@ html[data-src=sites][data-theme=dark] .swb[data-src=sites].on .swi{color:#F2C879
   background:#080c10;cursor:pointer;isolation:isolate;outline:none;
   font-family:var(--f);-webkit-tap-highlight-color:transparent;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 16px 40px rgba(0,0,0,.45);
-  animation:siCardIn .5s var(--spring);
+  animation:siCardIn .5s var(--ease);
 }
 @keyframes siCardIn{from{opacity:0;transform:translateY(10px) scale(.986)}}
 
 .si-stage{position:absolute;inset:0;display:block;outline:none}
-.si-stage:focus-visible{box-shadow:inset 0 0 0 2px var(--red);border-radius:26px}
+.si-stage:focus-visible{outline:2px solid var(--red);outline-offset:-2px;border-radius:26px}
 .si-root{position:absolute;inset:0}
 .si-root .si-svg{position:absolute;inset:0;width:100%;height:100%;display:block}
 .si-fallback{position:absolute;inset:0;display:grid;place-items:center;color:#B3AA98;font:600 13px var(--f)}

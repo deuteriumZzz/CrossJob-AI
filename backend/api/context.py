@@ -55,6 +55,9 @@ class AppContext:
         self.scheduler_thread: Optional[threading.Thread] = None
         self.daemon_started_at: Optional[str] = None
         self.agents: set[str] = set()  # запущены кнопкой: bot, form, mail
+        # Агенты, которых включил сам запуск площадок (например, чат-бот hh):
+        # остановка 24/7 выключает их, но не тронет запущенных вручную.
+        self.agents_auto: set[str] = set()
         self.run_now_thread: Optional[threading.Thread] = None
         # Кто ещё работает: прежняя площадка дописывает отклик, пока новая идёт.
         self.run_now_threads: dict[str, threading.Thread] = {}

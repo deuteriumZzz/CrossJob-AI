@@ -27,6 +27,7 @@ _COMMANDS = {"bump": {"name": "update-resumes", "args": {}}}
 _REPLY = {"name": "reply-chats", "args": {"reply_chat_bots_only": True}}
 _REPLY_RETRY = timedelta(minutes=30)
 _REPLY_LOCK = threading.Lock()  # кнопка и расписание не запустят двоих
+_TURN_LOCK = threading.RLock()  # тикер, ход hh и остановка не гоняются
 
 
 def load(config_dir: Path) -> dict[str, Any]:
@@ -196,55 +197,76 @@ def tick(
     continuous: Optional[Callable[[], tuple[bool, int]]] = None,
     room: Optional[Callable[[int], Optional[int]]] = None,
     turn: bool = False,
+    can_start: Optional[Callable[[], bool]] = None,
 ) -> Optional[str]:
-    task = planned(config_dir, session, now, continuous, room, turn)
-    if not task:
-        return None
-    name, limit = task
-    data = load(config_dir)
-    if name == "apply":
-        continuous_on, gap_minutes = continuous() if continuous else (False, 3)
-        slot = (
-            _continuous_slot(now, int(gap_minutes or 3))
-            if continuous_on
-            else _slot(data, now)
-        )
-        data["last_slot"] = f"{now:%Y-%m-%d}/{slot}"
-        save(config_dir, data)  # до запуска: дважды не отправим
-        # extra — значения из общего конфига, которых ещё нет в сохранённых
-        # параметрах (стиль письма до первого сохранения в интерфейсе).
-        # Сохранённые параметры главнее: они и есть выбор пользователя.
-        session.search(
-            config_dir,
-            {
-                **(extra or {}),
-                **data.get("params", {}),
-                "send": True,
-                "limit": limit,
-            },
-        )
-    else:
-        data[f"last_{name}"] = now.isoformat()
-        save(config_dir, data)
-        session.run(config_dir, {**_COMMANDS[name], "confirm": True})
-    session.scheduled = True
-    return name
+    with _TURN_LOCK:
+        if can_start is not None and not can_start():
+            return None
+        task = planned(config_dir, session, now, continuous, room, turn)
+        if not task:
+            return None
+        name, limit = task
+        data = load(config_dir)
+        if name == "apply":
+            continuous_on, gap_minutes = (
+                continuous() if continuous else (False, 3)
+            )
+            slot = (
+                _continuous_slot(now, int(gap_minutes or 3))
+                if continuous_on
+                else _slot(data, now)
+            )
+            data["last_slot"] = f"{now:%Y-%m-%d}/{slot}"
+            save(config_dir, data)  # до запуска: дважды не отправим
+            # extra — значения из общего конфига, которых ещё нет в сохранённых
+            # параметрах (стиль письма до первого сохранения в интерфейсе).
+            # Сохранённые параметры главнее: они и есть выбор пользователя.
+            session.search(
+                config_dir,
+                {
+                    **(extra or {}),
+                    **data.get("params", {}),
+                    "send": True,
+                    "limit": limit,
+                },
+            )
+        else:
+            data[f"last_{name}"] = now.isoformat()
+            save(config_dir, data)
+            session.run(config_dir, {**_COMMANDS[name], "confirm": True})
+        session.scheduled = True
+        return name
 
 
 def stop(session: Any) -> None:
     """Прерывает заход, начатый расписанием; начатое кнопкой не трогаем."""
-    if session.scheduled:
+    with _TURN_LOCK:
+        if session.scheduled:
+            session.scheduled = False
+            session.cancel()
+
+
+def cancel(session: Any) -> None:
+    """Жёстко останавливает любой текущий заход hh (в том числе ручной):
+    остановка 24/7 не должна оставлять работающий воркер."""
+    with _TURN_LOCK:
         session.scheduled = False
         session.cancel()
 
 
 def replies(
-    config_dir: Path, replier: Any, now: datetime, started: bool = True
+    config_dir: Path, replier: Any, now: datetime, started: Any = True
 ) -> None:
     """Держит запущенным reply-chats модуля, пока запущен агент чатов и
-    включено «Отвечать ботам»."""
+    включено «Отвечать ботам». started можно передать функцией — она
+    проверится под замком, чтобы остановка не разминулась с тикером."""
     with _REPLY_LOCK:
-        _replies(config_dir, replier, now, started)
+        _replies(
+            config_dir,
+            replier,
+            now,
+            started() if callable(started) else bool(started),
+        )
 
 
 def _replies(
@@ -295,7 +317,7 @@ def start(
             time.sleep(60)
             try:
                 if replier is not None:
-                    replies(config_dir, replier, datetime.now(), replying())
+                    replies(config_dir, replier, datetime.now(), replying)
                 if started():
                     tick(
                         config_dir,
@@ -304,6 +326,7 @@ def start(
                         extra() if extra else None,
                         continuous,
                         room,
+                        can_start=started,
                     )
                 watch(config_dir, load(config_dir), datetime.now(), send)
             except Exception as e:  # noqa: BLE001 — тикер не должен падать

@@ -143,7 +143,7 @@ export function mountFlow(root) {
   function letter(m) {
     const node = nodes.get(m.id), [x, y] = point(node, m.t, m.off), [x2, y2] = point(node, Math.min(1, m.t + .02), m.off);
     const s = m.size, turn = tall ? 0 : Math.max(-.5, Math.min(.5, Math.atan2(y2 - y, x2 - x)));
-    g.save(); g.translate(x, y); g.rotate(turn + Math.sin(m.t * 9 + m.off * 20) * .12);
+    g.save(); g.translate(x, y); g.rotate(turn);
     g.globalAlpha = Math.min(1, m.t * 7, (1 - m.t) * 7) * (hot && hot !== m.id ? .25 : 1);
     g.fillStyle = node.color; g.beginPath(); g.roundRect(-s, -s * .7, s * 2, s * 1.4, 2); g.fill();
     g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.1; g.beginPath(); g.moveTo(-s * .8, -s * .45); g.lineTo(0, s * .2); g.lineTo(s * .8, -s * .45); g.stroke();
@@ -158,12 +158,12 @@ export function mountFlow(root) {
   }
   function send(side) {
     const node = pick(side);
-    if (node) mail.push({ id: node.id, side, t: 0, off: (Math.random() - .5) * Math.min(.8, node.to.th / 30), size: 5 + Math.random() * 1.6, sp: .42 + Math.random() * .16 });
+    if (node) mail.push({ id: node.id, side, t: 0, off: (Math.random() - .5) * Math.min(.8, node.to.th / 30), size: 4.6 + Math.random() * 1.2, sp: .3 + Math.random() * .12 });
   }
 
   function frame(now) {
     raf = 0;
-    if (!root.isConnected || !seen) return;
+    if (!root.isConnected || !seen || document.hidden) return;
     const dt = Math.min(.05, (now - last) / 1000 || 0); last = now;
     const k = dur ? Math.min(1, (now - t0) / dur) : 1, e = 1 - Math.pow(1 - k, 4);
     nodes.forEach((n, id) => {
@@ -179,18 +179,19 @@ export function mountFlow(root) {
     nodes.forEach(ribbon);
     if (!REDUCE) {
       next -= dt;
-      if (next <= 0 && total.to && mail.length < 44) { send('in'); next = k < 1 ? .05 : .22; } // в начале — залп
+      if (next <= 0 && total.to && mail.length < 20) { send('in'); next = k < 1 ? .12 : .55; }
       let came = 0;
       mail = mail.filter(m => {
         m.t += dt * m.sp;
         if (m.t < 1) return true;
-        if (m.side === 'in') { came++; if (rings.length < 5) rings.push(0); }
+        if (m.side === 'in') came++;
         return false;
       });
+      if (came && rings.length < 2) rings.push(0);
       while (came--) send('out'); // долетело до счётчика — уходит к своему исходу
       mail.forEach(letter);
-      rings = rings.map(r => r + dt * 1.1).filter(r => r < 1);
-      rings.forEach(r => { g.strokeStyle = 'rgba(120,150,190,' + (.4 * (1 - r)).toFixed(3) + ')'; g.lineWidth = 1.5; g.beginPath(); g.arc(C[0], C[1], R + 3 + r * 26, 0, 7); g.stroke(); });
+      rings = rings.map(r => r + dt * .9).filter(r => r < 1);
+      rings.forEach(r => { g.strokeStyle = 'rgba(120,150,190,' + (.28 * (1 - r)).toFixed(3) + ')'; g.lineWidth = 1.4; g.beginPath(); g.arc(C[0], C[1], R + 3 + r * 20, 0, 7); g.stroke(); });
     }
     if (!REDUCE || k < 1) wake();
   }
@@ -208,5 +209,6 @@ export function mountFlow(root) {
   root.addEventListener('focusin', lit); root.addEventListener('focusout', lit);
   new ResizeObserver(() => { if (data && root.clientWidth && root.clientWidth !== W) { place(); dur = 0; wake(); } }).observe(root);
   new IntersectionObserver(([x]) => { seen = x.isIntersecting; if (seen) { last = 0; wake(); } }).observe(root);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { last = 0; wake(); } });
   return { update };
 }

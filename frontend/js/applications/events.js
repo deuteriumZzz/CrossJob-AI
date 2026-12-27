@@ -7,7 +7,7 @@ import { CH, SETTINGS_TAB, actOf, chatTaskOf, loadChats, loadForms } from './cha
 import { editAnswer, runForm, sendForm, saveAnswer } from './activity.js';
 import { AG } from './agent-branches.js';
 import { journalChat, openJournal } from './agent-feed.js';
-import { chatByKey, chatsListHtml, openNeed, renderChats } from './chat-list.js';
+import { chatByKey, chatsListHtml, deleteChat, openChatMenu, openNeed, renderChats } from './chat-list.js';
 import { closePane, openChat } from './chat-pane.js';
 import {
   applyAnyway, downloadIcs, findEntry, openDetail, post, prep, quiz, quizCheck, setFeedback,
@@ -27,6 +27,7 @@ export function onDocClick(e) {
     return;
   }
   const pick = (sel, fn) => { const n = target.closest(sel); if (n) { fn(n); return true; } return false; };
+  if (pick('[data-ah-chat-del]', n => deleteChat(n.dataset.ahChatDel))) return;
   if (pick('[data-ah-period]', n => setPeriod(n.dataset.ahPeriod))) return;
   if (pick('[data-ah-stage]', n => setStage(n.dataset.ahStage))) return;
   if (pick('[data-ah-fb]', n => setFeedback(n.dataset.ahFb))) return;
@@ -72,4 +73,12 @@ export function onDocInput(e) {
     if (list && fresh) list.innerHTML = fresh.innerHTML;
     return;
   }
+}
+
+export function onDocContextMenu(e) {
+  const item = e.target?.closest?.('#ahChatList .ah-chat-item');
+  const btn = item?.querySelector('[data-ah-chat]');
+  if (!btn) return;
+  const c = chatByKey(btn.dataset.ahChat);
+  if (c) openChatMenu(e, c);
 }

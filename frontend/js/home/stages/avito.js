@@ -1072,7 +1072,7 @@
           const t = mk('text', { x: -30.6 + w * 30.7, y: 9 + n * 34, 'text-anchor': 'middle', 'font-family': "'JetBrains Mono', 'PT Mono', ui-monospace, monospace", 'font-size': 26, 'font-weight': 700, fill: '#f3e2bd' }, col);
           t.textContent = n % 10;
         }
-        col.style.transition = REDUCE ? 'none' : 'transform .7s cubic-bezier(.3,1.35,.5,1)';
+        col.style.transition = REDUCE ? 'none' : 'transform .7s cubic-bezier(.22, 1, .36, 1)';
       }
     }
     const digits = String(val).padStart(3, '0');
@@ -1086,7 +1086,7 @@
         col.addEventListener('transitionend', () => {
           if (col.dataset.d !== String(dgt)) return;
           col.style.transition = 'none'; col.style.transform = 'translateY(' + (-dgt * 34) + 'px)';
-          col.getBoundingClientRect(); col.style.transition = 'transform .7s cubic-bezier(.3,1.35,.5,1)';
+          col.getBoundingClientRect(); col.style.transition = 'transform .7s cubic-bezier(.22, 1, .36, 1)';
         }, { once: true });
       } else col.style.transform = 'translateY(' + (-dgt * 34) + 'px)';
     });

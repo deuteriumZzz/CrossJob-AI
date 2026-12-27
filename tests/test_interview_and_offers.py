@@ -273,3 +273,149 @@ def test_interview_feedback_404s_with_clear_message_when_no_resume(
     )
     assert res.status_code == 404
     assert "резюме" in res.json()["detail"].lower()
+
+
+def test_interview_dialogue_start_answer_and_resume(client, monkeypatch):
+    ctx = context.get_ctx()
+    ctx.applied_log.record(
+        Job(
+            role="DevOps",
+            company="SberTech",
+            link="https://j/iv",
+            source="headhunter",
+            external_id="iv1",
+        ),
+        "",
+        "",
+        "applied",
+        8,
+        ["K8s", "CI/CD"],
+    )
+    body = {"source": "headhunter", "external_id": "iv1"}
+    starts = []
+    monkeypatch.setattr(
+        interview_routes,
+        "start_interview",
+        lambda resume, title, company, link, gaps, key: starts.append(
+            (title, company, gaps)
+        )
+        or "Расскажите про CI/CD.",
+    )
+    first = client.post("/api/interview/start", json=body).json()
+    assert first == {
+        "question": "Расскажите про CI/CD.",
+        "turns": [],
+        "done": False,
+        "index": 1,
+        "total": 8,
+    }
+    # повторный вход продолжает тот же диалог без нового вызова модели
+    assert client.post("/api/interview/start", json=body).json() == first
+    assert len(starts) == 1 and starts[0][2] == ["K8s", "CI/CD"]
+
+    calls = []
+    monkeypatch.setattr(
+        interview_routes,
+        "answer_interview",
+        lambda resume, title, company, link, gaps, history, question, answer, key: calls.append(
+            (list(history), question, answer)
+        )
+        or {
+            "verdict": "unknown",
+            "comment": "Ничего страшного.",
+            "better_answer": "Настройте пайплайн с линтером и тестами.",
+            "next_question": "Что такое Kubernetes?",
+            "done": False,
+        },
+    )
+    got = client.post(
+        "/api/interview/answer", json={**body, "answer": "Не знаю"}
+    ).json()
+    assert got["turn"] == {
+        "question": "Расскажите про CI/CD.",
+        "answer": "Не знаю",
+        "verdict": "unknown",
+        "comment": "Ничего страшного.",
+        "better_answer": "Настройте пайплайн с линтером и тестами.",
+    }
+    assert got["question"] == "Что такое Kubernetes?"
+    assert got["done"] is False and got["index"] == 2
+    assert calls[0] == ([], "Расскажите про CI/CD.", "Не знаю")
+
+    seen_history = []
+    monkeypatch.setattr(
+        interview_routes,
+        "answer_interview",
+        lambda resume, title, company, link, gaps, history, question, answer, key: seen_history.append(
+            list(history)
+        )
+        or {
+            "verdict": "partly",
+            "comment": "Верно, но без деталей.",
+            "better_answer": "Kubernetes управляет контейнерами.",
+            "next_question": "",
+            "done": True,
+        },
+    )
+    done = client.post(
+        "/api/interview/answer", json={**body, "answer": "Оркестратор"}
+    ).json()
+    assert done["done"] is True and done["question"] == ""
+    assert len(seen_history[0]) == 1
+    assert seen_history[0][0]["answer"] == "Не знаю"
+    assert (
+        client.post(
+            "/api/interview/answer", json={**body, "answer": "  "}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/interview/answer", json={**body, "answer": "ещё"}
+        ).status_code
+        == 409
+    )
+
+    # после завершённого диалога старт начинает заново
+    starts.clear()
+    restarted = client.post("/api/interview/start", json=body).json()
+    assert restarted["question"] == "Расскажите про CI/CD."
+    assert restarted["index"] == 1 and restarted["turns"] == []
+    assert len(starts) == 1
+
+    assert (
+        client.post(
+            "/api/interview/start",
+            json={"source": "headhunter", "external_id": "nope"},
+        ).status_code
+        == 404
+    )
+    ctx.applied_log.record(
+        Job(role="Dev", company="Co", source="headhunter", external_id="iv2"),
+        "",
+        "",
+        "applied",
+        8,
+        [],
+    )
+    assert (
+        client.post(
+            "/api/interview/answer",
+            json={
+                "source": "headhunter",
+                "external_id": "iv2",
+                "answer": "x",
+            },
+        ).status_code
+        == 400
+    )
+
+
+def test_interview_verdict_normalization():
+    from backend.interview.dialogue import normalize_verdict
+
+    assert normalize_verdict("right") == "right"
+    assert normalize_verdict("Не знаю") == "unknown"
+    assert normalize_verdict("частично верно") == "partly"
+    assert normalize_verdict("неверно") == "wrong"
+    assert normalize_verdict("что-то непонятное") == "partly"

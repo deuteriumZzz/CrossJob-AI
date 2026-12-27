@@ -4,6 +4,7 @@
 /* Настоящий агент: включается, когда страницу отдаёт наш сервер (/next):
    клик по сцене запускает настоящие отклики (не пробный поиск). */
 const AG = { run: 0, on: false, ready: false, image: '', events: [], ai: {} };
+let hhWatching = false; // сцена показывает ход hh из круга 24/7 (не ручной запуск)
 let hhCarefulStored = true;
 const AG_KEEP = ['experience', 'period', 'tempo', 'letter_always', 'letter_mode', 'letter_style', 'letter_tone', 'letter_contacts', 'letter_prompt', 'letter_own', 'letter_notes', 'letter_links', 'industry', 'metro', 'email_employer', 'min_salary', 'show_no_salary', 'fmt', 'emp', 'stop', 'city', 'city_any', 'reloc', 'excl', 'accr', 'mode', 'rules', 'rule_text', 'min_fit', 'title_only', 'skip_tests', 'labels', 'order_by', 'clr_block', 'clr_chat', 'clr_old', 'schedule', 'work_schedule_by_days', 'employment_values', 'search_fields', 'currency', 'professional_role_ids', 'employer_ids', 'excluded_employer_ids', 'date_from', 'date_to', 'no_magic', 'top_lat', 'bottom_lat', 'left_lng', 'right_lng', 'sort_point_lat', 'sort_point_lng'];
 // Настройки письма, которые правятся в листе «Сопроводительные письма».
@@ -67,13 +68,14 @@ const FIT_CLS = n => n >= 80 ? 'hi' : n >= 50 ? 'mid' : 'low';
 const fitBadge = ev => ev.fit == null ? '' : `<b class="fit ${FIT_CLS(ev.fit)}" title="Насколько вакансия подходит резюме">${ev.fit}%</b>`;
 
 function agentStop(message) {
-  AG.run++; AG.on = false;
+  AG.run++; AG.on = false; hhWatching = false;
   hhApi('cancel', {}).catch(() => {});
   Scene.note(false); Scene.set('pause');
   if (message) toast(message);
 }
 
 async function agentStart() {
+  hhWatching = false;
   if (!OB.resumes.length) return onboarding(0);
   const limit = Math.max(0, TODAY.limit - TODAY.base);
   if (!limit) {
@@ -87,7 +89,13 @@ async function agentStart() {
 
 // ход hh в круге 24/7: сцена показывает его так же, как запуск кнопкой
 function agentWatch() {
-  if (AG.ready && !AG.on) agentShow(() => hhApi('status'), true);
+  if (AG.ready && !AG.on) { hhWatching = true; agentShow(() => hhApi('status'), true); }
+}
+// 24/7 остановили — сейчас же гасим сцену, не дожидаясь следующего опроса hh
+function agentWatchStop() {
+  if (!hhWatching) return;
+  hhWatching = false;
+  if (AG.on) { AG.run++; AG.on = false; Scene.note(false); Scene.set('pause'); }
 }
 
 async function agentShow(first, quiet = false) {
@@ -116,7 +124,7 @@ async function agentShow(first, quiet = false) {
     while (run === AG.run && Scene.queue) await wait(500);
     await wait(2500); // дочитать последнюю
     if (run !== AG.run) return;
-    AG.on = false; Scene.set('pause');
+    AG.on = false; hhWatching = false; Scene.set('pause');
     loadToday();
     if (quiet) return;
     if (AG.events.length >= 20 && Scene.cut / AG.events.length >= .8) toast(`Отсеяно ${Scene.cut} из ${AG.events.length}: поправьте поисковые запросы — нажмите`, () => show('set'));
@@ -124,6 +132,6 @@ async function agentShow(first, quiet = false) {
   } catch (e) {
     if (run !== AG.run) return;
     if (!quiet) return agentStop(e.message);
-    AG.on = false; Scene.note(false); Scene.set('pause'); loadToday(); // ход круга ведёт сервер, отменять его нельзя
+    AG.on = false; hhWatching = false; Scene.note(false); Scene.set('pause'); loadToday(); // ход круга ведёт сервер, отменять его нельзя
   }
 }

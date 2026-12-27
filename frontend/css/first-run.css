@@ -2,7 +2,7 @@
 .cjw-wrap, .cjw-pill {
   --fr-bg: #13151B; --fr-raised: #1A1D26; --fr-line: rgba(255,255,255,.08); --fr-text: #F3F4F7;
   --fr-t2: #A2A8B6; --fr-t3: #818796; --fr-accent: #FF3B30; --fr-ok: #34D399; --fr-ease: cubic-bezier(.22,1,.36,1);
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: 'Golos Text', system-ui, sans-serif;
 }
 [data-theme="light"] .cjw-wrap, [data-theme="light"] .cjw-pill {
   --fr-bg: #FFFFFF; --fr-raised: #F3F4F7; --fr-line: rgba(20,20,40,.10); --fr-text: #14151A; --fr-t2: #555B68; --fr-t3: #676D82; --fr-ok: #059669;
@@ -36,7 +36,7 @@
 .cjw-card img { grid-row: span 2; }
 .cjw-card small { color: var(--fr-t3); font-size: 11px; }
 .cjw-card:hover { transform: translateY(-1px); }
-.cjw-card.on { border-color: var(--fr-accent); box-shadow: 0 0 0 3px rgba(255,59,48,.14); }
+.cjw-card.on { border-color: var(--fr-accent); }
 .cjw-row { display: flex; gap: 8px; }
 .cjw-input { flex: 1; min-width: 0; height: 42px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--fr-line); background: var(--fr-raised); color: var(--fr-text); font: inherit; font-size: 14px; }
 .cjw-input:focus { outline: none; border-color: var(--fr-accent); }

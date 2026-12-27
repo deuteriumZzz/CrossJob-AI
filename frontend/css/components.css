@@ -69,7 +69,8 @@ svg.i.ph [opacity]{opacity:.28}
 }
 .row.tap:focus-visible::before, .ar:focus-visible::before{
   background: var(--s2);
-  box-shadow: 0 0 0 2px var(--red);
+  outline: 2px solid var(--red);
+  outline-offset: 1px;
 }
 .lnk{ border-radius: 6px; }
 
@@ -91,7 +92,7 @@ svg.i.ph [opacity]{opacity:.28}
   border-radius: 8px;
   padding: 2px;
   background: rgba(255, 255, 255, .07);
-  transition: background .35s var(--spring), box-shadow .35s var(--spring), transform .35s var(--spring);
+  transition: background .35s var(--ease), box-shadow .35s var(--ease), transform .35s var(--ease);
 }
 .swb .swi .cj-brand { width: 20px; height: 20px; border-radius: 6px; }
 .swb .swi svg { width: 18px; height: 18px; }

@@ -61,7 +61,7 @@
   }, { capture: true, passive: true });
   function follow(st) {
     const now = st.daemon_running && st.now && st.now.cycle && st.now.source;
-    if (!now) return;
+    if (!now) { if (typeof agentWatchStop === 'function') agentWatchStop(); return; }
     if (now === 'headhunter') agentWatch();
     const home = document.getElementById('home');
     if (TAB[now] && Date.now() - seenAt >= AWAY_MS && !home.hidden && !stack.length) switchSrc(TAB[now]);

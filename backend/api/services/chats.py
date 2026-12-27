@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from datetime import datetime
 from typing import Optional
 
 from fastapi import HTTPException
@@ -13,6 +15,8 @@ from backend.api.services.telegram_account import (
     telegram_secrets,
     telegram_session_path,
 )
+from backend.contacts.telegram_conversations import TelegramConversations
+from backend.core.file_lock import state_file_lock
 from backend.core.logging import logger
 from backend.platforms.common import auth as platform_auth
 from backend.platforms.telegram.client import TelegramSourceClient
@@ -147,3 +151,68 @@ def chat_platform(platform: str) -> str:
     if platform not in _CHAT_ADAPTERS:
         raise HTTPException(404, "У этой площадки пока нет переписки")
     return platform
+
+
+# ── удалённые из приложения чаты ──────────────────────────────────────
+# Площадки отдают чаты заново при каждом запросе, поэтому удаление
+# храним локально: ключ «площадка:id» → время последнего сообщения на
+# момент удаления. Чат скрыт, пока новых сообщений (время новее) нет —
+# если работодатель напишет снова, чат вернётся в список.
+_HIDDEN_CHATS = "hidden_chats.json"
+
+
+def _hidden_path(ctx: AppContext):
+    return ctx.output_folder / _HIDDEN_CHATS
+
+
+def _read_hidden(ctx: AppContext) -> dict:
+    try:
+        data = json.loads(_hidden_path(ctx).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _timestamp(value: object) -> float:
+    try:
+        return datetime.fromisoformat(
+            str(value or "").replace("Z", "+00:00")
+        ).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def hide_chat(
+    ctx: AppContext, platform: str, chat_id: str, time: str = ""
+) -> None:
+    """Убрать чат из приложения; time — его последнее сообщение."""
+    path = _hidden_path(ctx)
+    key = f"{platform}:{chat_id}"
+    with state_file_lock(path):
+        data = _read_hidden(ctx)
+        data[key] = time or datetime.now().astimezone().isoformat(
+            timespec="seconds"
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8"
+        )
+    if platform == "telegram":
+        # локальную историю тоже чистим; из Telegram сам диалог не удаляем
+        TelegramConversations(
+            ctx.output_folder / "telegram_conversations.json"
+        ).delete(chat_id)
+
+
+def visible_chats(ctx: AppContext, items: list[dict]) -> list[dict]:
+    """Убирает удалённые чаты, но возвращает их при новом сообщении."""
+    hidden = _read_hidden(ctx)
+    if not hidden:
+        return items
+    out: list[dict] = []
+    for item in items:
+        key = f"{item.get('platform', '')}:{item.get('id', '')}"
+        stamp = hidden.get(key)
+        if stamp is None or _timestamp(item.get("time")) > _timestamp(stamp):
+            out.append(item)
+    return out

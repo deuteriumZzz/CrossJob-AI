@@ -14,7 +14,7 @@ html[data-src=getmatch][data-theme=dark]{
 }
 html[data-src=getmatch][data-theme=dark] .swb[data-src=getmatch].on{
   background:#463170;color:#F6F0FF;
-  box-shadow:0 0 0 1px rgba(183,147,244,.55),0 4px 16px rgba(142,106,214,.28);
+  box-shadow:0 4px 12px rgba(0,0,0,.28);
 }
 html[data-src=getmatch][data-theme=dark] .swb[data-src=getmatch].on .swi{color:#C9AFFF}
 
@@ -24,12 +24,12 @@ html[data-src=getmatch][data-theme=dark] .swb[data-src=getmatch].on .swi{color:#
   background:#090713;cursor:pointer;isolation:isolate;outline:none;
   font-family:var(--f);-webkit-tap-highlight-color:transparent;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 16px 40px rgba(0,0,0,.45);
-  animation:gmCardIn .5s var(--spring);
+  animation:gmCardIn .5s var(--ease);
 }
 @keyframes gmCardIn{from{opacity:0;transform:translateY(10px) scale(.986)}}
 
 .gm-stage{position:absolute;inset:0;display:block;outline:none}
-.gm-stage:focus-visible{box-shadow:inset 0 0 0 2px var(--red);border-radius:26px}
+.gm-stage:focus-visible{outline:2px solid var(--red);outline-offset:-2px;border-radius:26px}
 .gm-root{position:absolute;inset:0}
 .gm-root .gm-svg{position:absolute;inset:0;width:100%;height:100%;display:block}
 

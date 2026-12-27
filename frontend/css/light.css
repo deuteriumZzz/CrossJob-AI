@@ -67,8 +67,8 @@
 :where([data-theme=light]) .sh-btn:hover { border-color: rgba(20, 21, 35, .175); background: #F6F6F8; color: #14161A; }
 :where([data-theme=light]) .sh-btn.outline { border-color: rgba(20, 21, 35, .125); color: #212329; }
 :where([data-theme=light]) .sh-btn.outline:hover { background: #F9F9FA; }
-:where([data-theme=light]) .sh-btn.primary { box-shadow: 0 6px 18px rgba(255, 59, 48, .28), inset 0 1px 0 rgba(20, 21, 35, .275); }
-:where([data-theme=light]) .sh-btn.primary:hover { box-shadow: 0 8px 22px rgba(255, 59, 48, .34), inset 0 1px 0 rgba(20, 21, 35, .275); }
+:where([data-theme=light]) .sh-btn.primary { box-shadow: 0 6px 16px rgba(20, 21, 35, .16), inset 0 1px 0 rgba(20, 21, 35, .275); }
+:where([data-theme=light]) .sh-btn.primary:hover { box-shadow: 0 8px 20px rgba(20, 21, 35, .22), inset 0 1px 0 rgba(20, 21, 35, .275); }
 :where([data-theme=light]) .sh-btn.ghost { color: #505664; }
 :where([data-theme=light]) .sh-btn.ghost:hover { background: #F9F9FA; color: #14161A; }
 :where([data-theme=light]) .sh-btn.is-checking, :where([data-theme=light]) .sh-mini-btn.is-checking { color: #995F19; }
@@ -77,7 +77,7 @@
 :where([data-theme=light]) .sh-mini-btn:hover { background: #F4F5F7; color: #14161A; border-color: rgba(20, 21, 35, .2); }
 :where([data-theme=light]) .sh-provider { border: 1px solid rgba(20, 21, 35, .081); background: #FAFAFC; }
 :where([data-theme=light]) .sh-provider:hover { border-color: rgba(20, 21, 35, .175); background: #FFFFFF; }
-:where([data-theme=light]) .sh-provider.on { background: linear-gradient(180deg, rgba(99, 102, 241, .14), rgba(99, 102, 241, .05)), #FFFFFF; box-shadow: inset 0 0 0 1px rgba(99, 102, 241, .12), 0 4px 14px rgba(20, 21, 40, .04); }
+:where([data-theme=light]) .sh-provider.on { background: linear-gradient(180deg, rgba(99, 102, 241, .14), rgba(99, 102, 241, .05)), #FFFFFF; box-shadow: inset 0 0 0 1px rgba(20, 21, 35, .08), 0 4px 14px rgba(20, 21, 40, .04); }
 :where([data-theme=light]) .sh-prov-logo { background: #FAFAFB; border: 1px solid rgba(20, 21, 35, .075); }
 :where([data-theme=light]) .sh-prov-meta b { color: #14161A; }
 :where([data-theme=light]) .sh-prov-meta small { color: #666C7A; }
@@ -177,7 +177,7 @@
 :where([data-theme=light]) .sh-orbit-node { background: #FFFFFF; border: 1px solid rgba(20, 21, 35, .1); box-shadow: 0 4px 12px rgba(20, 21, 40, .066); }
 :where([data-theme=light]) .sh-orbit-node.on { border-color: rgba(20, 21, 35, .225); }
 :where([data-theme=light]) .sh-orbit-core { background: linear-gradient(180deg, #F8F8F9, #FFFFFF); border: 1px solid rgba(20, 21, 35, .125); color: #5F6574; box-shadow: inset 0 1px 0 rgba(20, 21, 35, .075), 0 10px 26px rgba(20, 21, 40, .077); }
-:where([data-theme=light]) .sh-cycle.is-on .sh-orbit-core { color: #D70C00; box-shadow: inset 0 1px 0 rgba(20, 21, 35, .088), 0 0 26px rgba(255, 59, 48, .22); }
+:where([data-theme=light]) .sh-cycle.is-on .sh-orbit-core { color: #D70C00; box-shadow: inset 0 1px 0 rgba(20, 21, 35, .088), 0 10px 26px rgba(20, 21, 40, .077); }
 :where([data-theme=light]) .sh-cycle-stats { color: #656B7A; }
 :where([data-theme=light]) .sh-cycle-stats b { color: #14161A; }
 :where([data-theme=light]) .sh-dist-total { border: 1px solid rgba(20, 21, 35, .075); background: #FAFAFC; }
@@ -228,8 +228,8 @@
 :where([data-theme=light]) .sh-ph-meter { background: rgba(20, 21, 35, .088); }
 :where([data-theme=light]) .aut-btn { border: 1px solid rgba(20, 21, 35, .112); background: #FCFCFC; color: #1A1C20; }
 :where([data-theme=light]) .aut-btn:hover { background: #F7F7F9; border-color: rgba(20, 21, 35, .2); color: #171717; }
-:where([data-theme=light]) .aut-btn.primary { box-shadow: 0 6px 18px rgba(255, 59, 48, .28), inset 0 1px 0 rgba(20, 21, 35, .275); }
-:where([data-theme=light]) .aut-btn.primary:hover { box-shadow: 0 8px 22px rgba(255, 59, 48, .36), inset 0 1px 0 rgba(20, 21, 35, .3); }
+:where([data-theme=light]) .aut-btn.primary { box-shadow: 0 6px 16px rgba(20, 21, 35, .16), inset 0 1px 0 rgba(20, 21, 35, .275); }
+:where([data-theme=light]) .aut-btn.primary:hover { box-shadow: 0 8px 20px rgba(20, 21, 35, .22), inset 0 1px 0 rgba(20, 21, 35, .3); }
 :where([data-theme=light]) .aut-btn.ghost { color: #505664; }
 :where([data-theme=light]) .aut-btn.ghost:hover { background: rgba(20, 21, 35, .075); color: #14161A; }
 :where([data-theme=light]) .aut-platform-gate-card { border-color: rgba(20, 21, 35, .094); background: radial-gradient(520px 220px at 92% -8%, rgba(127, 169, 155, .08), transparent 68%),
@@ -262,8 +262,8 @@
 :where([data-theme=light]) .ah-btn:hover { background: #F7F7F9; border-color: rgba(20, 21, 35, .2); color: #171717; }
 :where([data-theme=light]) .ah-btn.ghost { color: #505664; }
 :where([data-theme=light]) .ah-btn.ghost:hover { background: #FCFCFC; color: #14161A; }
-:where([data-theme=light]) .ah-btn.primary { box-shadow: 0 8px 22px rgba(255, 59, 48, .3), inset 0 1px 0 rgba(20, 21, 35, .275); }
-:where([data-theme=light]) .ah-btn.primary:hover { box-shadow: 0 10px 28px rgba(255, 59, 48, .38), inset 0 1px 0 rgba(20, 21, 35, .3); }
+:where([data-theme=light]) .ah-btn.primary { box-shadow: 0 8px 20px rgba(20, 21, 35, .18), inset 0 1px 0 rgba(20, 21, 35, .275); }
+:where([data-theme=light]) .ah-btn.primary:hover { box-shadow: 0 10px 24px rgba(20, 21, 35, .24), inset 0 1px 0 rgba(20, 21, 35, .3); }
 :where([data-theme=light]) .ah-chip { border: 1px solid rgba(20, 21, 35, .075); background: #FAFAFC; color: #5F6574; }
 :where([data-theme=light]) .ah-chip:hover { color: #14161A; border-color: rgba(20, 21, 35, .163); }
 :where([data-theme=light]) .ah-chip.on { color: #D71100; }
@@ -360,7 +360,7 @@
 :where([data-theme=light]) .ah-act-t b { color: #14161A; }
 :where([data-theme=light]) .ah-act-t small { color: #5F6575; }
 :where([data-theme=light]) .s-fill .ah-act-t small { color: #896302; }
-:where([data-theme=light]) .ah-shimmer { background: linear-gradient(90deg, #5F6575 0%, #14161A 40%, #5F6575 80%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; }
+:where([data-theme=light]) .ah-shimmer { color: #272C38; }
 :where([data-theme=light]) .ah-act-time { color: #5F6575; }
 :where([data-theme=light]) .ah-act.s-need .ah-ring .fg { stroke: #896302; }
 :where([data-theme=light]) .ah-act-chev { color: #5F6575; }
@@ -566,7 +566,7 @@
 :where([data-theme=light]) .ag-chip.is-on { background: color-mix(in srgb, var(--c) 9%, rgba(20, 21, 35, .037)); }
 :where([data-theme=light]) :root { --ink: #FFFFFF; --ink2: #E1DDD8; }
 /* cycle-core.css */
-:where([data-theme=light]) .cyc.is-on .cyc-core { box-shadow: 0 0 14px var(--red-glow), inset 0 1px 0 rgba(20, 21, 35, .375); }
+:where([data-theme=light]) .cyc.is-on .cyc-core { box-shadow: 0 4px 12px rgba(20, 21, 35, .18), inset 0 1px 0 rgba(20, 21, 35, .375); }
 :where([data-theme=light]) .cyc.is-on .cyc-core b { color: #171717; }
 :where([data-theme=light]) .cyc.is-on .cyc-t small { color: #177D3C; }
 /* вручную: цвета, которые в стилях заданы переменными */
@@ -589,3 +589,27 @@ html[data-src=getmatch][data-theme=light]{--red:#6C49BC;--red-h:#5A3D9D;--red-di
 :where([data-theme=light]) .ah-done small, :where([data-theme=light]) .ah-act-cv { color: #5F6575; }
 :where([data-theme=light]) .ah-done .page { fill: #fff; stroke: rgba(20, 21, 35, .25); }
 :where([data-theme=light]) .ah-done .ln { fill: rgba(20, 21, 35, .22); }
+
+/* ── приглашение и ИИ-собеседование в чате ── */
+:where([data-theme=light]) .ah-invite-txt { color: #4E5462; }
+:where([data-theme=light]) .ah-invite-link { color: #4C5AD6; text-decoration-color: rgba(76, 90, 214, .35); }
+:where([data-theme=light]) .ah-invite-link:hover { color: #2F3BB0; text-decoration-color: rgba(47, 59, 176, .65); }
+:where([data-theme=light]) .is-interview .ah-field .field { border-color: rgba(76, 90, 214, .25); }
+:where([data-theme=light]) .bw.iv .b { border: 1px solid rgba(76, 90, 214, .18); background: #FFFFFF; color: #1B1E25; }
+:where([data-theme=light]) .bw.iv .b-time { color: #666B79; }
+:where([data-theme=light]) .iv-fb p { color: #1B1E25; }
+:where([data-theme=light]) .iv-better { border: 1px solid rgba(76, 90, 214, .16); background: #F4F3FF; }
+:where([data-theme=light]) .iv-better b { color: #4C5AD6; }
+:where([data-theme=light]) .iv-better p { color: #272C38; }
+:where([data-theme=light]) .iv-v-right .iv-vlabel { color: #1A7856; }
+:where([data-theme=light]) .iv-v-partly .iv-vlabel { color: #896302; }
+:where([data-theme=light]) .iv-v-wrong .iv-vlabel { color: #D90E00; }
+:where([data-theme=light]) .iv-v-unknown .iv-vlabel { color: #4C5AD6; }
+
+/* ── контекстное меню чата ── */
+:where([data-theme=light]) .ah-ctx { border: 1px solid rgba(20, 21, 35, .09); background: #FFFFFF; box-shadow: 0 14px 36px rgba(20, 21, 40, .16); }
+:where([data-theme=light]) .ah-ctx-item { color: #1B1E25; }
+:where([data-theme=light]) .ah-ctx-item:hover, :where([data-theme=light]) .ah-ctx-item:focus-visible { background: rgba(20, 21, 35, .05); }
+:where([data-theme=light]) .ah-ctx-item.danger { color: #D90E00; }
+:where([data-theme=light]) .ah-ctx-item.danger svg { color: #D90E00; }
+:where([data-theme=light]) .ah-ctx-item.danger:hover, :where([data-theme=light]) .ah-ctx-item.danger:focus-visible { background: rgba(217, 14, 0, .08); color: #B80B00; }

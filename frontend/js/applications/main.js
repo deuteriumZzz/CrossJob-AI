@@ -10,7 +10,7 @@ import { openNeed } from './chat-list.js';
 import { buddy, kase } from './buddy.js';
 import { openChat } from './chat-pane.js';
 import { renderStats } from './home-promo.js';
-import { onDocClick, onDocInput } from './events.js';
+import { onDocClick, onDocContextMenu, onDocInput } from './events.js';
 import './kase-settings.js';
 import './linkedin-agent.js';
 import { announce } from './crew.js';
@@ -21,6 +21,7 @@ function watchTree() {
 }
 
 document.addEventListener('click', onDocClick);
+document.addEventListener('contextmenu', onDocContextMenu);
 document.addEventListener('input', onDocInput);
 ACT.analytics = openLayer;
 ONSHOW.stats = renderStats;

@@ -2,7 +2,9 @@
 <meta charset="utf-8">
 <title>Шаг «Resume» LinkedIn: копия живой разметки 24.12.2026</title>
 <!-- #fail: загрузка сорвалась, отмечено старое резюме;
-     #plain: имя файла не в кружке, а рядом (так у части вакансий) -->
+     #plain: имя файла не в кружке, а рядом (так у части вакансий);
+     #saved: в профиле уже два резюме, отмечено старое, наше лежит рядом;
+     #locked: кнопки загрузки нет, выбрать можно только сохранённое -->
 <h2>Easy Apply</h2>
 <dialog data-testid="dialog" open>
   <p>Resume</p>
@@ -35,4 +37,14 @@ function pick() {
   };
 }
 idle();
+if (location.hash === '#saved') {
+  const old = document.createElement('div');
+  old.innerHTML = '<p>old_resume.pdf</p><p>09/01/2026</p>';
+  const r = document.createElement('input');
+  r.type = 'radio'; r.name = 'r'; r.setAttribute('aria-label', 'old_resume.pdf'); r.checked = true;
+  old.append(r);
+  document.querySelector('[name=r]').checked = false;
+  document.getElementById('list').append(old);
+}
+if (location.hash === '#locked') up.innerHTML = '';
 </script>

@@ -29,10 +29,10 @@
   cursor: pointer;
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
-  box-shadow: 0 0 18px rgba(48, 212, 108, .25);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, .35);
   animation: cvEnv 1.8s ease-in-out infinite;
 }
-@keyframes cvEnv { 50% { box-shadow: 0 0 26px rgba(48, 212, 108, .45); transform: translateY(-1px); } }
+@keyframes cvEnv { 50% { box-shadow: 0 8px 22px rgba(0, 0, 0, .45); transform: translateY(-1px); } }
 
 @media (max-width: 720px) {
   .cv-env { right: 8px; top: 36px; padding: 5px 8px; font-size: 10px; }
@@ -90,7 +90,7 @@
 
 /* меловая бирка на мусорном баке */
 .cvh-cut { fill: #ffb3b8; }
-.cvh-tag { transform-origin: 760px 566px; transform: rotate(-5deg); transition: transform .35s cubic-bezier(.3, 1.6, .5, 1); }
+.cvh-tag { transform-origin: 760px 566px; transform: rotate(-5deg); transition: transform .35s cubic-bezier(.22, 1, .36, 1); }
 
 @media (prefers-reduced-motion: reduce) {
   .cvh-tag { transition: none; }

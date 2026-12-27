@@ -6,11 +6,11 @@
 
 /* выбор из двух с подписями (переписка hh) */
 #set .sh-choice2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-#set .sh-choice { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; text-align: left; border-radius: 12px; border: 1px solid var(--sh-line); background: var(--sh-bg-soft); color: var(--sh-text); cursor: pointer; transition: border-color .2s var(--sh-ease), background .2s var(--sh-ease), transform .2s var(--sh-spring); }
+#set .sh-choice { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; text-align: left; border-radius: 12px; border: 1px solid var(--sh-line); background: var(--sh-bg-soft); color: var(--sh-text); cursor: pointer; transition: border-color .2s var(--sh-ease), background .2s var(--sh-ease), transform .2s var(--sh-ease); }
 #set .sh-choice small { color: var(--sh-text-3); line-height: 1.35; }
 #set .sh-choice:hover { background: var(--sh-hover); }
 #set .sh-choice:active { transform: scale(.98); }
-#set .sh-choice.on { border-color: var(--sh-accent); box-shadow: inset 0 0 0 1px var(--sh-accent); }
+#set .sh-choice.on { border-color: var(--sh-accent); }
 #set .sh-choice:focus-visible { outline: 2px solid var(--sh-accent); outline-offset: 2px; }
 @media (max-width: 560px) { #set .sh-choice2 { grid-template-columns: 1fr; } }
 
@@ -46,7 +46,7 @@
 #set .sh-map-circle {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none;
   border: 2px solid var(--sh-accent); background: color-mix(in srgb, var(--sh-accent) 14%, transparent);
-  transition: width .25s var(--sh-spring), height .25s var(--sh-spring);
+  transition: width .25s var(--sh-ease), height .25s var(--sh-ease);
 }
 #set .sh-near-map.off .sh-map-circle { opacity: .35; }
 #set .sh-map-pin {
@@ -74,7 +74,7 @@
   background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
   background-size: 12px 1.5px, 12px 1.5px, 1.5px 12px, 1.5px 12px;
   background-position: 0 0, 0 100%, 0 0, 100% 0;
-  transition: transform .3s var(--sh-spring), box-shadow .3s var(--sh-ease), background-color .2s;
+  transition: transform .3s var(--sh-ease), box-shadow .3s var(--sh-ease), background-color .2s;
 }
 :is(#set, .sh-embed) .sh-drop.has { background-image: none; border: 1px solid var(--sh-line); }
 :is(#set, .sh-embed) .sh-drop.sm { padding: 10px 14px; }
@@ -87,7 +87,7 @@ body.sh-dragging :is(#set, .sh-embed) .sh-drop { background-image:
 body.sh-dragging :is(#set, .sh-embed) .sh-drop.near {
   opacity: 1; transform: translateY(-3px) scale(1.015);
   background-color: color-mix(in srgb, var(--sh-accent) 9%, var(--sh-bg-soft));
-  box-shadow: 0 10px 30px color-mix(in srgb, var(--sh-accent) 28%, transparent);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .32);
 }
 :is(#set, .sh-embed) .sh-drop-doc { position: relative; flex: none; width: 34px; height: 41px; overflow: hidden; border-radius: 4px; }
 :is(#set, .sh-embed) .sh-doc { width: 34px; height: 41px; fill: none; stroke: var(--sh-text-3); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -104,7 +104,7 @@ body.sh-dragging :is(#set, .sh-embed) .sh-drop.near {
 :is(#set, .sh-embed) .sh-drop.done .sh-drop-ring circle { stroke-dashoffset: 0; }
 :is(#set, .sh-embed) .sh-drop.done .sh-drop-ring path { animation: shTick .35s .1s var(--sh-ease) forwards; }
 @keyframes shTick { to { stroke-dashoffset: 0; } }
-:is(#set, .sh-embed) .sh-drop.dropped .sh-drop-doc, :is(#set, .sh-embed) .sh-drop.done .sh-drop-doc { animation: shDropIn .55s var(--sh-spring); }
+:is(#set, .sh-embed) .sh-drop.dropped .sh-drop-doc, :is(#set, .sh-embed) .sh-drop.done .sh-drop-doc { animation: shDropIn .55s var(--sh-ease); }
 @keyframes shDropIn {
   0% { transform: translateY(-16px) scale(.9); opacity: .4; }
   60% { transform: translateY(0) scale(1.08, .9); opacity: 1; }
@@ -128,10 +128,10 @@ body.sh-dragging :is(#set, .sh-embed) .sh-drop.near {
 :is(#set, .sh-embed) .sh-file { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--sh-line); color: var(--sh-text-3); }
 :is(#set, .sh-embed) .sh-file span { flex: 1; min-width: 0; color: var(--sh-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(#set, .sh-embed) .sh-file small { margin-left: 8px; color: var(--sh-text-3); }
-:is(#set, .sh-embed) .sh-icon-btn.confirm { color: #F87171; box-shadow: inset 0 0 0 1px #F87171; }
+:is(#set, .sh-embed) .sh-icon-btn.confirm { color: #F87171; border-color: #F87171; }
 :is(#set, .sh-embed) .sh-ai-read.on { animation: shSugIn .25s var(--sh-ease) both; }
 :is(#set, .sh-embed) .sh-ai-name { font-weight: 560; color: var(--sh-text); margin-bottom: 8px; }
-:is(#set, .sh-embed) .sh-ai-read .sh-tag, #shOverlay .sh-ai-read .sh-tag, :is(#set, .sh-embed) .sh-drawer-body .sh-tag[style*="--i"] { animation: shChipIn .3s calc(var(--i, 0) * 45ms) var(--sh-spring) both; }
+:is(#set, .sh-embed) .sh-ai-read .sh-tag, #shOverlay .sh-ai-read .sh-tag, :is(#set, .sh-embed) .sh-drawer-body .sh-tag[style*="--i"] { animation: shChipIn .3s calc(var(--i, 0) * 45ms) var(--sh-ease) both; }
 @keyframes shChipIn { from { opacity: 0; transform: translateY(6px) scale(.9); } }
 :is(#set, .sh-embed) .sh-resume-text { margin-top: 14px; white-space: pre-wrap; font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--sh-text-3); max-height: 60vh; overflow: auto; }
 .sh-toast-btn { pointer-events: auto; margin-left: 10px; padding: 3px 10px; border: 1px solid rgba(255, 255, 255, .25); border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
@@ -149,7 +149,7 @@ body.sh-dragging :is(#set, .sh-embed) .sh-drop.near {
 #set .sh-link:focus-visible { outline: 2px solid var(--sh-accent); outline-offset: 2px; border-radius: 3px; }
 #set .sh-gf-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 #set .sh-gf { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 11px; border: 1px solid var(--sh-line); color: var(--sh-text-3); cursor: help;
-  animation: shChipIn .32s var(--sh-spring) both; }
+  animation: shChipIn .32s var(--sh-ease) both; }
 #set .sh-gf:nth-child(2) { animation-delay: .04s; }
 #set .sh-gf:nth-child(3) { animation-delay: .08s; }
 #set .sh-gf:nth-child(4) { animation-delay: .12s; }
@@ -164,11 +164,11 @@ body.sh-dragging :is(#set, .sh-embed) .sh-drop.near {
 #set .sh-xq-line > svg { color: #7D84A6; flex: none; }
 #set .sh-xq-cap { margin-right: 2px; }
 #set .sh-xq { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--sh-line); color: var(--sh-text);
-  animation: shChipIn .32s var(--sh-spring) both; animation-delay: calc(var(--i) * 60ms); }
+  animation: shChipIn .32s var(--sh-ease) both; animation-delay: calc(var(--i) * 60ms); }
 #set .sh-xq.main { border-color: rgba(34, 197, 94, .45); background: rgba(34, 197, 94, .1); color: #22C55E; font-weight: 600; }
 #set .sh-xq-arrow { opacity: .5; }
 #set .sh-xq-note { flex-basis: 100%; padding-left: 20px; opacity: .8; }
 @media (prefers-reduced-motion: reduce) { #set .sh-xq { animation: none; } }
 
 /* L17: анкета о себе */
-#set .sh-from-resume, .sh-from-resume { margin-left: 8px; padding: 2px 7px; border-radius: 999px; border: 1px solid rgba(167, 139, 250, .4); color: #C4B5FD; font: 600 11px/1.2 Inter, system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+#set .sh-from-resume, .sh-from-resume { margin-left: 8px; padding: 2px 7px; border-radius: 999px; border: 1px solid rgba(167, 139, 250, .4); color: #C4B5FD; font: 600 11px/1.2 'Golos Text', system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; }

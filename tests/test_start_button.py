@@ -241,7 +241,9 @@ def test_hh_start_turns_on_chat_agent(client, monkeypatch):
     client.post("/api/agents/bot/stop")
     client.post("/api/daemon/start")
     client.post("/api/daemon/stop")
-    assert replied == [True, False, True] and context.agent_on("bot")
+    assert replied == [True, False, True, False] and not context.agent_on(
+        "bot"
+    )
 
     client.post("/api/agents/bot/stop")
     runs.hh_schedule.save(hh, {"apply": False, "reply": True})
@@ -249,3 +251,25 @@ def test_hh_start_turns_on_chat_agent(client, monkeypatch):
     client.post("/api/daemon/stop")
     assert not context.agent_on("bot")
     assert len(searched) == 3
+
+
+def test_manual_chat_agent_survives_daemon_stop(client, monkeypatch):
+    """Агент чатов, запущенный своей кнопкой, остаётся после остановки 24/7;
+    выключается только тот, которого включил сам запуск площадок."""
+    replied = []
+    monkeypatch.setattr(
+        runs.hh_schedule,
+        "replies",
+        lambda folder, replier, now, on=True: replied.append(on),
+    )
+    monkeypatch.setattr(runs.provider_chain, "load", lambda folder: ["ai"])
+    monkeypatch.setattr(runs.Scheduler, "run_forever", lambda self: None)
+    hh = runs.user_data_folder() / "hh"
+    hh.mkdir(exist_ok=True)
+    (hh / "resumes.json").write_text("[]")
+    runs.hh_schedule.save(hh, {"apply": True, "reply": True})
+    assert client.post("/api/agents/bot/start").json() == {"running": True}
+    client.post("/api/daemon/start")
+    client.post("/api/daemon/stop")
+    assert context.agent_on("bot")
+    assert replied == [True, True]  # ручной запуск и запуск вместе с hh

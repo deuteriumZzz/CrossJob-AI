@@ -42,8 +42,19 @@ function eachCopy(entry, fn) {
   [AH.data.applications || [], AH.data.skipped_recent || []].forEach(list => list.forEach(e => { if (sameEntry(e, entry)) fn(e); }));
 }
 
-// этап, собеседование и оценка — одни и те же в шторке отклика и в чате
-export function appBlock(entry) {
+// этап, собеседование и оценка — одни и те же в шторке отклика, в чате и в режиме подготовки
+export function interviewSection(entry) {
+  return '<div class="ah-d-section ah-iv"><span class="ah-cap">СОБЕСЕДОВАНИЕ</span>' +
+    '<div class="ah-iv-row"><input type="datetime-local" id="ahIvAt" aria-label="Дата и время собеседования">' +
+    '<button type="button" class="ah-btn outline" data-ah-action="ics">' + icon('clock', 14) + '<span>В календарь</span></button></div>' +
+    (entry.interview_prep
+      ? '<details class="ah-d-letter" open><summary>' + icon('spark', 14) + ' Подготовка к собеседованию</summary><p>' + esc(entry.interview_prep) + '</p></details>'
+      : '<button type="button" class="ah-btn outline w" data-ah-action="prep">' + icon('spark', 14) + '<span>Подготовиться с ИИ</span></button>') +
+    '<button type="button" class="ah-btn outline w" data-ah-action="quiz">' + icon('chat', 14) + '<span>Тренажёр вопросов</span></button><div id="ahQuiz" class="ah-quiz"></div>' +
+    '</div>';
+}
+
+export function appBlock(entry, compact) {
   const isSkipped = String(entry.status || '').startsWith('skipped');
   const si = Math.max(0, STAGES.findIndex(s => s[0] === (entry.stage || '')));
   const stage = isSkipped ? '' : '<div class="ah-d-section"><span class="ah-cap">ЭТАП</span>' +
@@ -57,14 +68,8 @@ export function appBlock(entry) {
       : '<button type="button" class="' + (v === 'should_apply' ? 'on good' : '') + '" data-ah-fb="should_apply">Стоило</button>' +
         '<button type="button" class="' + (v === 'should_skip' ? 'on bad' : '') + '" data-ah-fb="should_skip">Лишний</button>') +
     '</div><div class="ah-d-stage-hint">ИИ учтёт отметку, когда будет оценивать следующие вакансии.</div></div>';
-  const interview = entry.stage === 'interview' ? '<div class="ah-d-section ah-iv"><span class="ah-cap">СОБЕСЕДОВАНИЕ</span>' +
-    '<div class="ah-iv-row"><input type="datetime-local" id="ahIvAt" aria-label="Дата и время собеседования">' +
-    '<button type="button" class="ah-btn outline" data-ah-action="ics">' + icon('clock', 14) + '<span>В календарь</span></button></div>' +
-    (entry.interview_prep
-      ? '<details class="ah-d-letter" open><summary>' + icon('spark', 14) + ' Подготовка к собеседованию</summary><p>' + esc(entry.interview_prep) + '</p></details>'
-      : '<button type="button" class="ah-btn outline w" data-ah-action="prep">' + icon('spark', 14) + '<span>Подготовиться с ИИ</span></button>') +
-    '<button type="button" class="ah-btn outline w" data-ah-action="quiz">' + icon('chat', 14) + '<span>Тренажёр вопросов</span></button><div id="ahQuiz" class="ah-quiz"></div>' +
-    '</div>' : '';
+  // в чате подготовка к собеседованию — отдельный ИИ-диалог, а не полотно текста
+  const interview = entry.stage === 'interview' && !compact ? interviewSection(entry) : '';
   return stage + interview + fb;
 }
 
@@ -100,7 +105,7 @@ export function openDetail(entry) {
 
 function refreshDetail() {
   const box = document.getElementById('ahDetail');
-  if (box && AH.openEntry) box.innerHTML = box.dataset.compact ? appBlock(AH.openEntry) : detailBody(AH.openEntry);
+  if (box && AH.openEntry) box.innerHTML = box.dataset.compact ? appBlock(AH.openEntry, true) : detailBody(AH.openEntry);
 }
 
 export async function post(url, body) {

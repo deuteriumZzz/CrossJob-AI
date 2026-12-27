@@ -31,7 +31,7 @@ export function kase(mood, label) {
 /* Семья агентов: у каждого своё тело, костюм и рабочая анимация, лицо общее с Кейсом (глаза следят за курсором,
    моргают, щёки). Кейс — чаты, Сыщик — поиск вакансий, Планшет — анкеты, Почтальон — письма HR. Классы частей те же,
    что у Кейса (k-all, k-open, k-pupils, k-shut, k-z…), поэтому сон, радость, испуг и взгляд работают у всех. */
-export const BUDDY = { bot: 'Кейс', search: 'Сыщик', form: 'Планшет', mail: 'Почтальон', linkedin: 'Линк', fix: 'Механик' };
+export const BUDDY = { bot: 'Кейс', search: 'Сыщик', form: 'Планшет', recruit: 'Рекрутёр', mail: 'Почтальон', linkedin: 'Линк', fix: 'Механик', hr: 'Интервьюер' };
 
 function face(cx, cy, ring) {
   const o = ring ? ' stroke="' + ring + '" stroke-width=".8"' : '';
@@ -60,6 +60,21 @@ const BODY = {
     '<g class="k-specs"><circle cx="15.5" cy="28.5" r="4.7" fill="none" stroke="#3D3191" stroke-width="1.3"/><circle cx="28.5" cy="28.5" r="4.7" fill="none" stroke="#3D3191" stroke-width="1.3"/><path d="M20.2 28.1q1.8-1.2 3.6 0" stroke="#3D3191" stroke-width="1.2" fill="none"/></g>' +
     '<rect x="18.5" y="4.4" width="7" height="3.6" rx="1.6" fill="none" stroke="#3D3191" stroke-width="1.4"/><rect x="15" y="6.2" width="14" height="6.4" rx="2.2" fill="#3D3191"/>' + SWEAT +
     '<g class="k-pencil"><rect x="36.4" y="14.5" width="3.2" height="15" rx="1" fill="#FFC861" transform="rotate(24 38 22)"/><path d="M33.6 28.4l-.9 3.6 2.8-2z" fill="#1B1712"/></g></g>',
+  // Рекрутёр: серьёзный HR в костюме с галстуком, но в нашем «квадратном» мультяшном стиле
+  recruit: grad('budT', '#9A4064', '#5B213F') + ZZ + '<g class="k-all">' +
+    '<rect x="4.6" y="27.6" width="34.8" height="16.4" rx="7.6" fill="url(#budT)"/>' +
+    '<path d="M15.8 27.8l6.2 8.4 6.2-8.4z" fill="#FFF8F1"/>' +
+    '<path d="M15 28l4.2 6.8-5.4-1.3-1.5-5zM29 28l-4.2 6.8 5.4-1.3 1.5-5z" fill="#B25F84" opacity=".72"/>' +
+    '<g class="k-tie"><path d="M20.6 29.8h2.8l.7 2.3-2.1 6.6-2.1-6.6z" fill="#FFC861" stroke="#C98A1B" stroke-width=".5" stroke-linejoin="round"/></g>' +
+    '<rect x="30.3" y="35" width="4.6" height="2.8" rx=".9" fill="#FFF8F1" opacity=".92" transform="rotate(-5 32.6 36.4)"/>' +
+    '<rect x="8.6" y="4.6" width="26.8" height="25.2" rx="7.8" fill="#F8CBA6"/>' +
+    face(22, 19.8) +
+    '<path d="M8.6 17.2V12.4C8.6 7.6 13.7 4.6 22 4.6s13.4 3 13.4 7.8v4.8h-3.8V14c-2.7-1.9-5.9-2.8-9.6-2.8s-6.9.9-9.6 2.8v3.2z" fill="#2E2945"/>' +
+    '<path d="M15.6 9.4q5.2-2.2 10.2.2" stroke="#4A4268" stroke-width="1.3" stroke-linecap="round" fill="none"/>' +
+    '<path d="M14.8 14.7q3.3-.7 6.1.1M23.1 14.8q2.8-.8 6.1-.1" stroke="#2E2945" stroke-width="1.5" stroke-linecap="round" fill="none"/>' +
+    SWEAT +
+    '<g class="k-mag"><path d="M6.6 36.3L11 40.9" stroke="#3E172D" stroke-width="3.6" stroke-linecap="round"/><path d="M6.6 36.3L11 40.9" stroke="#FFC861" stroke-width="1.8" stroke-linecap="round"/><circle cx="9.8" cy="39.6" r="2.4" fill="#F8CBA6" stroke="#C98E68" stroke-width=".6"/><circle cx="2" cy="32.2" r="5.8" fill="rgba(190,220,255,.32)" stroke="#E6EDF5" stroke-width="2"/><circle cx="2" cy="32.2" r="5.8" fill="none" stroke="#FFC861" stroke-width=".9" opacity=".55"/><path class="k-mag-glint" d="M-.8 30.5a3.1 3.1 0 0 1 2.5-2.2" stroke="#fff" stroke-width="1.4" fill="none" stroke-linecap="round"/></g>' +
+    '</g>',
   // Почтальон: конверт в фуражке, внутри — самолётик
   mail: grad('budM', '#FFF4EA', '#EBCDB8') + ZZ + '<g class="k-all"><path class="k-plane" d="M17 22l10-4.6-3.2 9.4-2.6-2.8z" fill="#fff" stroke="#C9C2B8" stroke-width=".8" stroke-linejoin="round"/>' +
     '<rect x="5" y="15" width="34" height="25" rx="5" fill="url(#budM)"/><path class="k-flap" d="M5.6 16.4L22 25.6l16.4-9.2z" fill="#F6DAC6" stroke="#D6A688" stroke-width="1.1" stroke-linejoin="round"/>' + face(22, 31) +
@@ -78,13 +93,23 @@ const BODY = {
     '<path class="k-rag" d="M22.4 34.6l.5-3 1.6 1 1.4-1.2.4 3.4z" fill="#E4572E"/>' + face(20.5, 22.5) +
     '<g fill="#1F2126"><path d="M9.2 26.4q2.2-1.4 3.6.2 1.5 1.8-.6 2.7-2.9.7-3.6-.7-.4-1.3.6-2.2z" opacity=".66"/><path d="M26.4 13.9q2.4-.6 4 .9" fill="none" stroke="#1F2126" stroke-width="1.3" stroke-linecap="round" opacity=".32"/><path d="M12.8 29.6l.5 2.1" stroke="#1F2126" stroke-width="1" stroke-linecap="round" opacity=".45"/><ellipse cx="31.6" cy="17.6" rx="2" ry="1.3" transform="rotate(-24 31.6 17.6)" opacity=".42"/><circle cx="34" cy="20" r=".7" opacity=".4"/><ellipse cx="10.6" cy="36.4" rx="2.2" ry="1.3" transform="rotate(18 10.6 36.4)" opacity=".5"/><circle cx="28.6" cy="37.4" r="1" opacity=".45"/></g>' +
     '<g class="k-cap"><path d="M7.4 13.4Q8.4 4.4 20 4.4t12.2 9z" fill="#F08A24"/><path d="M20 4.4v9" stroke="#C46610" stroke-width="1" opacity=".4"/><path d="M3 13.6h24.5" stroke="#B4570F" stroke-width="2.6" stroke-linecap="round"/><path d="M15.2 7.4l2.4-1.4 2.4 1.4v2.8l-2.4 1.4-2.4-1.4z" fill="#F4F5F7"/><circle cx="17.6" cy="8.8" r="1.1" fill="#B4570F"/><ellipse cx="26.6" cy="9.6" rx="1.9" ry="1.1" transform="rotate(38 26.6 9.6)" fill="#1F2126" opacity=".4"/></g>' +
-    '<g class="k-wrench"><path d="M38 33.4l1-10.6" stroke="#5E6875" stroke-width="4.4" stroke-linecap="round"/><path d="M38 33.2l1-10.2" stroke="#C9D1DB" stroke-width="2.6" stroke-linecap="round"/><path d="M36.3 24.4a4.9 4.9 0 0 1-.6-8.3l.9 4.2 3 1.1 2.6-2.1.4-4a4.9 4.9 0 0 1-1.6 9.3z" fill="#C9D1DB" stroke="#5E6875" stroke-width=".9" stroke-linejoin="round"/><circle cx="38" cy="33.2" r="3.3" fill="#FFC861" stroke="#C98A1B" stroke-width=".8"/><path d="M36.4 32.4h3M36.4 34h2.6" stroke="#C98A1B" stroke-width=".7" stroke-linecap="round"/></g>' + SWEAT + '</g>'
+    '<g class="k-wrench"><path d="M38 33.4l1-10.6" stroke="#5E6875" stroke-width="4.4" stroke-linecap="round"/><path d="M38 33.2l1-10.2" stroke="#C9D1DB" stroke-width="2.6" stroke-linecap="round"/><path d="M36.3 24.4a4.9 4.9 0 0 1-.6-8.3l.9 4.2 3 1.1 2.6-2.1.4-4a4.9 4.9 0 0 1-1.6 9.3z" fill="#C9D1DB" stroke="#5E6875" stroke-width=".9" stroke-linejoin="round"/><circle cx="38" cy="33.2" r="3.3" fill="#FFC861" stroke="#C98A1B" stroke-width=".8"/><path d="M36.4 32.4h3M36.4 34h2.6" stroke="#C98A1B" stroke-width=".7" stroke-linecap="round"/></g>' + SWEAT + '</g>',
+  // Интервьюер: синий пиджак с воротником, планшет с вопросами и облачко «?» над плечом
+  hr: grad('budH', '#7C8CFF', '#3D46B8') + ZZ + '<g class="k-all"><rect x="5" y="12" width="34" height="28" rx="9" fill="url(#budH)"/>' +
+    '<path d="M16.6 12l4 5.2 4-5.2" fill="none" stroke="#E7EAFF" stroke-width="1.8" stroke-linejoin="round"/><path d="M20.6 17.2l-1.2 5.2M20.6 17.2l1.2 5.2" stroke="#E7EAFF" stroke-width="1.3" stroke-linecap="round"/>' +
+    face(19, 24) + '<rect x="8" y="33.5" width="6" height="3.6" rx="1" fill="#FFC861"/><path d="M9.2 35.3h3.6" stroke="#B67C12" stroke-width=".8" stroke-linecap="round"/>' +
+    '<g class="k-sheet"><rect x="29.5" y="26.5" width="12" height="13.5" rx="2" fill="#fff" stroke="#C9CFF5" stroke-width=".8"/>' +
+    '<path class="k-box" d="M31.6 29.6h1.8v1.8h-1.8zM31.6 32.8h1.8v1.8h-1.8zM31.6 36h1.8v1.8h-1.8z" fill="none" stroke="#9AA4E8" stroke-width=".8"/>' +
+    '<path class="k-tick" d="M31.8 30.4l.6.7 1.2-1.3M31.8 33.6l.6.7 1.2-1.3M31.8 36.8l.6.7 1.2-1.3" stroke="#16A34A" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path class="k-ln" d="M34.8 30.3h5" stroke="#8E9AED" stroke-width="1.4" stroke-linecap="round"/><path class="k-ln k-ln2" d="M34.8 33.5h5" stroke="#8E9AED" stroke-width="1.4" stroke-linecap="round"/><path class="k-ln k-ln3" d="M34.8 36.7h3.6" stroke="#8E9AED" stroke-width="1.4" stroke-linecap="round"/></g>' +
+    '<g class="k-qmark"><circle cx="35" cy="10" r="6.6" fill="#fff" stroke="#3D46B8" stroke-width="1.2"/><path d="M32.7 8.4a2.4 2.4 0 1 1 3.4 2.2c-.6.3-.9.8-.9 1.4" fill="none" stroke="#3D46B8" stroke-width="1.5" stroke-linecap="round"/><circle cx="35.2" cy="14" r=".9" fill="#3D46B8"/></g>' +
+    SWEAT + '</g>'
 };
 
 export function buddy(kind, mood, label) {
   if (!BODY[kind]) return kase(mood, label);
   const g = 'bud' + (++GID);
-  return '<span class="kase bud bud-' + kind + '" data-mood="' + (mood || 'idle') + '"' + (label ? ' role="img" aria-label="' + esc(label) + '"' : ' aria-hidden="true"') + '><svg viewBox="0 0 44 44">' + BODY[kind].replace(/bud[SFMLW](?=[")])/g, g) + '</svg></span>';
+  return '<span class="kase bud bud-' + kind + '" data-mood="' + (mood || 'idle') + '"' + (label ? ' role="img" aria-label="' + esc(label) + '"' : ' aria-hidden="true"') + '><svg viewBox="0 0 44 44">' + BODY[kind].replace(/bud[SFMLWIHT](?=[")])/g, g) + '</svg></span>';
 }
 
 // какой сейчас агент: работает — своя рабочая анимация, ждёт дела — бодрствует, выключен — спит

@@ -102,8 +102,10 @@ const seen = new Set(), out = [];
 return out;
 """
 
-# Отмеченное резюме и закончилась ли загрузка: само имя в окне ничего не
-# значит — там же лежат прошлые файлы (вживую 24.12: ушло бы старое).
+# Отмеченное резюме, все сохранённые имена и закончилась ли загрузка: само
+# имя в окне ничего не значит — там же лежат прошлые файлы (вживую 24.12:
+# ушло бы старое). Если передан аргумент, отмечает сохранённое резюме с
+# таким именем — повторно файл не загружается.
 _RESUME_JS = """
 const all = document.querySelectorAll("dialog[data-testid='dialog']");
 const box = all[all.length - 1]; if (!box) return {};
@@ -119,12 +121,19 @@ const file = r => {
   }
   return '';
 };
+const radios = [...box.querySelectorAll('input[type=radio]')]
+  .map(r => ({ r, name: file(r) })).filter(x => x.name);
+if (arguments.length && arguments[0]) {
+  const hit = radios.find(x => x.name === arguments[0]);
+  if (hit && !hit.r.checked) hit.r.click();
+}
+const busy = !!box.querySelector('button[aria-busy=true]');
 return {
-  name: [...box.querySelectorAll('input[type=radio]:checked')].map(file)
-    .find(Boolean) || '',
-  done: !box.querySelector('button[aria-busy=true]')
-    && [...document.querySelectorAll('[role=alert]')].some(
-      a => /uploaded successfully/i.test(a.innerText)),
+  name: radios.filter(x => x.r.checked).map(x => x.name)[0] || '',
+  files: radios.map(x => x.name),
+  busy,
+  done: !busy && [...document.querySelectorAll('[role=alert]')].some(
+    a => /uploaded successfully/i.test(a.innerText)),
 };
 """
 UPLOAD_SECONDS = 30
@@ -534,10 +543,31 @@ class LinkedInFormAgent:
         ]
 
     def choose_resume(self, driver: Any, form: Any) -> bool:
-        """Шаг «Resume»: загружает файл из настроек и ждёт, пока LinkedIn
-        его примет и отметит. False — отмечен другой файл: LinkedIn помнит
-        прошлые резюме, с таким выбором отправлять нельзя. Клик — скриптом:
-        настоящий открывает системный выбор файла."""
+        """Шаг «Resume»: сначала ищет сохранённое резюме с тем же именем и
+        просто отмечает его — так один файл не плодит копии в профиле.
+        Только если такого нет, загружает файл из настроек и ждёт, пока
+        LinkedIn его примет и отметит. False — отмечен чужой файл или
+        загрузка не удалась: с таким выбором отправлять нельзя. Клик —
+        скриптом: настоящий открывает системный выбор файла."""
+        name = self.resume_pdf.name
+        now = self._resume(driver)
+        files = now.get("files") or []
+        if name in files:
+            if now.get("name") == name and not now.get("busy"):
+                return True
+            self._resume(driver, name)
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                time.sleep(0.2)
+                now = self._resume(driver)
+                if now.get("name") == name and not now.get("busy"):
+                    logger.info(f"LinkedIn: выбрано сохранённое резюме {name}")
+                    return True
+            logger.warning(
+                f"LinkedIn: сохранённое резюме {name} не отметилось, "
+                f"отмечено {now.get('name') or 'ничего'}"
+            )
+            return False
         buttons = [
             btn
             for btn in form.find_elements(
@@ -547,9 +577,9 @@ class LinkedInFormAgent:
             if btn.is_displayed()
         ]
         if not buttons:
-            return True  # на этом шаге резюме не спрашивают
-        name = self.resume_pdf.name
-        if self.uploaded and self._resume(driver).get("name") == name:
+            # сохранённые резюме есть, но нашего среди них нет — чужое не шлём
+            return not files
+        if self.uploaded and now.get("name") == name and not now.get("busy"):
             return True
         driver.execute_script("arguments[0].click();", buttons[0])
         time.sleep(1)
@@ -571,8 +601,8 @@ class LinkedInFormAgent:
         )
         return False
 
-    def _resume(self, driver: Any) -> dict:
-        return driver.execute_script(_RESUME_JS) or {}
+    def _resume(self, driver: Any, pick: str = "") -> dict:
+        return driver.execute_script(_RESUME_JS, pick) or {}
 
     # --- обучение ---------------------------------------------------------
     def step_accepted(self) -> None:

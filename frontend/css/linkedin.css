@@ -14,7 +14,7 @@ html[data-src=linkedin][data-theme=dark]{
 }
 html[data-src=linkedin][data-theme=dark] .swb[data-src=linkedin].on{
   background:#0F3154;color:#E8F5FF;
-  box-shadow:0 0 0 1px rgba(92,186,255,.55),0 4px 16px rgba(46,139,255,.28);
+  box-shadow:0 4px 12px rgba(0,0,0,.28);
 }
 html[data-src=linkedin][data-theme=dark] .swb[data-src=linkedin].on .swi{color:#7CC8FF}
 
@@ -24,12 +24,12 @@ html[data-src=linkedin][data-theme=dark] .swb[data-src=linkedin].on .swi{color:#
   background:#050a0d;cursor:pointer;isolation:isolate;outline:none;
   font-family:var(--f);-webkit-tap-highlight-color:transparent;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 16px 40px rgba(0,0,0,.45);
-  animation:liCardIn .5s var(--spring);
+  animation:liCardIn .5s var(--ease);
 }
 @keyframes liCardIn{from{opacity:0;transform:translateY(10px) scale(.986)}}
 
 .li-stage{position:absolute;inset:0;display:block;outline:none}
-.li-stage:focus-visible{box-shadow:inset 0 0 0 2px var(--red);border-radius:26px}
+.li-stage:focus-visible{outline:2px solid var(--red);outline-offset:-2px;border-radius:26px}
 .li-tower-root{position:absolute;inset:0}
 .li-tower-root .li-svg{position:absolute;inset:0;width:100%;height:100%;display:block}
 .li-fallback{position:absolute;inset:0;display:grid;place-items:center;color:#8FA9C6;font:600 13px var(--f)}

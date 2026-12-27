@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+from datetime import date
 from html import escape
 from io import BytesIO
 from pathlib import Path
@@ -237,6 +238,21 @@ _ROAST_PROMPT = """Ты жёсткий, но полезный карьерный
 Разбери резюме ниже. Пиши по-русски, даже если резюме на другом языке.
 Не выдумывай фактов и цифр: если не хватает результата в цифрах — попроси
 кандидата назвать его в поле fix, но не придумывай число сам.
+Сегодня {today}. Даты в резюме считай корректными, если они не позже
+сегодняшней; не называй 2024–2026 годы будущими.
+
+Оценивай по критериям:
+1. Понятное позиционирование и целевая роль.
+2. Сила и конкретность достижений: результаты, цифры, масштаб.
+3. Соответствие навыков и опыта целевой роли, отсутствие «свалки»
+   технологий и противоречий.
+4. Структура и читаемость для рекрутера и ATS.
+5. Правдоподобие: уровень, стаж, масштаб и стек состыкованы.
+Шкала: 9-10 — сильное резюме без существенных вопросов; 7-8 — сильное,
+но есть заметные пробелы; 5-6 — среднее, много пробелов; 3-4 — слабое;
+1-2 — непригодное. Не занижай оценку за отсутствие формального
+IT-образования или руководства, если сильные результаты и стек
+убедительны.
 
 Верни ТОЛЬКО JSON-объект без markdown и пояснений:
 {{
@@ -261,7 +277,12 @@ _ROAST_PROMPT = """Ты жёсткий, но полезный карьерный
 def roast_resume(llm_api_key: str, text: str) -> dict:
     """Структурированный разбор. Если модель вернула не JSON — отдаём
     сырой текст как summary, чтобы разбор не пропал."""
-    raw = ask_llm(llm_api_key, _ROAST_PROMPT.format(text=text[:10000]))
+    today = date.today().strftime("%d.%m.%Y")
+    raw = ask_llm(
+        llm_api_key,
+        _ROAST_PROMPT.format(text=text[:10000], today=today),
+        0.15,
+    )
     data = _parse_json(raw)
     if not isinstance(data, dict):
         return {
@@ -327,9 +348,22 @@ def questions_for_resume(llm_api_key: str, text: str) -> list[str]:
 _REWRITE_PROMPT = """Ты карьерный консультант и редактор резюме.
 Перепиши резюме, используя ТОЛЬКО факты из исходного резюме и ответов
 кандидата. Ничего не выдумывай: не добавляй технологии, компании, роли,
-результаты и цифры, которых нет в источнике. Сохрани язык исходного
-резюме (русский или английский). Сделай формулировки сильнее и короче,
-добавь измеримые результаты только из ответов кандидата.
+результаты и цифры, которых нет в источнике.
+
+Главная цель — сделать резюме сильнее и понятнее для рекрутера и ATS,
+не искажая факты и не завышая уровень кандидата.
+Правила:
+- Сохрани реальный грейд, стаж и масштаб задач. Не превращай джуна или
+  мидла в сеньора, не приписывай руководство, архитектуру и опыт, которых
+  нет в исходнике.
+- Веди к одной понятной целевой роли; не размывай позиционирование
+  перечислением всего подряд.
+- Не устраивай свалку ключевых слов. В "skills" оставь 8-12 самых важных
+  для целевой роли навыков (близкие можно объединить), остальные упоминай
+  только в опыте, если они реально были.
+- Формулировки сильные и конкретные, без воды: действие + контекст +
+  результат или масштаб, если факты для этого есть.
+- Сохрани язык исходного резюме (русский или английский).
 {extra}
 Верни ТОЛЬКО JSON-объект без markdown:
 {{
@@ -401,19 +435,31 @@ def _clean_doc(data: Any) -> dict | None:
             }
         )
     education = []
+    seen_edu: set[tuple[str, str, str]] = set()
     for item in data.get("education") or []:
         if isinstance(item, dict):
-            education.append(
-                {
-                    "institution": str(item.get("institution") or "").strip(),
-                    "degree": str(item.get("degree") or "").strip(),
-                    "period": str(item.get("period") or "").strip(),
-                }
-            )
+            entry = {
+                "institution": str(item.get("institution") or "").strip(),
+                "degree": str(item.get("degree") or "").strip(),
+                "period": str(item.get("period") or "").strip(),
+            }
         elif str(item).strip():
-            education.append(
-                {"institution": str(item).strip(), "degree": "", "period": ""}
-            )
+            entry = {
+                "institution": str(item).strip(),
+                "degree": "",
+                "period": "",
+            }
+        else:
+            continue
+        key = (
+            entry["institution"].casefold(),
+            entry["degree"].casefold(),
+            entry["period"].casefold(),
+        )
+        if key in seen_edu:
+            continue
+        seen_edu.add(key)
+        education.append(entry)
     projects = []
     for item in data.get("projects") or []:
         if isinstance(item, dict):
@@ -476,8 +522,9 @@ def doc_to_text(doc: dict) -> str:
         parts += ["", "О СЕБЕ", doc["summary"]]
     if doc.get("skills"):
         parts += ["", "НАВЫКИ", ", ".join(doc["skills"])]
-    for job in doc.get("experience") or []:
+    if doc.get("experience"):
         parts += ["", "ОПЫТ РАБОТЫ"]
+    for job in doc.get("experience") or []:
         line = " — ".join(
             p for p in (job.get("company"), job.get("role")) if p
         )
@@ -491,8 +538,9 @@ def doc_to_text(doc: dict) -> str:
             )
         parts.append(line)
         parts += [f"• {b}" for b in job.get("bullets") or []]
-    for edu in doc.get("education") or []:
+    if doc.get("education"):
         parts += ["", "ОБРАЗОВАНИЕ"]
+    for edu in doc.get("education") or []:
         line = " — ".join(
             p for p in (edu.get("institution"), edu.get("degree")) if p
         )
@@ -539,6 +587,19 @@ def doc_from_text(text: str) -> dict:
     }
 
 
+def _answer_lines(answers: list[dict] | str) -> str:
+    if isinstance(answers, list):
+        return "\n\n".join(
+            (
+                f"Вопрос: {item.get('question', '').strip()}\n"
+                f"Ответ: {str(item.get('answer', '')).strip()}"
+            )
+            for item in answers
+            if isinstance(item, dict) and str(item.get("answer", "")).strip()
+        )
+    return str(answers or "").strip()
+
+
 def rewrite_resume(
     llm_api_key: str,
     text: str,
@@ -547,17 +608,7 @@ def rewrite_resume(
 ) -> dict:
     """Переписать резюме по ответам и вернуть структуру, текст и
     список чисел, которых нет в источнике."""
-    if isinstance(answers, list):
-        answers_text = "\n\n".join(
-            (
-                f"Вопрос: {item.get('question', '').strip()}\n"
-                f"Ответ: {str(item.get('answer', '')).strip()}"
-            )
-            for item in answers
-            if isinstance(item, dict) and str(item.get("answer", "")).strip()
-        )
-    else:
-        answers_text = str(answers or "").strip()
+    answers_text = _answer_lines(answers)
     source = f"{text}\n\nОтветы кандидата:\n{answers_text}".strip()
     extra = (
         "Подними наверх то, что релевантно этой вакансии, но не "
@@ -590,6 +641,449 @@ def rewrite_resume(
     return {
         "doc": doc,
         "text": plain,
+        "check": invented(plain, source),
+    }
+
+
+_INVENT_PROMPT = """Ты карьерный консультант и редактор резюме.
+Перепиши резюме кандидата и дополни его минимальным количеством
+правдоподобных фактов, которых не хватает для целевой роли и ATS.
+Главная цель — усилить резюме для рекрутера, не сделав его
+неправдоподобным или перегруженным.
+
+Жёсткие правила правдоподобия:
+- Сначала определи фактический уровень, стаж и масштаб кандидата по
+  резюме и ответам. Не завышай грейд, размер команды, нагрузку, бюджет,
+  сроки и сложность систем. При стаже 2-3 года не приписывай архитектуру
+  enterprise-уровня, руководство большой командой, 15 технологий и
+  проекты уровня сеньора — до этого кандидат физически не дошёл бы.
+- Это точечная редактура исходного резюме, а не генерация с нуля.
+  Сохрани все разделы, контакты, языки, курсы в образовании и все сильные
+  факты, достижения и цифры исходника. Не сокращай резюме в разы и не
+  дублируй разделы.
+- Опыт, релевантный целевой роли, оставь в "experience" со всеми сильными
+  пунктами. Нерелевантный опыт (если он есть) перенеси в "extra" одной
+  нейтральной строкой: компании, должности, годы — без bullets,
+  подробностей и пометок «не по роли».
+- Все личные проекты сохрани целиком: название, описание, стек, ссылку и
+  цифры (тесты, сервисы и т.п.). Не сокращай проект до одной строки и не
+  выбрасывай детали.
+- Существующие даты, компании, должности, образование и курсы — факты
+  исходника: не меняй их и не помечай курсы планируемыми. Даты не позже
+  сегодняшней считай корректными.
+- Даже если разбор советует указать грейд или стаж — НЕ добавляй в
+  заголовок Junior/Middle/Senior и не пиши общий стаж годами, если этого
+  нет в исходнике: это может подчеркнуть короткий опыт. Вместо этого
+  усиль целевую роль и доменную специализацию. Рекомендации разбора —
+  ориентир, а не обязательный список: если пункт требует выдумки,
+  спорит с фактами или подчёркивает слабость, пропусти его.
+- Если в опыте не хватает контекста команды — добавь одну правдоподобную
+  строку: роль в команде и её небольшой размер (например, 2-5 человек),
+  не завышая масштаб и руководство.
+- Сохрани все реальные навыки и технологии из исходного резюме — не
+  удаляй их. Можно сгруппировать близкие и убрать дубли; если сомневаешься,
+  оставляй исходный навык. Не заменяй стек «модными» словами.
+- Новые факты должны продолжать уже существующий опыт и стек. ЖЁСТКИЙ
+  ЛИМИТ: добавь не более 2 новых технологий/инструментов, которых нет в
+  исходном резюме, и только если они близки к текущему стеку и реально
+  востребованы для целевой роли. Не добавляй тяжёлые или экзотические
+  технологии «для галочки».
+- Пробелы и слова из аналитики — это подсказка, а не чек-лист. Выбери
+  только 2 самых важных и уместных пункта, остальные игнорируй. Не
+  вставляй ключевые слова ради ключевых слов и не дублируй их в каждом
+  разделе.
+- Закрой конкретные слабые места из разбора, если это можно сделать
+  правдоподобно и без выдумывания лишнего. Если из дат резюме следует
+  период коммерческого опыта — можешь явно указать его в "summary" без
+  выдуманных лет. Не придумывай руководство и достижения, несоразмерные
+  стажу.
+- Для ATS: 8-12 сфокусированных навыков в "skills" (не больше 12) и
+  ключевые слова естественно в "summary" и 1-2 пунктах опыта. Резюме
+  должно читаться как биография одного человека с понятной целью, а не
+  как SEO-список.
+- Придуманные цифры и результаты — скромные и правдоподобные для его
+  уровня и масштаба компании, согласованные между разделами. Не
+  придумывай компании, вузы, курсы, сертификаты, награды и языки. Не
+  придумывай денежные суммы и выручку, если их нет в исходнике: масштаб
+  показывай через количество пользователей, заявок, сотрудников или
+  время обработки.
+- Не придумывай метрики каждому пункту и каждому проекту: добавь не
+  более 2-3 новых фактов/цифр всего, только туда, где это закрывает
+  конкретный пробел из разбора.
+- Каждый придуманный факт должен выдерживать вопрос на собеседовании:
+  лучше 2-3 сильных факта, чем 10 сомнительных.
+- Сохрани язык исходного резюме (русский или английский).
+{extra}
+Верни ТОЛЬКО JSON-объект без markdown. В поле "invented" перечисли
+короткими пунктами по-русски всё, что придумано и зачем:
+{{
+  "name": "имя и фамилия",
+  "role": "целевая должность",
+  "contacts": ["телефон", "email", "ссылки"],
+  "summary": "2-4 предложения о себе",
+  "skills": ["навык", "..."],
+  "experience": [
+    {{"company": "компания", "role": "должность",
+      "period": "даты", "location": "город/удалённо",
+      "bullets": ["результат или обязанность", "..."]}}
+  ],
+  "education": [
+    {{"institution": "учебное заведение", "degree": "специальность",
+      "period": "годы"}}
+  ],
+  "projects": [{{"name": "название", "description": "описание"}}],
+  "languages": ["язык — уровень"],
+  "extra": ["сертификаты, награды, дополнительное"],
+  "invented": ["навык ... — закрывает пробел ...", "цифра ... — ..."]
+}}
+
+Исходное резюме:
+{resume}
+
+Чего не хватает по аналитике откликов:
+{gaps}
+
+Ответы кандидата на вопросы:
+{answers}
+"""
+
+
+_INVENT_REPAIR_PROMPT = """Ты редактор резюме. Ниже исходное резюме и черновик
+улучшенной версии. Черновик потерял важные факты, цифры или детали исходника.
+Верни полный улучшенный JSON-объект той же структуры, что у черновика,
+сохранив ВСЕ факты, проекты, курсы, навыки и цифры исходника. Восстанови
+потерянные факты и цифры из исходника:
+{missing}
+Не сокращай резюме и описания проектов. Сохрани сильные формулировки и
+правки черновика, но не добавляй новые выдуманные факты, грейд, зарплату
+и лишние технологии. Нерелевантный опыт — одной строкой в "extra".
+Верни ТОЛЬКО JSON-объект без markdown.
+
+Исходное резюме:
+{resume}
+
+Черновик:
+{draft}
+"""
+
+
+def _gap_lines(gaps: Any) -> str:
+    items = gaps if isinstance(gaps, (list, tuple)) else [gaps]
+    lines: list[str] = []
+    for item in items:
+        if isinstance(item, (list, tuple)):
+            item = item[0] if item else ""
+        text = str(item or "").strip()
+        if text:
+            lines.append(text)
+    return "\n".join(lines)
+
+
+def _hint_lines(items: Any) -> list[str]:
+    """Строки-подсказки из разбора: строки или объекты issue {title, fix}."""
+    if isinstance(items, dict):
+        items = [items]
+    if not isinstance(items, (list, tuple)):
+        items = [items]
+    out: list[str] = []
+    for item in items:
+        if isinstance(item, dict):
+            parts = [
+                str(item.get(key) or "").strip()
+                for key in ("title", "fix", "why")
+            ]
+            text = " — ".join(part for part in parts if part)
+        else:
+            text = str(item or "").strip()
+        if text:
+            out.append(text)
+    return out
+
+
+_UNSAFE_HINT_RE = re.compile(
+    r"зарплат|зарплатн|компенсац|ожидаем\w*\s+(?:зарплат|доход|компенсац)|"
+    r"\bsalary\b|\bcompensation\b|\bгрейд\b|\bseniority\b|"
+    r"\b(?:junior|middle|senior|lead)\b|формальн\w*\s+(?:ит|it)|"
+    r"it-образован|ит-образован",
+    re.I,
+)
+
+
+def _missing_source_numbers(source_text: str, new_text: str) -> list[str]:
+    """Числа из исходника (от двузначных), не попавшие в новую версию."""
+    source = re.findall(r"\d+(?:[.,]\d+)?", source_text)
+    fresh = set(re.findall(r"\d+(?:[.,]\d+)?", new_text))
+    out: list[str] = []
+    for number in dict.fromkeys(source):
+        digits = re.sub(r"\D", "", number)
+        if len(digits) >= 2 and number not in fresh:
+            out.append(number)
+    return out
+
+
+def _sanitize_generated(doc: dict, source_text: str) -> None:
+    """Убрать из результата то, чего не просили: грейд, зарплату, стаж
+    годами (если этого нет в исходнике)."""
+    src = source_text.casefold()
+    src_grade = bool(
+        re.search(
+            r"\b(?:junior|middle|senior|lead|джун\w*|мидл\w*|сеньор\w*|"
+            r"лид)\b",
+            src,
+        )
+    )
+    src_salary = bool(
+        re.search(
+            r"зарплат|зарплатн|компенсац|ожидаем\w*\s+(?:зарплат|доход|"
+            r"компенсац)|\bsalary\b|\bcompensation\b|₽|\brub\b|"
+            r"\bnet\b|\bgross\b",
+            src,
+        )
+    )
+    src_years = bool(
+        re.search(
+            r"\b\d+\+?\s*(?:год|лет|года)\s+опыта|"
+            r"\bопыт\w*[^.\n]{0,25}\d+\+?\s*(?:год|лет|года)",
+            src,
+        )
+    )
+    role = str(doc.get("role") or "")
+    if role and not src_grade:
+        role = re.sub(
+            r"\b(?:junior|middle|senior|lead|джун\w*|мидл\w*|сеньор\w*|"
+            r"лид)\b[-\s]*",
+            "",
+            role,
+            flags=re.I,
+        )
+        role = re.sub(r"\s{2,}", " ", role).strip(" -—|,;")
+        doc["role"] = role
+    summary = str(doc.get("summary") or "")
+    if summary:
+        sentences = re.split(r"(?<=[.!?])\s+", summary)
+        kept: list[str] = []
+        for sentence in sentences:
+            if not src_salary and re.search(
+                r"зарплат|зарплатн|компенсац|ожидаем\w*\s+(?:зарплат|доход|"
+                r"компенсац)|\bsalary\b|\bcompensation\b|₽|\brub\b|"
+                r"\bnet\b|\bgross\b|\b\d+\s*[-–—]\s*\d+\s*[kк]\b",
+                sentence,
+                re.I,
+            ):
+                continue
+            if not src_grade and re.search(
+                r"(?:уровень|грейд|позиционир\w+|ориентир\w*)[^.!?]*"
+                r"\b(?:junior|middle|senior|lead|джун\w*|мидл\w*|"
+                r"сеньор\w*|лид)\b",
+                sentence,
+                re.I,
+            ):
+                continue
+            if not src_grade and re.search(
+                r"^(?:ориентир\w*|претендую|рассматриваю|ищу)\b[^.!?]*"
+                r"\b(?:middle|mid\b|senior|джун\w*|мидл\w*|сеньор\w*)",
+                sentence,
+                re.I,
+            ):
+                continue
+            if not src_years and re.search(
+                r"\b\d+\+?\s*(?:год|лет|года)\s+опыта|"
+                r"\bопыт\w*\s+\d+[+＋]?\s*(?:год|лет|года)\b",
+                sentence,
+                re.I,
+            ):
+                continue
+            kept.append(sentence)
+        doc["summary"] = " ".join(kept).strip()
+    if doc.get("extra"):
+        doc["extra"] = [
+            line
+            for line in doc["extra"]
+            if not (
+                not src_salary
+                and re.search(
+                    r"зарплат|компенсац|₽|\brub\b|\bnet\b", line, re.I
+                )
+            )
+        ]
+
+
+def _restore_source_skills(doc: dict, source_text: str) -> None:
+    """Вернуть навыки из исходника в раздел «Навыки», если модель их
+    потеряла при редактуре. Языки сюда не подмешиваем."""
+    skills = list(doc.get("skills") or [])
+    present = set(extract_skills(", ".join(str(item) for item in skills)))
+    missing = [
+        skill
+        for skill in extract_skills(source_text)
+        if skill not in present and skill != "English"
+    ]
+    if not missing:
+        return
+    low = {str(item).casefold() for item in skills}
+    for skill in missing:
+        if skill.casefold() not in low:
+            skills.append(skill)
+    doc["skills"] = skills
+
+
+def _invented_items(
+    plain: str, own_text: str, source: str, listed: list[str]
+) -> list[str]:
+    """Что в новом резюме появилось сверх исходного: список модели,
+    новые навыки и новые числа."""
+    items = [item.strip() for item in listed if item.strip()]
+    seen = {item.casefold() for item in items}
+    known_skills = set(extract_skills(own_text))
+    for skill in extract_skills(plain):
+        if skill in known_skills:
+            continue
+        label = f"Навык: {skill}"
+        if label.casefold() not in seen:
+            items.append(label)
+            seen.add(label.casefold())
+    for number in invented(plain, source):
+        label = f"Цифра: {number}"
+        if label.casefold() not in seen:
+            items.append(label)
+            seen.add(label.casefold())
+    return items
+
+
+def invent_resume(
+    llm_api_key: str,
+    text: str,
+    gaps: list[str] | str = "",
+    answers: list[dict] | str = "",
+    vacancy: str = "",
+    keywords: list[str] | str = "",
+    issues: Any = "",
+    quick_wins: Any = "",
+    verdict: str = "",
+) -> dict:
+    """Режим агента: дополнить резюме правдоподобными фактами под пробелы
+    аналитики или ответы кандидата. Возвращает структуру, текст и полный
+    список придуманного для проверки — факты не отфильтровываем."""
+    gaps_text = _gap_lines(gaps)
+    answers_text = _answer_lines(answers)
+    extra = f"Сегодня {date.today().strftime('%d.%m.%Y')}.\n"
+    verdict_text = str(verdict or "").strip()
+    if verdict_text:
+        extra += f"Приговор разбора: {verdict_text[:400]}\n"
+    issue_lines = [
+        line
+        for line in _hint_lines(issues)
+        if not _UNSAFE_HINT_RE.search(line)
+    ][:6]
+    if issue_lines:
+        extra += (
+            "Слабые места из разбора, которые нужно закрыть правдоподобно:\n- "
+            + "\n- ".join(line[:320] for line in issue_lines)
+            + "\n"
+        )
+    win_lines = [
+        line
+        for line in _hint_lines(quick_wins)
+        if not _UNSAFE_HINT_RE.search(line)
+    ][:5]
+    if win_lines:
+        extra += (
+            "Что разбор просит сделать в первую очередь:\n- "
+            + "\n- ".join(line[:260] for line in win_lines)
+            + "\n"
+        )
+    gap_skills = extract_skills(gaps_text)[:4]
+    if gap_skills:
+        extra += (
+            "Пробелы из аналитики (подсказка, не чек-лист — выбери "
+            "только уместное): " + ", ".join(gap_skills) + "\n"
+        )
+    words_text = (
+        ", ".join(str(w).strip() for w in keywords if str(w).strip())
+        if isinstance(keywords, (list, tuple))
+        else str(keywords or "").strip()
+    )
+    if words_text:
+        extra += (
+            "Слова из разбора (подсказка, не чек-лист — выбери только "
+            "нужное): " + words_text[:1200] + "\n"
+        )
+    if vacancy:
+        extra += f"Сделай упор на эту вакансию:\n{vacancy[:3000]}\n"
+    if extra:
+        extra += "\n"
+    raw = ask_llm(
+        llm_api_key,
+        _INVENT_PROMPT.format(
+            extra=extra,
+            resume=text[:10000],
+            gaps=gaps_text[:4000] or "—",
+            answers=answers_text[:4000] or "—",
+        ),
+        0.3,
+    )
+    source = f"{text}\n{gaps_text}\n{answers_text}".strip()
+    parsed = _parse_json(raw)
+    doc = _clean_doc(parsed)
+    if doc is None:
+        plain = raw.strip().removeprefix("```").removesuffix(
+            "```"
+        ).strip() or doc_to_text(doc_from_text(text))
+        items = _invented_items(plain, f"{text}\n{answers_text}", source, [])
+        return {
+            "doc": None,
+            "text": plain,
+            "invented": items,
+            "check": invented(plain, source),
+        }
+    context = f"{text}\n{answers_text}"
+    _sanitize_generated(doc, context)
+    _restore_source_skills(doc, context)
+    plain = doc_to_text(doc)
+    listed = (
+        _string_list(parsed.get("invented"))
+        if isinstance(parsed, dict)
+        else []
+    )
+    missing_nums = _missing_source_numbers(text, plain)
+    if len(plain) < len(text) * 0.85 or len(missing_nums) >= 2:
+        draft = json.dumps(doc, ensure_ascii=False)
+        missing_lines = [
+            line.strip()
+            for line in text.splitlines()
+            if line.strip() and any(num in line for num in missing_nums)
+        ][:8]
+        missing_hint = "\n".join(missing_lines)[:2000] or (
+            ", ".join(missing_nums[:14]) or "детали и сильные факты"
+        )
+        repair_raw = ask_llm(
+            llm_api_key,
+            _INVENT_REPAIR_PROMPT.format(
+                missing=missing_hint,
+                resume=text[:10000],
+                draft=draft[:9000],
+            ),
+            0.2,
+        )
+        repair_parsed = _parse_json(repair_raw)
+        repair_doc = _clean_doc(repair_parsed)
+        if repair_doc is not None:
+            _sanitize_generated(repair_doc, context)
+            _restore_source_skills(repair_doc, context)
+            repair_plain = doc_to_text(repair_doc)
+            if len(repair_plain) >= len(plain) or len(
+                _missing_source_numbers(text, repair_plain)
+            ) < len(missing_nums):
+                doc, plain = repair_doc, repair_plain
+                if isinstance(repair_parsed, dict):
+                    repair_listed = _string_list(repair_parsed.get("invented"))
+                    if repair_listed:
+                        listed = repair_listed
+    items = _invented_items(plain, f"{text}\n{answers_text}", source, listed)
+    return {
+        "doc": doc,
+        "text": plain,
+        "invented": items,
         "check": invented(plain, source),
     }
 

@@ -68,17 +68,53 @@ def start_daemon(ctx: AppContext = Depends(get_ctx)) -> dict:
     return {"running": True}
 
 
+def _stop_auto_chat_agent(ctx: AppContext) -> None:
+    """Гасит агента чатов, если его включил сам запуск 24/7. Запущенного
+    вручную кнопкой в «Общении» не трогаем."""
+    auto = getattr(ctx, "agents_auto", None)
+    if auto is None or "bot" not in auto:
+        return
+    auto.discard("bot")
+    ctx.agents.discard("bot")
+    folder = user_data_folder() / "hh"
+    hh_schedule.replies(folder, hh_reply_session, datetime.now(), False)
+    stop_forms("chat")
+
+
 @router.post("/api/daemon/stop")
 def stop_daemon(ctx: AppContext = Depends(get_ctx)) -> dict:
-    """Останавливает площадки. Агенты чатов и писем — своими кнопками."""
-    if ctx.scheduler is not None:
-        ctx.scheduler.stop()
-    if ctx.scheduler_thread is not None:
-        ctx.scheduler_thread.join(timeout=5)
+    """Останавливает площадки и текущий ход hh. Агенты чатов и писем,
+    запущенные своими кнопками, остаются; включённого вместе с 24/7
+    чат-агента тоже выключаем, чтобы hh не продолжал работу."""
+    scheduler = ctx.scheduler
+    thread = ctx.scheduler_thread
+    was_running = scheduler is not None or (
+        thread is not None and thread.is_alive()
+    )
+    if scheduler is not None:
+        scheduler.stop()
+    # Сразу снимаем признаки запущенного 24/7: пока старый поток выходит,
+    # hh-тикер не должен успеть начать новый ход.
     ctx.scheduler = None
     ctx.scheduler_thread = None
     ctx.daemon_started_at = None
+    if was_running:
+        hh_schedule.cancel(hh_session)
+    else:
+        hh_schedule.stop(hh_session)
+    if thread is not None:
+        thread.join(timeout=5)
+    # Ещё раз: ход мог начаться в момент остановки.
     hh_schedule.stop(hh_session)
+    if was_running:
+        folder = user_data_folder() / "hh"
+        if hh_session.status(folder)["stage"] not in (
+            "idle",
+            "done",
+            "error",
+        ):
+            hh_schedule.cancel(hh_session)
+    _stop_auto_chat_agent(ctx)
     return {"running": False}
 
 
@@ -111,6 +147,9 @@ def post_agent(
         if not (secrets.get("email") or {}).get("app_password"):
             raise HTTPException(400, "Сначала подключите почту")
     (ctx.agents.add if on else ctx.agents.discard)(key)
+    auto = getattr(ctx, "agents_auto", None)
+    if auto is not None:
+        auto.discard(key)  # нажатие своей кнопки — уже ручной запуск
     if key == "bot":
         hh_schedule.replies(folder, hh_reply_session, datetime.now(), on)
         if not on:

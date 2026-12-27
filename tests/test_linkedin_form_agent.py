@@ -248,13 +248,11 @@ def test_optional_field_stays_empty_on_a_guess(tmp_path):
 
 
 @pytest.mark.parametrize("markup", ["", "#plain"])
-@pytest.mark.parametrize("name", ["CV (EN).pdf", "resume_linkedin.pdf"])
-def test_resume_from_settings_replaces_the_old_one(
-    driver, tmp_path, name, markup  # noqa: F811
-):
-    """Имя старого файла может совпасть: ждём конца загрузки, а не имени."""
+def test_new_resume_is_uploaded_once(driver, tmp_path, markup):  # noqa: F811
+    """Нового файла в профиле нет — загружаем и ждём, что отметят его."""
     page = (BENCH / "linkedin_resume.html").as_uri() + markup
     agent = make(tmp_path)
+    name = "CV (EN).pdf"
     agent.resume_pdf = tmp_path / name
     agent.resume_pdf.write_bytes(b"%PDF-1.4")
     driver.get("about:blank")
@@ -265,6 +263,65 @@ def test_resume_from_settings_replaces_the_old_one(
         ".map(r => [r.parentElement.firstChild.innerText, r.checked])"
     )
     assert marks == [[name, True], ["resume_linkedin.pdf", False]]
+
+
+def test_saved_resume_is_reused_without_upload(driver, tmp_path):  # noqa: F811
+    """Такой файл уже есть в профиле и отмечен — не загружаем второй раз."""
+    page = (BENCH / "linkedin_resume.html").as_uri()
+    agent = make(tmp_path)
+    agent.resume_pdf = tmp_path / "resume_linkedin.pdf"
+    agent.resume_pdf.write_bytes(b"%PDF-1.4")
+    driver.get("about:blank")
+    driver.get(page)
+    assert agent.choose_resume(driver, ea._form(driver)) is True
+    marks = driver.execute_script(
+        "return [...document.querySelectorAll('[name=r]')]"
+        ".map(r => [r.parentElement.firstChild.innerText, r.checked])"
+    )
+    assert marks == [["resume_linkedin.pdf", True]]
+    assert (
+        driver.execute_script(
+            "return document.querySelectorAll('[role=alert]').length"
+        )
+        == 0
+    )
+
+
+def test_saved_resume_is_selected_instead_of_old_one(
+    driver, tmp_path  # noqa: F811
+):
+    """Наш файл уже в профиле, но отмечен старый: переключаем кружок."""
+    page = (BENCH / "linkedin_resume.html").as_uri() + "#saved"
+    agent = make(tmp_path)
+    agent.resume_pdf = tmp_path / "resume_linkedin.pdf"
+    agent.resume_pdf.write_bytes(b"%PDF-1.4")
+    driver.get("about:blank")
+    driver.get(page)
+    assert agent.choose_resume(driver, ea._form(driver)) is True
+    marks = driver.execute_script(
+        "return [...document.querySelectorAll('[name=r]')]"
+        ".map(r => [r.parentElement.firstChild.innerText, r.checked])"
+    )
+    assert marks == [["resume_linkedin.pdf", True], ["old_resume.pdf", False]]
+    assert (
+        driver.execute_script(
+            "return document.querySelectorAll('[role=alert]').length"
+        )
+        == 0
+    )
+
+
+def test_saved_resumes_without_ours_are_never_sent(
+    driver, tmp_path  # noqa: F811
+):
+    """Кнопки загрузки нет, а наш файл не сохранён — отправлять чужое нельзя."""
+    page = (BENCH / "linkedin_resume.html").as_uri() + "#locked"
+    agent = make(tmp_path)
+    agent.resume_pdf = tmp_path / "cv.pdf"
+    agent.resume_pdf.write_bytes(b"%PDF-1.4")
+    driver.get("about:blank")
+    driver.get(page)
+    assert agent.choose_resume(driver, ea._form(driver)) is False
 
 
 def test_old_resume_is_never_sent(driver, tmp_path):  # noqa: F811

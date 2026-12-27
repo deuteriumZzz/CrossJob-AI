@@ -13,6 +13,11 @@ from backend.api.services.applications import entry_or_404
 from backend.api.services.readiness import RESUME_FILENAME_BY_SOURCE
 from backend.core.constants import RESUME_PDF
 from backend.interview.calendar import build_ics
+from backend.interview.dialogue import (
+    MAX_QUESTIONS,
+    answer_interview,
+    start_interview,
+)
 from backend.interview.preparation import evaluate_answer, generate_questions
 from backend.interview.service import prepare_interview
 
@@ -22,6 +27,147 @@ router = APIRouter()
 class PrepRequest(BaseModel):
     source: str
     external_id: str
+
+
+class InterviewStartBody(PrepRequest):
+    restart: bool = False
+
+
+class InterviewAnswerBody(PrepRequest):
+    answer: str
+
+
+def _resume_path(ctx: AppContext, source: str):
+    """Тот же выбор PDF по площадке, что у тренажёра и готовности."""
+    data_folder = ctx.config["dataFolder"]
+    resume = data_folder / RESUME_FILENAME_BY_SOURCE.get(source, RESUME_PDF)
+    if not resume.exists():
+        resume = data_folder / RESUME_PDF
+    return resume if resume.exists() else None
+
+
+def _chat_state(session: dict) -> dict:
+    turns = (
+        session.get("turns") if isinstance(session.get("turns"), list) else []
+    )
+    question = str(session.get("question") or "").strip()
+    done = bool(session.get("done")) or not question
+    return {
+        "question": "" if done else question,
+        "turns": [t for t in turns if isinstance(t, dict)],
+        "done": done,
+        "index": len(turns) + (0 if done else 1),
+        "total": MAX_QUESTIONS,
+    }
+
+
+@router.post("/api/interview/start")
+def post_interview_start(
+    body: InterviewStartBody, ctx: AppContext = Depends(get_ctx)
+) -> dict:
+    """Начать (или продолжить) ИИ-собеседование: первый вопрос один."""
+    entry = entry_or_404(ctx, body.source, body.external_id)
+    saved = entry.get("interview_chat")
+    if (
+        not body.restart
+        and isinstance(saved, dict)
+        and saved.get("question")
+        and not saved.get("done")
+    ):
+        return _chat_state(saved)
+    try:
+        question = start_interview(
+            _resume_path(ctx, body.source),
+            entry["title"],
+            entry["company"],
+            entry.get("link") or "",
+            entry.get("gaps") or [],
+            ctx.llm_api_key,
+        )
+    except Exception as e:
+        raise HTTPException(502, f"ИИ не ответил: {e}")
+    if not question:
+        raise HTTPException(502, "ИИ не задал вопрос")
+    session = {"question": question, "turns": [], "done": False}
+    ctx.applied_log.update_fields(
+        body.source, body.external_id, interview_chat=session
+    )
+    return _chat_state(session)
+
+
+@router.post("/api/interview/answer")
+def post_interview_answer(
+    body: InterviewAnswerBody, ctx: AppContext = Depends(get_ctx)
+) -> dict:
+    """Ответ кандидата: разбор, при необходимости ответ за него, и
+    следующий вопрос — по одному, не забегая вперёд."""
+    entry = entry_or_404(ctx, body.source, body.external_id)
+    answer = body.answer.strip()
+    if not answer:
+        raise HTTPException(400, "Пустой ответ")
+    session = entry.get("interview_chat")
+    if not isinstance(session, dict):
+        raise HTTPException(400, "Собеседование не начато")
+    if session.get("done"):
+        raise HTTPException(409, "Собеседование уже завершено")
+    if not session.get("question"):
+        raise HTTPException(400, "Собеседование не начато")
+    question = str(session.get("question") or "").strip()
+    turns = [
+        t
+        for t in (
+            session.get("turns")
+            if isinstance(session.get("turns"), list)
+            else []
+        )
+        if isinstance(t, dict)
+    ]
+    number = len(turns) + 1
+    try:
+        result = answer_interview(
+            _resume_path(ctx, body.source),
+            entry["title"],
+            entry["company"],
+            entry.get("link") or "",
+            entry.get("gaps") or [],
+            turns,
+            question,
+            answer,
+            ctx.llm_api_key,
+        )
+    except Exception as e:
+        raise HTTPException(502, f"ИИ не ответил: {e}")
+    turn = {
+        "question": question,
+        "answer": answer,
+        "verdict": result.get("verdict") or "partly",
+        "comment": result.get("comment") or "",
+        "better_answer": result.get("better_answer") or "",
+    }
+    turns.append(turn)
+    next_question = str(result.get("next_question") or "").strip()
+    done = (
+        bool(result.get("done"))
+        or not next_question
+        or number >= MAX_QUESTIONS
+    )
+    if done:
+        next_question = ""
+    session = {
+        "question": next_question,
+        "turns": turns,
+        "done": done,
+    }
+    ctx.applied_log.update_fields(
+        body.source, body.external_id, interview_chat=session
+    )
+    return {
+        "turn": turn,
+        "question": next_question,
+        "done": done,
+        "index": len(turns) + (1 if next_question else 0),
+        "total": MAX_QUESTIONS,
+    }
 
 
 @router.post("/api/applications/prep")

@@ -10,7 +10,7 @@
 .npc[role="button"]:focus-visible { outline: 2px solid var(--red); outline-offset: 3px; }
 .npc[role="button"]:active { transform: scale(.985); }
 /* открытие: первая полоса перелистывается, как обложка; под ней — разворот с колонками */
-.npc { perspective: 1600px; background-color: #E9E1CF; background-image: linear-gradient(90deg, transparent 49.6%, rgba(30, 25, 18, .25) 49.6% 50.4%, transparent 50.4%), repeating-linear-gradient(180deg, rgba(30, 25, 18, .16) 0 2px, transparent 2px 9px); background-size: 100% 100%, 100% 9px; background-clip: padding-box; }
+.npc { perspective: 1600px; background-color: #E9E1CF; background-image: linear-gradient(90deg, transparent 49.6%, rgba(30, 25, 18, .25) 49.6% 50.4%, transparent 50.4%); background-size: 100% 100%; background-clip: padding-box; }
 .npc-sheet { background: var(--np) radial-gradient(rgba(60, 45, 20, .07) 1px, transparent 1px) 0 0 / 4px 4px; transform-origin: left center; border-radius: 26px; }
 .npc.is-open .npc-sheet { animation: npTurn .48s cubic-bezier(.6, 0, .3, 1) forwards; }
 .npc-hint { margin-left: auto; overflow: hidden; text-overflow: ellipsis; font: italic 13px/1 var(--np-t); color: var(--ink2); transition: transform .2s; }
@@ -35,12 +35,12 @@
 .npc-menu button:hover, .npc-menu button:focus-visible { text-decoration-color: var(--ink); }
 /* стопка — шапка, как у канала */
 .tgd.news header.nch { animation: npHead .5s cubic-bezier(.22, 1, .36, 1) both; }
-.nch-ava { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: 50%; background: var(--tgb); color: #fff; animation: npPop .5s .15s cubic-bezier(.3, 1.6, .5, 1) both; }
+.nch-ava { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: 50%; background: var(--tgb); color: #fff; animation: npPop .5s .15s cubic-bezier(.22, 1, .36, 1) both; }
 .nch-ava svg { margin: 0 2px 0 -2px; }
 .tgd.news header h2 { font: 900 22px/1.1 var(--np-h); }
 .tgd.news .tgmain { flex: 1; max-width: 320px; height: 56px; }
 .post.clip { background: none; border: 0; padding: 0; box-shadow: none; overflow: visible; perspective: 1800px; touch-action: pan-y; }
-.clip-in { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .6s cubic-bezier(.3, 1.15, .4, 1); }
+.clip-in { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .6s cubic-bezier(.22, 1, .36, 1); }
 .post.clip.is-letter .clip-in { transform: rotateY(180deg); }
 .face { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 20px 22px; border-radius: 10px; overflow: hidden; color: var(--ink); -webkit-backface-visibility: hidden; backface-visibility: hidden;
   background: var(--np) radial-gradient(rgba(60, 45, 20, .06) 1px, transparent 1px) 0 0 / 4px 4px; box-shadow: 0 2px 0 #DDD3BC, 0 18px 40px rgba(0, 0, 0, .5); }
@@ -89,7 +89,7 @@
 .lt-notes li.you::before { content: '— '; }
 .lt-notes li.ask { animation: ltNote .4s both, ltAsk 1.4s ease-in-out .4s infinite; }
 .lt-notes .lnk { color: inherit !important; font: inherit !important; }
-.lt-text { flex: 1 1 0; min-height: 72px; resize: none; border: 0; outline: 0; padding: 0 2px; background: transparent repeating-linear-gradient(transparent 0 23px, rgba(31, 111, 178, .2) 23px 24px); background-attachment: local;
+.lt-text { flex: 1 1 0; min-height: 72px; resize: none; border: 0; outline: 0; padding: 0 2px; background-color: transparent; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='24'%3E%3Cpath d='M0 23.5h8' stroke='%231F6FB2' stroke-opacity='.2'/%3E%3C/svg%3E"); background-repeat: repeat-x; background-size: 100% 24px; background-attachment: local;
   font: 14px/24px var(--np-m); color: var(--ink); caret-color: var(--pencil); }
 .lt-text::placeholder { color: var(--ink2); font-style: italic; }
 .lt-att { flex: none; }
@@ -102,8 +102,8 @@
 .lt-fn { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .lt-fn b { font: 600 13.5px/1.3 var(--f); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lt-fn small { font: 11.5px var(--np-m); color: var(--ink2); }
-.lt-file.in { animation: ltAttach .6s cubic-bezier(.22, 1.3, .36, 1) both; }
-.lt-file.in .lt-clip { animation: ltClip .5s .45s cubic-bezier(.3, 1.6, .5, 1) both; }
+.lt-file.in { animation: ltAttach .6s cubic-bezier(.22, 1, .36, 1) both; }
+.lt-file.in .lt-clip { animation: ltClip .5s .45s cubic-bezier(.22, 1, .36, 1) both; }
 .lt-pick { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 8px; background: #fff; border: 1px solid #DDD3C0; animation: ltNote .25s ease-out both; }
 .lt-pick button { all: unset; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; font: 13.5px/1.3 var(--f); color: var(--ink); cursor: pointer; }
 .lt-pick button:hover, .lt-pick button:focus-visible { background: rgba(30, 25, 18, .06); }
@@ -123,7 +123,7 @@
 .lt-env { position: absolute; left: 50%; top: 50%; width: 180px; height: 116px; margin: -58px 0 0 -90px; animation: ltEnv 1.1s .3s cubic-bezier(.5, 0, .3, 1) both; }
 .lt-env-b { position: absolute; inset: 0; border-radius: 6px; background: var(--np); box-shadow: 0 14px 30px rgba(0, 0, 0, .45); }
 .lt-env-f { position: absolute; left: 0; right: 0; top: 0; height: 62%; background: #E8DFCB; clip-path: polygon(0 0, 100% 0, 50% 100%); }
-.lt-mark { position: absolute; right: 14px; bottom: 12px; padding: 3px 8px; border: 3px solid var(--pencil); border-radius: 6px; color: var(--pencil); font: 800 13px/1.2 var(--fd); letter-spacing: .05em; animation: ltStamp .35s .55s cubic-bezier(.3, 1.6, .5, 1) both; }
+.lt-mark { position: absolute; right: 14px; bottom: 12px; padding: 3px 8px; border: 3px solid var(--pencil); border-radius: 6px; color: var(--pencil); font: 800 13px/1.2 var(--fd); letter-spacing: .05em; animation: ltStamp .35s .55s cubic-bezier(.22, 1, .36, 1) both; }
 .tgd-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px; padding: 0 18px 16px; font-size: 12px; color: var(--t2); }
 .tgd-direct { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .tgd-direct input { accent-color: var(--red); }

@@ -6,7 +6,9 @@ import base64
 import json
 import re
 import threading
+from collections import Counter
 from pathlib import Path
+from typing import Any
 
 from fastapi import HTTPException
 from loguru import logger
@@ -70,11 +72,24 @@ def _hh(ctx: AppContext) -> dict:
     }
 
 
+def _extra_lang(ctx: AppContext, name: str) -> str:
+    """Язык запасного листа — на какое главное место он встанет."""
+    try:
+        text = slot_text(ctx, EXTRA + name)
+    except HTTPException:
+        return ""
+    return "ru" if looks_russian(text) else "en"
+
+
 def studio_snapshot(ctx: AppContext) -> dict:
     """Всё для экрана «Резюме»: слоты, файлы, маршруты и резюме hh."""
     slots = {kind: slot_info(ctx, kind) for kind in RESUME_SLOTS}
     names = _extra_names(ctx)
-    extra = [i for i in telegram_resume_list(ctx) if i["name"] in names]
+    extra = [
+        {**item, "lang": _extra_lang(ctx, item["name"])}
+        for item in telegram_resume_list(ctx)
+        if item["name"] in names
+    ]
     routes = {
         "email_ru": _route(ctx, "email", True),
         "email_en": _route(ctx, "email", False),
@@ -127,7 +142,9 @@ def cards(ctx: AppContext) -> dict:
     versions = _versions(ctx)
     for kind in kinds:
         try:
-            out[kind] = studio.resume_card(slot_text(ctx, kind))
+            text = slot_text(ctx, kind)
+            out[kind] = studio.resume_card(text)
+            out[kind]["lang"] = "ru" if looks_russian(text) else "en"
         except HTTPException as e:
             out[kind] = {"error": e.detail}
         name = (
@@ -308,6 +325,111 @@ def rewrite(
     except Exception as e:  # noqa: BLE001
         raise _llm_error(e) from e
     return {"kind": kind, **result}
+
+
+def _analytics_gaps(ctx: AppContext, text: str = "") -> list[str]:
+    """Чего не хватает по истории откликов: сначала пробелы из отказов,
+    затем частые пробелы всех откликов — конкретные слова и навыки,
+    которых нет в текущем резюме."""
+    log = getattr(ctx, "applied_log", None)
+    if log is None:
+        return []
+    find = getattr(log, "find_by_company", None)
+    own = set(studio.extract_skills(text))
+    if callable(find):
+        try:
+            entries = find("") or []
+        except Exception:  # noqa: BLE001 — журнал может быть ещё не создан
+            entries = []
+        rejected: Counter[str] = Counter()
+        overall: Counter[str] = Counter()
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            state = (
+                f"{entry.get('last_known_state') or ''} "
+                f"{entry.get('outcome') or ''}"
+            ).lower()
+            refused = "отказ" in state or "rejected" in state
+            for raw in entry.get("gaps") or []:
+                gap = str(raw or "").strip()
+                if not gap:
+                    continue
+                for skill in studio.extract_skills(gap):
+                    if skill in own:
+                        continue
+                    overall[skill] += 1
+                    if refused:
+                        rejected[skill] += 1
+        out: list[str] = []
+        for skill, _ in rejected.most_common(4):
+            if skill not in out:
+                out.append(skill)
+        for skill, _ in overall.most_common(12):
+            if len(out) >= 6:
+                break
+            if skill not in out:
+                out.append(skill)
+        if out:
+            return out
+    try:
+        rows = log.most_common_gaps(limit=5)
+    except Exception:  # noqa: BLE001 — журнал может быть ещё не создан
+        return []
+    result: list[str] = []
+    for row in rows or []:
+        gap = row[0] if isinstance(row, (list, tuple)) and row else row
+        gap = str(gap or "").strip()
+        if gap:
+            result.append(gap)
+    return result
+
+
+def _has_answers(answers: list[dict] | str) -> bool:
+    if isinstance(answers, list):
+        return any(
+            isinstance(item, dict) and str(item.get("answer", "")).strip()
+            for item in answers
+        )
+    return bool(str(answers or "").strip())
+
+
+def invent(
+    ctx: AppContext,
+    kind: str,
+    mode: str = "auto",
+    answers: list[dict] | str = "",
+    vacancy: str = "",
+    keywords: Any = "",
+    issues: Any = "",
+    quick_wins: Any = "",
+    verdict: str = "",
+) -> dict:
+    """Режим агента: резюме с правдоподобно придуманными фактами.
+    auto — по пробелам аналитики и отказов, manual — по ответам."""
+    if mode not in ("auto", "manual"):
+        raise HTTPException(400, "Неизвестный режим агента")
+    text = slot_text(ctx, kind)
+    gaps = _analytics_gaps(ctx, text) if mode == "auto" else []
+    if mode == "manual" and not _has_answers(answers):
+        raise HTTPException(
+            400, "Ответьте на вопросы — агент дополнит резюме по ответам"
+        )
+    try:
+        result = studio.invent_resume(
+            ctx.llm_api_key,
+            text,
+            gaps,
+            answers,
+            vacancy,
+            keywords,
+            issues,
+            quick_wins,
+            verdict,
+        )
+    except Exception as e:  # noqa: BLE001
+        raise _llm_error(e) from e
+    return {"kind": kind, "mode": mode, "gaps": gaps, **result}
 
 
 def _save_extra(ctx: AppContext, pdf: bytes, filename: str) -> str:

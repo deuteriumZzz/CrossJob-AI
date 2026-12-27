@@ -14,7 +14,7 @@ html[data-src=avito][data-theme=dark]{
 }
 html[data-src=avito][data-theme=dark] .swb[data-src=avito].on{
   background:#084A74;color:#EAF8FF;
-  box-shadow:0 0 0 1px rgba(86,198,255,.55),0 4px 16px rgba(0,170,255,.28);
+  box-shadow:0 4px 12px rgba(0,0,0,.28);
 }
 html[data-src=avito][data-theme=dark] .swb[data-src=avito].on .swi{color:#8BDBFF}
 
@@ -24,12 +24,12 @@ html[data-src=avito][data-theme=dark] .swb[data-src=avito].on .swi{color:#8BDBFF
   background:#050b12;cursor:pointer;isolation:isolate;outline:none;
   font-family:var(--f);-webkit-tap-highlight-color:transparent;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 16px 40px rgba(0,0,0,.45);
-  animation:avCardIn .5s var(--spring);
+  animation:avCardIn .5s var(--ease);
 }
 @keyframes avCardIn{from{opacity:0;transform:translateY(10px) scale(.986)}}
 
 .av-stage{position:absolute;inset:0;display:block;outline:none}
-.av-stage:focus-visible{box-shadow:inset 0 0 0 2px var(--red);border-radius:26px}
+.av-stage:focus-visible{outline:2px solid var(--red);outline-offset:-2px;border-radius:26px}
 .av-root{position:absolute;inset:0}
 .av-root .av-svg{position:absolute;inset:0;width:100%;height:100%;display:block}
 

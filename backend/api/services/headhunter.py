@@ -144,6 +144,8 @@ def hh_turn(
     """Ход hh в круге 24/7: следующая площадка ждёт, пока hh закончит."""
     folder = user_data_folder() / "hh"
     stop = stop_event or threading.Event()
+    if stop.is_set():
+        return
     if not hh_schedule.tick(
         folder,
         hh_session,
@@ -159,8 +161,10 @@ def hh_turn(
         hh_session.scheduled and hh_session.status(folder)["stage"] == "wait"
     ):
         if stop.wait(1):
-            hh_schedule.stop(hh_session)
-            return
+            break
+    if stop.is_set():
+        hh_schedule.stop(hh_session)
+        return
     state = hh_session.status(folder)
     if hh_session.scheduled and state["stage"] == "error":
         raise RuntimeError(state["error"])
@@ -183,7 +187,11 @@ def start_replies_with_hh(ctx: AppContext) -> None:
         or not provider_chain.load(folder)
     ):
         return
-    ctx.agents.add("bot")
+    if "bot" not in ctx.agents:
+        ctx.agents.add("bot")
+        auto = getattr(ctx, "agents_auto", None)
+        if auto is not None:
+            auto.add("bot")
     hh_schedule.replies(folder, hh_reply_session, datetime.now())
     WAKE.set()
 

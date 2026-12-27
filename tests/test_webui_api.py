@@ -46,6 +46,51 @@ def test_daemon_start_and_stop(client):
     assert stop.json() == {"running": False}
 
 
+def test_daemon_stop_cancels_running_hh_turn(client):
+    """Стоп 24/7 прерывает идущий ход hh, а не ждёт его конца."""
+    import sys
+    import time
+
+    folder = context.user_data_folder() / "hh"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "resumes.json").write_text("[]")
+    ctx = context.get_ctx()
+    ctx.config.setdefault("limits", {})["continuous_cycle_enabled"] = True
+    ctx.config.setdefault("headhunter", {})["schedule_enabled"] = True
+    schedule_module.save(folder, {"apply": True, "per_day": 30, "params": {}})
+    session = headhunter_service.hh_session
+    old_command = session._command
+    session._command = [
+        sys.executable,
+        "-c",
+        (
+            "import json, time\n"
+            "print(json.dumps({'event': {'t': 'started'}}), flush=True)\n"
+            "time.sleep(60)\n"
+        ),
+    ]
+    try:
+        assert client.post("/api/daemon/start").json() == {"running": True}
+        process = None
+        for _ in range(300):
+            if session.status(folder)["stage"] == "wait" and session._process:
+                process = session._process
+                break
+            time.sleep(0.02)
+        assert process is not None, session.status(folder)
+        assert client.post("/api/daemon/stop").json() == {"running": False}
+        assert process.poll() is not None
+        assert session.status(folder)["stage"] == "idle"
+        assert session.scheduled is False
+        assert client.get("/api/status").json()["now"] is None
+    finally:
+        session._command = old_command
+        session.cancel()
+        session.scheduled = False
+        session._events = []
+        client.post("/api/daemon/stop")
+
+
 def test_generate_download_without_result_is_404(client):
     response = client.get("/api/generate/download")
     assert response.status_code == 404

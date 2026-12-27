@@ -35,17 +35,37 @@ function stage() {
   return n;
 }
 
-// поле ответа в чате и кнопки шторки не закрываем: агент встаёт над ними
+function shownRect(e) {
+  if (!e || !e.isConnected) return null;
+  const cs = getComputedStyle(e);
+  if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < .05) return null;
+  const r = e.getBoundingClientRect();
+  return r.width > 1 && r.height > 1 ? r : null;
+}
+
+// поле ответа в чате, кнопки шторки и агент-рекрутёр не перекрываем: гость встаёт над ними
 function lift(n) {
-  const foot = [...document.querySelectorAll('.ah-pane .ah-bot, .ov:last-child .ah-bot, .ov:last-child .sh-foot')].filter(e => e.offsetParent)
-    .map(e => e.getBoundingClientRect().top);
+  const host = document.getElementById('rsChatHost');
+  const obstacles = [...document.querySelectorAll('.ah-pane .ah-bot, .ov:last-child .ah-bot, .ov:last-child .sh-foot')];
+  if (host && !host.hidden) {
+    const sel = host.classList.contains('is-chat-open')
+      ? '.rs-chat-panel.is-open .rs-chat-foot'
+      : '.rs-agent-fab';
+    obstacles.push(...host.querySelectorAll(sel));
+  }
+  const foot = obstacles.map(e => shownRect(e)?.top).filter(v => typeof v === 'number');
   const box = n.offsetParent ? n.offsetParent.getBoundingClientRect() : { bottom: innerHeight };
-  const up = foot.length ? Math.max(0, box.bottom - Math.min(...foot) - 12) : 0;
+  const up = foot.length ? Math.max(0, box.bottom - Math.min(...foot) - 4) : 0;
   makeRoom(cur && !busy() ? cur.who : '', n.offsetWidth + 20); // место держим, пока гость не ушёл совсем
   n.style.setProperty('--lift', up + 'px');
   // обычные плашки — над облачком, а не поверх него
   document.getElementById('toasts').style.bottom = box.bottom - n.getBoundingClientRect().top + 10 + 'px';
 }
+
+window.crewLift = () => {
+  const n = document.getElementById('crew');
+  if (n && cur && !cur.gone && n.classList.contains('on')) lift(n);
+};
 
 // человек занят: открыт не главный экран или поверх него шторка
 const busy = () => document.getElementById('home').hidden || !!document.querySelector('.ov:not(.out)');

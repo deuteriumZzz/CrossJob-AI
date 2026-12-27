@@ -198,3 +198,31 @@ def test_cycle_turn_sends_what_gathered_since_the_last_one(tmp_path):
     assert turn(at(23)) == "apply"
     sent = [p["limit"] for name, p in session.calls if name == "search"]
     assert sent == [1, 4, 7]  # 2 в час; после долгой паузы — не больше захода
+
+
+def test_stop_does_not_start_a_turn_after_shutdown(tmp_path):
+    (tmp_path / "resumes.json").write_text("[]")
+    schedule.save(tmp_path, {"apply": True, "per_day": 30, "params": {}})
+    session = Session()
+    assert (
+        schedule.tick(
+            tmp_path, session, at(9), None, None, None, can_start=lambda: False
+        )
+        is None
+    )
+    assert session.calls == []
+
+
+def test_force_cancel_stops_even_manual_run():
+    session = Replier()
+    session.scheduled = False  # как будто кнопка запустила
+    schedule.cancel(session)
+    assert session.calls == [("cancel",)]
+
+
+def test_replies_checks_started_flag_under_lock(tmp_path):
+    (tmp_path / "resumes.json").write_text("[]")
+    schedule.save(tmp_path, {"reply": True})
+    replier = Replier()
+    schedule.replies(tmp_path, replier, at(9), started=lambda: False)
+    assert replier.calls == []

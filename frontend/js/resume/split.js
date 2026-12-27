@@ -64,7 +64,7 @@ async function rsSplit(key) {
   if (RSD.split || RSD.busy || !RSD_SLOT[key] && !key.startsWith('extra:')) return;
   if (rsRoom() < 1) { toast('В веере уже шесть листов — уберите лишний'); return; }
   const S = RS.states[key] || (RS.states[key] = {}), split = { key, busy: true, text: 'Ищу смежные роли в вашем опыте', sides: [] };
-  S.error = ''; RS.kind = key; RSD.open = ''; RSD.split = split;
+  S.error = ''; S.review = false; RS.kind = key; RSD.open = ''; RSD.split = split;
   rsDeckSync(); rsSyncFire();
   $('#rsDeck').scrollIntoView({ block: 'nearest', behavior: REDUCE ? 'auto' : 'smooth' });
   let failed = '';
@@ -101,8 +101,9 @@ function rsSaveFile(key) {
 async function rsMakeMain(key) {
   try {
     const { kind } = await rsApi('resume/main', 'POST', { kind: key });
+    const m = RSD_SLOT[kind] || RSD_SLOT.primary;
     RSD.cards = {}; RS.states = { primary: {}, linkedin: {} }; RSD.open = kind;
     await rsLoad(true); rsOpen(kind);
-    toast('Теперь откликаемся с этим листом, прежний остался в веере');
+    toast(`Теперь главное — ${m.short} резюме: ${m.note.toLowerCase()}. Прежнее главное осталось запасным в веере`);
   } catch (e) { toast(e.message); }
 }

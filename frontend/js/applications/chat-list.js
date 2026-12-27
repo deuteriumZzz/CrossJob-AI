@@ -1,12 +1,13 @@
 /* Список переписок. */
 
 import { brand, esc, icon, sourceLabel } from './common.js';
-import { CH, CHAT_KINDS, chatStatus, kindPred, loadChats } from './chat-data.js';
+import { CH, CHAT_KINDS, chatStatus, kindPred, loadChats, syncLive } from './chat-data.js';
 import { paintAct } from './activity.js';
 import { AG } from './agent-branches.js';
 import { kase } from './buddy.js';
-import { markOpenRow } from './chat-pane.js';
+import { closePane, markOpenRow } from './chat-pane.js';
 import { platformButton, platforms } from './platform-menu.js';
+import { toast } from './toast.js';
 
 export function chatTime(t) {
   if (!t) return '';
@@ -121,6 +122,49 @@ export function chatByKey(key) {
   const i = key.indexOf(':');
   return CH.items.find(c => c.platform === key.slice(0, i) && String(c.id) === key.slice(i + 1));
 }
+
+// ── правый клик по чату: удалить из приложения (и закрыть, если открыт) ──
+let ctxMenu = null;
+export function closeChatMenu() { if (ctxMenu) { ctxMenu.remove(); ctxMenu = null; } }
+
+export function openChatMenu(ev, c) {
+  ev.preventDefault();
+  closeChatMenu();
+  const menu = document.createElement('div');
+  menu.className = 'ah-ctx';
+  menu.setAttribute('role', 'menu');
+  menu.innerHTML = '<button type="button" class="ah-ctx-item danger" role="menuitem" data-ah-chat-del="' + esc(c.platform + ':' + c.id) + '">' + icon('trash', 15) + '<span>Удалить чат</span></button>';
+  document.body.append(menu);
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(ev.clientX, innerWidth - r.width - 10)) + 'px';
+  menu.style.top = Math.max(8, Math.min(ev.clientY, innerHeight - r.height - 10)) + 'px';
+  ctxMenu = menu;
+}
+
+export async function deleteChat(key) {
+  closeChatMenu();
+  const c = chatByKey(key);
+  if (!c) return;
+  try {
+    const r = await fetch('/api/chats/' + encodeURIComponent(c.platform) + '/' + encodeURIComponent(c.id) + (c.time ? '?time=' + encodeURIComponent(c.time) : ''), { method: 'DELETE', headers: { Accept: 'application/json' } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.detail || 'Не удалось удалить чат');
+    CH.items = CH.items.filter(x => !(x.platform === c.platform && String(x.id) === String(c.id)));
+    if (CH.open === key) {
+      if (document.getElementById('ahPane')?.querySelector('.ah-pane-in')) closePane();
+      else if (typeof close === 'function') { close(); CH.open = ''; }
+    }
+    syncLive(); renderChats();
+    toast('Чат удалён');
+  } catch (e) { toast(e.message || 'Не удалось удалить чат'); }
+}
+
+document.addEventListener('click', e => { if (ctxMenu && !e.target.closest?.('.ah-ctx')) closeChatMenu(); });
+document.addEventListener('contextmenu', e => { if (ctxMenu && !e.target.closest?.('.ah-ctx')) closeChatMenu(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeChatMenu(); });
+window.addEventListener('scroll', closeChatMenu, true);
+window.addEventListener('blur', closeChatMenu);
+window.addEventListener('resize', closeChatMenu);
 
 export function chatForEntry(entry) {
   return CH.items.find(c => c.platform === entry.source && c.external_id && String(c.external_id) === String(entry.external_id));

@@ -3,28 +3,62 @@
    Листы живут в DOM между перерисовками — иначе веер не собирался бы плавно. */
 
 const RSD = { cards: {}, max: 6, open: '', split: null, drag: false, busy: false, tint: {}, seen: new Set() };
+let RS_SC_ID = 0;
 const RSD_SLOT = {
-  primary: { lang: 'RU', title: 'Русское', note: 'Это читают HR на русском', sites: ['habr', 'avito', 'geekjob', 'getmatch'] },
-  linkedin: { lang: 'EN', title: 'Английское', note: 'Для LinkedIn и писем на английском', sites: ['linkedin'] },
+  primary: { lang: 'RU', title: 'Главное русское', short: 'русское', note: 'Русские площадки и письма на русском', sites: ['habr', 'avito', 'geekjob', 'getmatch'] },
+  linkedin: { lang: 'EN', title: 'Главное английское', short: 'английское', note: 'LinkedIn и письма на английском', sites: ['linkedin'] },
 };
 const RSD_EXTRA = { lang: 'PDF', title: 'Запасное', note: 'Лежит про запас', sites: [] };
 
+const RS_CROWN_SVG = `<svg viewBox="0 0 38 30" aria-hidden="true"><path d="M5.2 23.2 2.6 8.4l8.4 5.8L19 3.2l8 11 8.4-5.8-2.6 14.8z" fill="#FFC233" stroke="#8A4B06" stroke-width="1.5" stroke-linejoin="round"/><path d="M5.2 23.2 12.2 18l6.8 2.5 6.8-2.5 6.8 5.2z" fill="#E8940F" opacity=".7"/><rect x="5" y="23" width="28" height="4.1" rx="2" fill="#FFD24D" stroke="#8A4B06" stroke-width="1.2"/><circle cx="19" cy="16.7" r="2.4" fill="#FF4F6D" stroke="#8A4B06" stroke-width=".7"/><circle cx="10.8" cy="17.7" r="1.6" fill="#7B69E0"/><circle cx="27.2" cy="17.7" r="1.6" fill="#3FA7FF"/><circle cx="19" cy="3.2" r="2" fill="#FFF3B0" stroke="#8A4B06" stroke-width=".7"/><path d="M19 3.2V9" stroke="#8A4B06" stroke-width="1" opacity=".55"/></svg>`;
 const rsMeta = key => RSD_SLOT[key] || RSD_EXTRA;
 const rsExtraName = key => key.slice(6); // «extra:имя.pdf»
-const rsFile = key => RSD_SLOT[key] ? rsSlotOf(key) : ((RS.data?.extra || []).find(f => f.name === rsExtraName(key)) || {});
+const rsExtra = key => (RS.data?.extra || []).find(f => f.name === rsExtraName(key)) || {};
+const rsFile = key => RSD_SLOT[key] ? rsSlotOf(key) : rsExtra(key);
 const rsKeys = () => !RS.data ? [] : [...Object.keys(RSD_SLOT).filter(rsHas), ...(RS.data.extra || []).map(f => 'extra:' + f.name)].slice(0, RSD.max);
 const rsCardEl = key => $$('#rsDeck .rs-card').find(c => c.dataset.key === key && !c.classList.contains('out'));
+/* Какое главное место займёт запасной лист — по языку его текста. */
+const rsMainSlot = key => {
+  if (RSD_SLOT[key]) return key;
+  const lang = RSD.cards[key]?.lang || rsExtra(key).lang;
+  return lang === 'ru' ? 'primary' : lang === 'en' ? 'linkedin' : '';
+};
+const rsMainLabel = key => {
+  const slot = rsMainSlot(key);
+  return slot ? `Сделать главным ${rsMeta(slot).short}` : 'Сделать главным';
+};
+const rsMainTitle = key => {
+  const slot = rsMainSlot(key);
+  if (slot === 'primary') return 'Встанет на место главного русского: русские площадки, письма и Telegram на русском. Прежнее главное русское останется в веере.';
+  if (slot === 'linkedin') return 'Встанет на место главного английского: LinkedIn, английские письма и Telegram. Прежнее главное английское останется в веере.';
+  return 'Этот лист станет главным, прежний главный останется в веере.';
+};
 
 /* Куда уходит файл — по настоящим маршрутам приложения, а не по названию. */
-function rsNoteHtml(key) {
+function rsTipSites(key) {
   const m = rsMeta(key), name = rsFile(key).name, routes = RS.data?.routes || {};
   const uses = channel => Object.entries(routes).some(([k, r]) => k.startsWith(channel) && r.name === name);
-  const sites = [...m.sites, ...(uses('telegram') ? ['telegram'] : [])];
-  const ai = RSD.cards[key]?.ai;
-  if (!RSD_SLOT[key]) return `<div class="rs-tip"><b>${ai ? 'Собрал из вашего опыта' : esc(m.note)}</b><small>${ai ? 'прочитайте, прежде чем отправлять' : 'сам никуда не отправляю'}</small></div>`;
-  const icons = [...new Set(sites)].map(s => `<span title="${esc(CJBrandLabel(s))}">${CJBrandIcon(s, 18)}</span>`).join('')
-    + (uses('email') ? `<span title="Письма компаниям">${ic('mail', 17)}</span>` : '');
-  return `<div class="rs-tip"><b>${esc(m.note)}</b><small>подставляю сам при каждом отклике</small><div class="rs-tip-ic">${icons}</div></div>`;
+  return [...new Set([...m.sites, ...(uses('telegram') ? ['telegram'] : [])])];
+}
+function rsRouteText(key) {
+  if (!RSD_SLOT[key]) return '';
+  const m = rsMeta(key), routes = RS.data?.routes || {}, name = rsFile(key).name;
+  const uses = channel => Object.entries(routes).some(([k, r]) => k.startsWith(channel) && r.name === name);
+  const names = rsTipSites(key).map(s => CJBrandLabel(s));
+  if (uses('email')) names.push(key === 'linkedin' ? 'письма на английском' : 'письма на русском');
+  return `${m.title}: ${m.note.toLowerCase()}${names.length ? ' — ' + names.join(', ') : ''}`;
+}
+function rsNoteHtml(key) {
+  const m = rsMeta(key), ai = RSD.cards[key]?.ai;
+  if (!RSD_SLOT[key]) {
+    const slot = rsMainSlot(key);
+    return `<div class="rs-tip"><b>${ai ? 'Собрал из вашего опыта' : esc(m.note)}</b><small>${ai ? 'прочитайте, прежде чем отправлять' : slot ? `нажмите «Сделать главным ${esc(rsMeta(slot).short)}», чтобы откликаться с ним` : 'сам никуда не отправляю'}</small></div>`;
+  }
+  const routes = RS.data?.routes || {}, name = rsFile(key).name;
+  const uses = channel => Object.entries(routes).some(([k, r]) => k.startsWith(channel) && r.name === name);
+  const icons = rsTipSites(key).map(s => `<span title="${esc(CJBrandLabel(s))}">${CJBrandIcon(s, 18)}</span>`).join('')
+    + (uses('email') ? `<span title="${key === 'linkedin' ? 'Письма на английском' : 'Письма на русском'}">${ic('mail', 17)}</span>` : '');
+  return `<div class="rs-tip"><b>${esc(m.note)}</b><small><i class="rs-tip-hat" aria-hidden="true">${RS_CROWN_SVG}</i>это главное ${esc(m.short)} — подставляю сам при каждом отклике</small><div class="rs-tip-ic">${icons}</div></div>`;
 }
 
 function rsMark(text, quotes) {
@@ -47,50 +81,89 @@ function rsPageHtml(key) {
     ${c.skills.length ? `<div class="rs-chips">${c.skills.map(s => `<span>${esc(s)}</span>`).join('')}</div>` : ''}${blocks}`;
 }
 
+function rsScannerHtml() {
+  return `<div class="rs-scanner" aria-hidden="true"><span class="rs-sc-bot">${rsMascot('work')}</span></div>`;
+}
+function rsScannerMood(scanner, S) {
+  const k = scanner && scanner.querySelector('.kase');
+  if (!k) return;
+  const m = S && S.roasting ? 'work' : S && S.roast ? 'done' : 'idle';
+  if (k.dataset.mood !== m) k.dataset.mood = m;
+}
+
 function rsCardNew(key) {
   const m = rsMeta(key);
+  const main = !!RSD_SLOT[key];
+  const crown = main
+    ? `<i class="rs-crown" role="img" aria-label="${esc(m.title)} резюме" title="${esc(m.title)} резюме">${RS_CROWN_SVG}</i>`
+    : '';
+  const title = main
+    ? (key === 'primary' ? 'Русское' : 'Английское')
+    : rsExtraName(key).replace(/\.pdf$/i, '');
   const card = el(`<article class="rs-card t-${key.startsWith('extra') ? 'extra' : key}" tabindex="0" role="button" aria-expanded="false">
     <div class="rs-lift"><div class="rs-note-slot"></div>
-      <div class="rs-sheet"><header><b>${m.lang}</b><span>${esc(RSD_SLOT[key] ? m.title : rsExtraName(key).replace(/\.pdf$/i, ''))}</span><small></small></header>
-        <div class="rs-page"></div><i class="rs-beam" aria-hidden="true"></i><span class="rs-pill" role="status"></span><span class="rs-stamp"></span></div></div>
+      <div class="rs-sheet"><header>${crown}<b>${m.lang}</b><span>${esc(title)}</span><small></small></header>
+        <div class="rs-page"></div><i class="rs-beam" aria-hidden="true"></i><span class="rs-pill" role="status"></span><span class="rs-stamp"></span></div>${rsScannerHtml()}</div>
   </article>`);
   card.dataset.key = key;
   return card;
 }
 
+function rsScrollPage(page, top, ms) {
+  const from = page.scrollTop, diff = top - from;
+  if (Math.abs(diff) < 2) return;
+  const token = page._rsScrollToken = (page._rsScrollToken || 0) + 1;
+  const start = performance.now();
+  const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  const step = now => {
+    if (!page.isConnected || page._rsScrollToken !== token) return;
+    const k = Math.min(1, (now - start) / ms);
+    page.scrollTop = from + diff * ease(k);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 function rsCardFill(card) {
   const key = card.dataset.key, file = rsFile(key), S = RS.states[key] || {}, c = RSD.cards[key];
   card.dataset.tint = RSD.tint[key] ?? '';
-  const sign = [file.name, file.size, file.updated_at, !!c, !!S.roast].join('|');
+  const sign = [file.name, file.size, file.updated_at, !!c, !!S.roast, !!S.review].join('|');
   if (card.dataset.sign === sign) return;
   card.dataset.sign = sign;
-  card.setAttribute('aria-label', `${rsMeta(key).title} резюме, ${file.name || ''}`);
+  card.setAttribute('aria-label', `${rsMeta(key).title}${RSD_SLOT[key] ? '' : ' запасное'} резюме, ${file.name || ''}`);
   card.querySelector('.rs-note-slot').innerHTML = rsNoteHtml(key);
   if (c?.ai && !RSD_SLOT[key]) { card.querySelector('header b').textContent = 'ИИ'; card.querySelector('header span').textContent = c.ai.role; }
   card.querySelector('header small').textContent = rsWhen(file.updated_at);
-  card.querySelector('.rs-page').innerHTML = rsPageHtml(key);
-  card.querySelector('.rs-stamp').textContent = S.roast ? S.roast.analysis.score + '/10' : '';
+  const page = card.querySelector('.rs-page');
+  const pageSign = [file.name, file.size, file.updated_at, !!c, !!S.roast].join('|');
+  const wasScan = card.classList.contains('is-scan');
+  const scrollBefore = page.scrollTop;
+  if (card.dataset.pageSign !== pageSign) {
+    card.dataset.pageSign = pageSign;
+    page.innerHTML = rsPageHtml(key);
+    if (wasScan) page.scrollTop = scrollBefore; // не дёргаем лист вверх в момент окончания скана
+  }
+  const stamp = card.querySelector('.rs-stamp');
+  if (stamp) {
+    stamp.innerHTML = S.roast ? `<b>${esc(String(S.roast.analysis.score))}/10</b><small>разбор →</small>` : '';
+    if (S.roast) stamp.title = 'Открыть подробный разбор';
+    else stamp.removeAttribute('title');
+  }
+  const scanner = card.querySelector('.rs-scanner');
+  if (scanner) { scanner.title = S.roast ? 'Открыть подробный разбор' : ''; rsScannerMood(scanner, S); }
   card.classList.toggle('is-roasted', !!S.roast);
+  card.classList.toggle('is-reviewed', !!S.review);
+  if (wasScan && S.roast) {
+    if (REDUCE) page.scrollTop = 0;
+    else rsScrollPage(page, 0, 980);
+  }
   if (c && !RSD.seen.has(file.name + file.size)) { RSD.seen.add(file.name + file.size); rsDecode(card); }
 }
 
-/* Текст проступает буква за буквой: приложение на глазах читает лист. */
+/* Лист один раз мягко проявляет текст — без случайных букв и мерцания. */
 function rsDecode(card) {
   if (REDUCE) return;
-  const abc = 'АБВГДЖКЛМНПРСТФЦЧШABCDEFGHKMNPRSTX0123456789';
   card.classList.add('is-reading');
-  const items = [...card.querySelectorAll('[data-dec]')].slice(0, 9).map((node, i) => ({ node, text: node.textContent, at: i * 90 }));
-  const t0 = performance.now();
-  const tick = now => {
-    let live = false;
-    items.forEach(({ node, text, at }) => {
-      const p = Math.min(1, Math.max(0, (now - t0 - at) / 620)), n = Math.floor(p * text.length);
-      if (p < 1) live = true;
-      node.textContent = p === 1 ? text : text.slice(0, n) + [...text.slice(n)].map(ch => ch === ' ' ? ch : abc[Math.random() * abc.length | 0]).join('');
-    });
-    if (live && card.isConnected) requestAnimationFrame(tick); else items.forEach(x => { x.node.textContent = x.text; });
-  };
-  requestAnimationFrame(tick);
   setTimeout(() => card.classList.remove('is-reading'), 1500);
 }
 
@@ -185,13 +258,13 @@ function rsBarSync() {
   $('#rsAdd').hidden = !keys.length || keys.length >= RSD.max || !!RSD.split;
   if (RSD.split) { bar.innerHTML = rsSplitBar(); return; }
   if (!keys.length) { bar.innerHTML = ''; return; }
-  if (!key) { bar.innerHTML = `<p>${keys.length >= RSD.max ? 'Веер собран: шесть листов. Чтобы положить новый, вытяните лишний и уберите его.' : 'Нажмите на лист, чтобы вытянуть его. Новый PDF бросьте прямо сюда.'}</p>`; return; }
+  if (!key) { bar.innerHTML = `<p>${keys.length >= RSD.max ? 'Веер собран: шесть листов. Чтобы положить новый, вытяните лишний и уберите его.' : 'Нажмите на лист, чтобы вытянуть его. RU — главное русское резюме, EN — главное английское. Новый PDF бросьте прямо сюда.'}</p>`; return; }
   const file = rsFile(key), slot = !!RSD_SLOT[key], ai = RSD.cards[key]?.ai;
-  const html = `<span class="rs-bar-file" title="${esc(file.name || '')}">${esc(file.name || '')}</span>
+  const html = `<span class="rs-bar-file" title="${esc(slot ? rsRouteText(key) + ' · ' + (file.name || '') : (file.name || ''))}">${slot ? `${esc(rsMeta(key).title)} · ` : ''}${esc(file.name || '')}</span>
     <button type="button" class="rs-btn fire" data-rs-act="roast" ${S.roasting ? 'disabled' : ''}>${RS_FLAME.replace('rs-flame-svg', 'rs-flame-svg rs-flame-mini')} ${S.roasting ? 'Прожариваю…' : S.roast ? 'Прожарить ещё раз' : 'Прожарить'}</button>
     ${S.roast ? `<button type="button" class="rs-btn outline" data-rs-act="verdict">${ic('file', 14)} Смотреть разбор</button>` : ''}
     <button type="button" class="rs-btn outline" data-rs-act="split" title="ИИ соберёт версии под смежные роли из этого же опыта">${ic('layers', 14)} ${rsRoom() === 1 ? 'Собрать ещё версию' : 'Сделать из одного три'}</button>
-    ${slot ? '' : `<button type="button" class="rs-btn outline" data-rs-act="main" title="Этот лист пойдёт в отклики, письма и Telegram. Прежний останется в веере">${ic('check', 14)} Откликаться с ним</button>`}
+    ${slot ? '' : `<button type="button" class="rs-btn outline" data-rs-act="main" title="${esc(rsMainTitle(key))}">${ic('check', 14)} ${esc(rsMainLabel(key))}</button>`}
     <button type="button" class="rs-btn outline" data-rs-act="save">${ic('download', 14)} Скачать PDF</button>
     ${slot ? `<button type="button" class="rs-icon-btn" data-rs-act="replace" aria-label="Заменить файл" title="Заменить файл">${ic('refresh', 16)}</button>` : ''}
     <button type="button" class="rs-icon-btn" data-rs-act="delete" aria-label="Убрать этот лист" title="Убрать">${ic('trash', 16)}</button>
@@ -203,15 +276,40 @@ function rsBarSync() {
 function rsOpen(key) {
   if (RSD.split?.busy) return;
   if (RSD.split) { RSD.split = null; rsDeckSync(); }
+  const prev = RS.kind;
   RSD.open = key;
-  if (key) RS.kind = key;
+  if (key) {
+    if (key !== prev) {
+      const old = RS.states[prev];
+      if (old?.chat) { old.chat.open = false; old.chat.run++; old.chat.busy = false; old.chat.asking = null; }
+    }
+    RS.kind = key;
+  }
   rsLayout(); rsBarSync(); rsSyncFire();
 }
 
 // ── скан во время прожарки ─────────────────────────────────────────────
 function rsScan() {
   const S = rsState(), card = rsCardEl(RS.kind); if (!card) return;
+  const scanner = card.querySelector('.rs-scanner');
+  const wasScan = card.classList.contains('is-scan');
+  const returning = wasScan && !S.roasting && S.roast && scanner && !REDUCE;
+  const first = returning ? scanner.getBoundingClientRect() : null;
   card.classList.toggle('is-scan', !!S.roasting);
+  rsScannerMood(scanner, S);
+  if (returning) {
+    // агент плавно возвращается с места, где закончил скан, к штампу наверху
+    void scanner.offsetWidth;
+    const last = scanner.getBoundingClientRect();
+    const dx = first.left - last.left, dy = first.top - last.top;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+      scanner.animate([
+        { transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)` },
+        { transform: `translate(${(dx * .25 - 4).toFixed(1)}px, ${(dy * .55).toFixed(1)}px) rotate(-3deg)`, offset: .5 },
+        { transform: 'translate(0, 0)' }
+      ], { duration: 950, easing: 'cubic-bezier(.3, .08, .2, 1)' });
+    }
+  }
   if (!S.roasting) return;
   const step = Math.min(RS.stage, RS_STAGES.length - 1), page = card.querySelector('.rs-page');
   card.querySelector('.rs-pill').innerHTML = `${ic('spark', 13)} ${esc(RS_STAGES[step])} <b>${step + 1}/${RS_STAGES.length}</b>`;
@@ -240,12 +338,13 @@ async function rsUpload(files, kind = '') {
   }
   if (!last) return;
   const slot = RSD_SLOT[last];
-  toast(slot ? `${slot.title} резюме ${kind ? 'заменено — нажмите, чтобы вернуть прежнее' : 'в работе'}` : 'Лист добавлен в веер', kind ? () => rsUndo(kind) : undefined);
+  toast(slot ? `${slot.title} резюме ${kind ? 'заменено — нажмите, чтобы вернуть прежнее' : 'готово — откликаюсь с ним сам'}` : 'Лист добавлен запасным в веер — само никуда не уходит', kind ? () => rsUndo(kind) : undefined);
 }
 
 async function rsDelete(key) {
   const slot = !!RSD_SLOT[key], name = slot ? '' : rsExtraName(key);
-  if (!confirm(slot ? `Убрать «${rsMeta(key).title} резюме»? Отклики пойдут без него, сразу после можно вернуть.` : `Удалить файл «${name}»?`)) return;
+  const msg = slot ? `Убрать «${rsMeta(key).title}» резюме? Отклики пойдут без него, сразу после можно вернуть.` : `Удалить файл «${name}»? Он лежит запасным и никуда не отправляется.`;
+  if (!confirm(msg)) return;
   try {
     await rsApi('resume/' + encodeURIComponent(key), 'DELETE');
     delete RS.states[key]; delete RSD.cards[key]; RSD.open = '';
@@ -290,6 +389,11 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('click', e => {
   if (cur !== 'resume' || !e.target.closest) return;
+  const rev = e.target.closest('#rsDeck .rs-stamp, #rsDeck .rs-scanner');
+  if (rev) {
+    const rc = rev.closest('.rs-card'), S = rc && RS.states[rc.dataset.key];
+    if (S && S.roast && !S.roasting) { e.preventDefault(); e.stopPropagation(); rsReview(rc.dataset.key); return; }
+  }
   const card = e.target.closest('#rsDeck .rs-card');
   if (card?.dataset.key === 'ghost') { if (!RSD.busy) rsPick(); return; }
   if (card) { if (!String(getSelection())) rsOpen(card.dataset.key === RSD.open ? '' : card.dataset.key); return; }

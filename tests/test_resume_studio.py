@@ -368,8 +368,163 @@ def test_every_prompt_reaches_the_model(monkeypatch):
     studio.roast_resume("k", "ТЕКСТ РЕЗЮМЕ")
     studio.questions_for_resume("k", "ТЕКСТ РЕЗЮМЕ")
     studio.rewrite_resume("k", "ТЕКСТ РЕЗЮМЕ", "ответ", "")
-    assert len(seen) == 3
+    studio.invent_resume("k", "ТЕКСТ РЕЗЮМЕ", ["пробел"], "ответ", "")
+    assert len(seen) == 4
     assert all("ТЕКСТ РЕЗЮМЕ" in p and "{{" not in p for p in seen)
+
+
+def test_doc_to_text_prints_sections_once():
+    text = studio.doc_to_text(
+        {
+            "name": "Иван",
+            "role": "Backend",
+            "experience": [
+                {"company": "A", "role": "Dev", "bullets": ["1"]},
+                {"company": "B", "role": "Dev", "bullets": ["2"]},
+            ],
+            "education": [
+                {"institution": "Вуз", "degree": "ИТ"},
+                {"institution": "Курсы", "degree": "Python"},
+            ],
+        }
+    )
+    assert text.count("ОПЫТ РАБОТЫ") == 1
+    assert text.count("ОБРАЗОВАНИЕ") == 1
+
+
+def test_resume_prompts_keep_facts_plausible_and_focused(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        studio,
+        "ask_llm",
+        lambda key, prompt, *a: seen.append(prompt) or "{}",
+    )
+    studio.rewrite_resume("k", "Резюме", "ответ", "")
+    studio.invent_resume("k", "Резюме", ["ClickHouse"], "ответ", "")
+    rewrite, invent = seen
+    assert "ТОЛЬКО факты" in rewrite
+    assert "свалку ключевых слов" in rewrite
+    assert "8-12" in rewrite
+    assert "2-3 года" in invent
+    assert "точечная редактура" in invent
+    assert "2 новых технологий" in invent
+    assert "не чек-лист" in invent
+    assert "2 самых важных" in invent
+
+
+def test_invent_auto_gaps_prefer_rejections_and_skip_known_skills(
+    tmp_path, monkeypatch
+):
+    client, ctx = _client(tmp_path, monkeypatch)
+    ctx.applied_log = SimpleNamespace(
+        find_by_company=lambda q: [
+            {
+                "last_known_state": "Отказ",
+                "gaps": ["Нет опыта с ClickHouse", "Python"],
+            },
+            {
+                "last_known_state": "Просмотрен",
+                "gaps": ["Нет опыта с AWS", "Python"],
+            },
+        ],
+        most_common_gaps=lambda limit=5: [("нет Kubernetes", 5)],
+    )
+    monkeypatch.setattr(studio, "pdf_text", lambda path: "Python FastAPI")
+    assert _upload(client).status_code == 200
+    prompts: list[str] = []
+    monkeypatch.setattr(
+        studio,
+        "ask_llm",
+        lambda key, prompt, *a: prompts.append(prompt)
+        or json.dumps(
+            {"name": "Иван", "skills": ["FastAPI"]}, ensure_ascii=False
+        ),
+    )
+    res = client.post(
+        "/api/resume/invent",
+        json={
+            "kind": "primary",
+            "mode": "auto",
+            "keywords": "highload, code review",
+        },
+    ).json()
+    assert res["gaps"] == ["ClickHouse", "AWS"]
+    assert "ClickHouse" in prompts[0] and "AWS" in prompts[0]
+    assert "highload" in prompts[0] and "code review" in prompts[0]
+
+
+def test_invent_mode_keeps_plausible_facts_and_lists_them(
+    tmp_path, monkeypatch
+):
+    client, ctx = _client(tmp_path, monkeypatch)
+    ctx.applied_log = SimpleNamespace(
+        most_common_gaps=lambda limit=5: [
+            ("нет Kubernetes и микросервисов", 4)
+        ]
+    )
+    monkeypatch.setattr(studio, "pdf_text", lambda path: RU_PDF_TEXT)
+    assert _upload(client).status_code == 200
+    prompts: list[str] = []
+    payload = {
+        "name": "Дмитрий Иванов",
+        "role": "Python-разработчик",
+        "skills": ["FastAPI", "Kubernetes"],
+        "experience": [
+            {
+                "company": "ООО Ромашка",
+                "role": "Backend",
+                "bullets": ["Ускорил API на 40%"],
+            }
+        ],
+        "invented": ["добавлен Kubernetes — закрывает пробел аналитики"],
+    }
+    monkeypatch.setattr(
+        studio,
+        "ask_llm",
+        lambda key, prompt, *a: prompts.append(prompt)
+        or json.dumps(payload, ensure_ascii=False),
+    )
+
+    res = client.post(
+        "/api/resume/invent", json={"kind": "primary", "mode": "auto"}
+    ).json()
+    assert res["mode"] == "auto"
+    assert res["gaps"] == ["нет Kubernetes и микросервисов"]
+    # придуманный навык не отфильтрован, а попал в список на проверку
+    assert "Kubernetes" in res["doc"]["skills"]
+    assert "40" in res["check"]
+    items = " ".join(res["invented"]).lower()
+    assert "kubernetes" in items and "40" in items
+    # пробелы аналитики и их навыки дошли до модели
+    assert "Kubernetes" in prompts[0] and "Дмитрий Иванов" in prompts[0]
+
+    # вручную без ответов нельзя, с ответами — вопросы и ответы у модели
+    bad = client.post(
+        "/api/resume/invent",
+        json={"kind": "primary", "mode": "manual", "answers": []},
+    )
+    assert bad.status_code == 400
+    manual = client.post(
+        "/api/resume/invent",
+        json={
+            "kind": "primary",
+            "mode": "manual",
+            "answers": [
+                {"question": "Сколько сервисов?", "answer": "5 сервисов"}
+            ],
+        },
+    ).json()
+    assert manual["gaps"] == []
+    assert any(
+        "Сколько сервисов?" in prompt and "5 сервисов" in prompt
+        for prompt in prompts
+    )
+    assert (
+        client.post(
+            "/api/resume/invent", json={"kind": "primary", "mode": "weird"}
+        ).status_code
+        == 400
+    )
 
 
 def test_three_from_one_adds_two_sheets_and_any_can_become_main(
